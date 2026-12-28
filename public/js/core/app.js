@@ -1,0 +1,204 @@
+// Table page bootstrap: identity -> socket join -> load client modules -> sync.
+import { createBus } from './bus.js';
+import { createSocket } from './socket.js';
+import { createUI } from './ui.js';
+import { createBoard } from './board.js';
+import { createApi } from './api.js';
+import { store } from './store.js';
+import { el } from './dom.js';
+
+const $ = (sel) => document.querySelector(sel);
+
+/** Load the modules listed in /js/modules/index.json and call init(ctx) on each. */
+async function loadModules(ctx) {
+  let names = [];
+  try {
+    const res = await fetch('/js/modules/index.json', { cache: 'no-cache' });
+    names = await res.json();
+    if (!Array.isArray(names)) throw new Error('index.json must be an array of module names');
+  } catch (err) {
+    console.error('[modules] could not read index.json', err);
+    ctx.ui.toast('Could not load table features', { type: 'error' });
+    return;
+  }
+  for (const name of names) {
+    if (typeof name !== 'string' || !/^[a-z0-9_-]+$/i.test(name)) {
+      console.error(`[modules] invalid module name "${name}"`);
+      continue;
+    }
+    try {
+      const mod = await import(`/js/modules/${name}.js`);
+      if (typeof mod.init !== 'function') throw new Error('module does not export init(ctx)');
+      await mod.init(ctx);
+      ctx.modules.push(name);
+    } catch (err) {
+      console.error(`[modules] "${name}" failed to load`, err);
+      ctx.ui.toast(`Feature "${name}" failed to load`, { type: 'error' });
+    }
+  }
+}
+
+/** Ask for a display name with the <dialog> in table.html. */
+function askName(initial = '') {
+  const dialog = $('#name-dialog');
+  const input = $('#name-input');
+  input.value = initial;
+  dialog.showModal();
+  input.focus();
+  return new Promise((resolve) => {
+    $('#name-form').addEventListener(
+      'submit',
+      (ev) => {
+        ev.preventDefault();
+        const name = input.value.trim().slice(0, 32);
+        if (!name) return;
+        dialog.close();
+        resolve(name);
+      },
+      { once: false }
+    );
+    dialog.addEventListener('cancel', (ev) => ev.preventDefault());
+  });
+}
+
+function fatal(message) {
+  const host = $('#fatal');
+  host.hidden = false;
+  $('#fatal-message').textContent = message;
+}
+
+async function main() {
+  const params = new URLSearchParams(location.search);
+  const code = (params.get('room') || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) {
+    location.replace('/');
+    return;
+  }
+
+  let name = store.getName();
+  if (!name) {
+    name = await askName();
+    store.setName(name);
+  }
+
+  const bus = createBus();
+  const ui = createUI({
+    tabsNav: $('#tabs'),
+    tabsBody: $('#tab-panels'),
+    actionsBar: $('#actions'),
+    toastHost: $('#toasts'),
+    bus,
+  });
+  const board = createBoard($('#board'), bus);
+  $('#board').append(
+    el(
+      'div',
+      { class: 'board-controls' },
+      el('button', { class: 'btn', type: 'button', title: 'Zoom in', 'aria-label': 'Zoom in', text: '+', onclick: () => board.zoomAt(1.25) }),
+      el('button', { class: 'btn', type: 'button', title: 'Zoom out', 'aria-label': 'Zoom out', text: '\u2212', onclick: () => board.zoomAt(0.8) }),
+      el('button', { class: 'btn', type: 'button', title: 'Fit map to screen', 'aria-label': 'Fit map', text: '\u2922', onclick: () => board.fitContent() })
+    )
+  );
+  setTimeout(() => $('#board-hint')?.remove(), 8000);
+  const socket = createSocket();
+
+  /**
+   * The context object handed to every client module's init(ctx).
+   * Modules should treat room/me as read-only.
+   */
+  const ctx = {
+    bus,
+    socket,
+    ui,
+    board,
+    store,
+    api: createApi(() => store.getKey(code)),
+    el,
+    room: null,
+    me: null,
+    players: [],
+    state: {}, // shared client state between modules, e.g. state.map (maps module)
+    modules: [],
+    isGM: () => ctx.me?.role === 'gm',
+  };
+  window.__table = ctx; // handy for debugging in devtools
+
+  // Top-bar room info
+  $('#room-code').textContent = code;
+  $('#room-code-btn').addEventListener('click', async () => {
+    const link = `${location.origin}/table.html?room=${code}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      ui.toast('Invite link copied', { type: 'success' });
+    } catch {
+      ui.toast(`Invite link: ${link}`, { ms: 8000 });
+    }
+  });
+  $('#panel-toggle').addEventListener('click', () => document.body.classList.toggle('panel-collapsed'));
+
+  const status = $('#conn-status');
+  const setStatus = (state, text) => {
+    status.dataset.state = state;
+    status.title = text;
+    $('#conn-text').textContent = text;
+  };
+
+  let initialised = false;
+  async function joinRoom() {
+    setStatus('connecting', 'Joining…');
+    let res;
+    try {
+      res = await socket.request('room:join', { code, name: store.getName() || name, key: store.getKey(code) });
+    } catch (err) {
+      if (/not found/i.test(err.message)) {
+        store.forgetRoom(code);
+        fatal(`Room ${code} does not exist. Check the code with your GM.`);
+      } else {
+        setStatus('error', err.message);
+        ui.toast(err.message, { type: 'error' });
+      }
+      return;
+    }
+    if (res.key) store.setKey(code, res.key);
+    ctx.room = res.room;
+    ctx.me = res.me;
+    ctx.players = res.players;
+    store.rememberRoom(res.room, res.me.role);
+
+    document.title = `${res.room.name} · Rollhaven`;
+    $('#room-name').textContent = res.room.name;
+    const role = $('#role-badge');
+    role.textContent = res.me.role === 'gm' ? 'Game Master' : 'Player';
+    role.dataset.role = res.me.role;
+    document.body.classList.toggle('is-gm', res.me.role === 'gm');
+
+    if (!initialised) {
+      initialised = true;
+      await loadModules(ctx);
+    }
+    bus.emit('room:joined', { room: ctx.room, me: ctx.me });
+    try {
+      await socket.request('room:sync');
+      setStatus('online', 'Connected');
+    } catch (err) {
+      setStatus('error', err.message);
+    }
+  }
+
+  socket.on('connect', joinRoom);
+  socket.on('disconnect', () => setStatus('offline', 'Reconnecting…'));
+  socket.on('room:updated', (room) => {
+    ctx.room = room;
+    $('#room-name').textContent = room.name;
+    bus.emit('room:updated', room);
+  });
+  socket.on('room:presence', (players) => {
+    ctx.players = players;
+    bus.emit('room:presence', players);
+  });
+}
+
+main().catch((err) => {
+  console.error(err);
+  fatal('Something went wrong while loading the table. Please refresh.');
+});

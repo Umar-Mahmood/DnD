@@ -1,0 +1,216 @@
+# Architecture
+
+Rollhaven is a realtime virtual tabletop: an Express + Socket.io server with
+SQLite persistence (`node:sqlite`) and a no-build frontend made of native ES
+modules. Everything beyond the small core is a **feature module**, on both the
+server and the client. To add a feature, you add a module. You should not need
+to edit core.
+
+```
+server/
+  index.js              entry point (reads PORT, HOST, DATA_DIR)
+  core/
+    server.js           startServer(): express, socket.io, static files, module loading
+    rooms.js            RoomManager: rooms, players, presence, room state, socket handler registry
+    db.js               opens data/dnd.db and creates core tables
+    uploads.js          image uploads (magic-byte checks, random names, data/uploads/)
+    modules.js          auto-loader for server/modules/*/index.js
+    validate.js         input sanitising helpers
+    errors.js           UserError (a message that is safe to show to the user)
+  modules/
+    rooms/  maps/  tokens/  dice/  chat/
+public/
+  index.html            landing page (create / join)
+  table.html            the table shell (top bar, board, side panel)
+  css/theme.css         design tokens and base components
+  css/table.css         table shell layout
+  css/modules/*.css     per-module styles (loaded with ui.stylesheet)
+  js/core/              app bootstrap, socket wrapper, bus, board (canvas), ui, api, store, dom
+  js/modules/index.json ordered list of client modules to load
+  js/modules/*.js       client feature modules
+test/                   node:test suites (npm test)
+data/                   runtime only, gitignored: dnd.db, uploads/
+```
+
+## Request lifecycle
+
+1. **Landing page.** `POST /api/rooms` creates a room. The creator becomes its
+   GM and gets back a secret **player key**, which is kept in localStorage.
+2. **Table page.** `app.js` connects the socket and emits
+   `room:join {code, name, key}`. A valid key resumes the same identity and
+   role. Without one, the server creates a new player and returns a key.
+3. `app.js` loads every client module from `index.json` and calls
+   `init(ctx)`. The role is already known at this point, so modules can build
+   GM-only UI.
+4. The client emits `room:sync`. The server runs every module's `onSync` hook,
+   and each hook pushes its snapshot to that socket (`map:state`,
+   `tokens:state`, `chat:history`, ...).
+5. After that, changes arrive as incremental events. When the socket
+   reconnects, steps 2 and 4 run again automatically.
+
+## Server modules
+
+Each module lives in `server/modules/<name>/index.js` and exports
+`register(ctx)`. It may also export `order` (a number, default 100; lower
+loads first). `rooms` uses `order = 0`. Modules with the same order load
+alphabetically. If a module throws while loading, the error is logged and the
+module is skipped. Its name then appears in `GET /api/health` under `failed`,
+and the integration test asserts that this list is empty.
+
+`ctx` contains:
+
+| key        | what |
+|------------|------|
+| `app`      | Express app. Routes registered here come before static files. Throwing a `UserError` gives a JSON 4xx response. |
+| `io`       | Socket.io server. You rarely need it; use `rooms`. |
+| `db`       | `DatabaseSync`. Create your own tables with `CREATE TABLE IF NOT EXISTS` inside `register()`. |
+| `rooms`    | `RoomManager` (see below). |
+| `uploads`  | `single({ field, maxBytes })` multer middleware, `saveImage(file)` returning `{ url }`, `remove(url)`. |
+| `services` | Shared object for APIs between modules, e.g. `services.chat.post(...)` and `services.dice.roll(expr)`. Look these up when you call them, not at register time. |
+| `events`   | Server-side `EventEmitter` for domain events, e.g. `'map:removed'`. |
+| `validate` | `cleanString`, `cleanName`, `clampNumber`, `clampInt`, `bool`, `cleanColor`, `cleanId`, `cleanRoomCode`, `cleanUploadUrl`, `asObject`. |
+| `UserError`| `throw new UserError('Message for the user', status?)`. |
+| `log`, `config`, `module` | logger, `{ dataDir, root }`, your module name |
+
+### RoomManager essentials
+
+```js
+rooms.on(event, { room = true, gm = false, rate = 10 }, handler)
+//   handler({ socket, io, room, player, data }) -> object merged into ack | throws UserError
+//   The core checks that data is a plain object, that the socket has joined a room,
+//   the GM role (if gm: true) and a per-socket rate limit (events/sec, burst 2x).
+//   The ack is always { ok: true, ...result } or { ok: false, error }.
+rooms.onSync(({ socket, room, player }) => socket.emit('x:state', ...))
+rooms.onLeave(({ room, player }) => ...)          // a player's last socket left
+
+rooms.getState(code, ns, fallback)                // namespaced JSON room state (live object)
+rooms.setState(code, ns, value, { immediate })    // persisted to SQLite (debounced ~1s)
+rooms.mutate(code, ns, initial, (state) => {...}) // in-place update helper
+
+rooms.emit(code, event, data)                     // everyone in the room
+rooms.emitToGM(code, event, data)                 // GM sockets only (hidden info!)
+rooms.emitToPlayer(code, playerId, event, data)
+socket.to(room.code).emit(...)                    // everyone except the sender
+
+rooms.httpAuth({ gm })                            // Express middleware for /api/rooms/:code/...;
+                                                  // reads the X-Player-Key header, sets req.room / req.player
+rooms.presence(code), rooms.isGM(player), room.players (Map id -> {id,name,role})
+```
+
+Use room state (`getState`/`mutate`) for small and medium per-room documents
+such as the map list, grid and tokens. Give a module its own table when the
+data grows without bound or needs queries. Chat history is an example.
+
+## Client modules
+
+Each client module is `public/js/modules/<name>.js` exporting `init(ctx)`
+(sync or async). To load it, add its name to `public/js/modules/index.json`.
+Tabs are sorted by their `order` option, not by load order.
+
+`ctx` contains:
+
+| key | what |
+|-----|------|
+| `socket` | `request(event, data)` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget. `on(event, fn)` returns an unsubscribe function. |
+| `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
+| `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`. |
+| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20. |
+| `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
+| `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
+| `room`, `me`, `players`, `isGM()` | Session info (read-only). |
+| `state` | Client state shared between modules, e.g. `state.map = { active, grid }`. |
+
+## Example: a "ping" module
+
+In this example, a player clicks the map with Shift held and everyone sees a
+ripple at that spot.
+
+**`server/modules/ping/index.js`**
+
+```js
+export function register({ rooms, validate }) {
+  rooms.on('ping:send', { rate: 3 }, ({ socket, room, player, data }) => {
+    const x = validate.clampNumber(data.x, -1e5, 1e5, { field: 'x' });
+    const y = validate.clampNumber(data.y, -1e5, 1e5, { field: 'y' });
+    rooms.emit(room.code, 'ping:show', { x, y, by: player.name });
+  });
+}
+```
+
+**`public/js/modules/ping.js`** (then add `"ping"` to `index.json`)
+
+```js
+export function init({ board, socket }) {
+  const pings = [];
+  socket.on('ping:show', (p) => { pings.push({ ...p, t: performance.now() }); board.requestRender(); });
+  board.addLayer({
+    id: 'ping', z: 50,
+    pointerDown(e) {
+      if (!e.event.shiftKey) return null;            // not ours: let others / panning handle it
+      socket.send('ping:send', { x: e.x, y: e.y });
+      return {};                                     // claim the click (no pan)
+    },
+    draw(g, b) {
+      const now = performance.now();
+      for (let i = pings.length - 1; i >= 0; i--) {
+        const age = (now - pings[i].t) / 1500;
+        if (age > 1) { pings.splice(i, 1); continue; }
+        g.beginPath();
+        g.arc(pings[i].x, pings[i].y, (10 + age * 60) / b.view.scale, 0, Math.PI * 2);
+        g.strokeStyle = `rgba(243,215,122,${1 - age})`;
+        g.lineWidth = 3 / b.view.scale;
+        g.stroke();
+      }
+      if (pings.length) b.requestRender();
+    },
+  });
+}
+```
+
+Add a test in `test/ping.test.js`. Copy the `startServer({ port: 0, dataDir })`
+and `socket.io-client` setup from `test/integration.test.js`.
+
+## Rules every module follows
+
+- **Validate everything** that comes from a client with `validate.*`. Never
+  store or broadcast a raw payload.
+- **Never put user data into `innerHTML`.** Use `el()` or `textContent`. The
+  CSP (`script-src 'self'`) is a second line of defence, not a reason to skip
+  the first.
+- **GM-only actions** use `{ gm: true }` on socket handlers or
+  `rooms.httpAuth({ gm: true })` on routes. Send hidden information with
+  `rooms.emitToGM`, never with a broadcast that the client filters.
+- **Uploads** go through `uploads.single` and `uploads.saveImage`. The file
+  type is checked by its magic bytes and the file gets a random name. Image
+  URLs from clients must pass `validate.cleanUploadUrl`.
+- **Rate limits.** Set `rate` on handlers that broadcast. Use a high rate only
+  for interactive streams such as `token:move`.
+- **Tests.** Each module adds node:test coverage, and `npm test` must stay
+  green.
+- **Core changes** should be minimal. Mention them in your report and in
+  `docs/CHANGELOG.md`.
+
+## Socket event reference (core features)
+
+| event (client to server) | who | payload |
+|---|---|---|
+| `room:join` | anyone | `{ code, name, key? }` returns `{ room, me, players, key? }` |
+| `room:sync` | member | (none). The server replies with snapshot events. |
+| `room:rename` | GM | `{ name }` |
+| `map:activate` / `map:rename` / `map:remove` | GM | `{ id, name? }` (`id: null` hides the map) |
+| `map:grid` | GM | any of `{ enabled, snap, size, color, opacity, offsetX, offsetY }` |
+| `token:add` | member | `{ name, color, size, image?, x, y, ownerId? (GM only) }` |
+| `token:move` | owner / GM | `{ id, x, y }` |
+| `token:update` | owner / GM | `{ id, name?, color?, size?, image?, ownerId? (GM only) }` |
+| `token:remove` | owner / GM | `{ id }` |
+| `dice:roll` | member | `{ expression, label? }` |
+| `chat:send` | member | `{ text }` (`/roll`, `/r`, `/me`, `/help`) |
+| `chat:clear` | GM | (none) |
+
+Server to client: `room:presence`, `room:updated`, `map:state`, `map:library`
+(GM only), `tokens:state`, `token:added`, `token:moved`, `token:updated`,
+`token:removed`, `chat:history`, `chat:message`, `chat:cleared`.
+
+HTTP: `POST /api/rooms`, `GET /api/rooms/:code`, `POST /api/rooms/:code/maps`
+(GM, multipart `file` + `name`), `POST /api/rooms/:code/token-images`
+(member), `GET /api/health`.

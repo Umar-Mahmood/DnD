@@ -1,0 +1,26 @@
+.dice-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+.mode-group { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.mode-btn { border: 0; border-radius: 0; background: transparent; color: var(--text-dim); font-size: 0.74rem; padding: 0 8px; }
+.mode-btn + .mode-btn { border-left: 1px solid var(--line); }
+.mode-btn.active { background: rgba(212, 169, 55, 0.18); color: var(--gold-hi); }
+.mod-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+.dice-mod { width: 64px; min-height: 30px; padding: 4px 6px; text-align: center; }
+.dice-tray { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 10px; }
+.die-btn {
+  position: relative; aspect-ratio: 1; min-width: 0; display: grid; place-items: center; cursor: pointer;
+  background: transparent; border: 0; padding: 0; color: #1b1308;
+  transition: transform 0.12s, filter 0.12s;
+}
+.die-btn:hover { transform: translateY(-2px) rotate(-4deg); filter: brightness(1.12) drop-shadow(0 4px 8px rgba(212, 169, 55, 0.35)); }
+.die-btn:active { transform: scale(0.94); }
+.die-shape { position: absolute; inset: 2px; background: linear-gradient(160deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo)); }
+.die-4 .die-shape { clip-path: polygon(50% 4%, 96% 92%, 4% 92%); }
+.die-6 .die-shape { inset: 12%; border-radius: 4px; }
+.die-8 .die-shape { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.die-10 .die-shape { clip-path: polygon(50% 0, 96% 42%, 50% 100%, 4% 42%); }
+.die-12 .die-shape { clip-path: polygon(50% 0, 98% 35%, 80% 95%, 20% 95%, 2% 35%); }
+.die-20 .die-shape { clip-path: polygon(50% 0, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%); background: linear-gradient(160deg, #f6e08f, #d4a937 55%, #8c6a1c); }
+.die-100 .die-shape { border-radius: 50%; inset: 8%; }
+.die-label { position: relative; font: 700 0.72rem var(--font-mono); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4); }
+.dice-custom { display: flex; gap: 6px; }
+.dice-expr { font-family: var(--font-mono); min-height: 32px; padding: 4px 10px; }

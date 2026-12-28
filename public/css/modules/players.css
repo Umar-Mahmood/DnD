@@ -1,0 +1,7 @@
+.players-list .player { opacity: 0.6; }
+.players-list .player.online { opacity: 1; }
+.presence-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--text-faint); }
+.player.online .presence-dot { background: var(--emerald); box-shadow: 0 0 6px rgba(63, 155, 106, 0.8); }
+.player-name { font-weight: 600; }
+.you { color: var(--text-faint); font-weight: 400; }
+.gm-tag { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 4px; color: #1b1308; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }

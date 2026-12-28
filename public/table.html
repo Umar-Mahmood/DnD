@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Table · Rollhaven</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/table.css">
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script type="module" src="/js/core/app.js"></script>
+</head>
+<body class="table-page">
+  <header class="topbar">
+    <a class="brand brand-sm" href="/" title="Back to lobby"><img src="/favicon.svg" alt="" width="26" height="26"><span>Rollhaven</span></a>
+    <div class="room-info">
+      <h1 id="room-name" class="room-name">Loading…</h1>
+      <button id="room-code-btn" class="code-chip" type="button" title="Copy invite link">
+        <span class="code-label">Code</span> <span id="room-code">------</span> <span aria-hidden="true">&#10697;</span>
+      </button>
+      <span id="role-badge" class="role-badge"></span>
+    </div>
+    <div class="topbar-right">
+      <div id="actions" class="actions"></div>
+      <span id="conn-status" class="conn-status" data-state="connecting" title="Connecting"><span class="dot"></span><span id="conn-text">Connecting…</span></span>
+      <button id="panel-toggle" class="btn btn-ghost btn-sm panel-toggle" type="button" title="Toggle side panel" aria-label="Toggle side panel">&#9776;</button>
+    </div>
+  </header>
+
+  <main class="table-layout">
+    <section id="board" class="board" aria-label="Map">
+      <div class="board-hint" id="board-hint">Drag to pan &middot; scroll or pinch to zoom</div>
+    </section>
+    <aside id="panel" class="side-panel">
+      <nav id="tabs" class="tabs" role="tablist"></nav>
+      <div id="tab-panels" class="tab-panels"></div>
+    </aside>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="name-dialog" class="dialog">
+    <form id="name-form" method="dialog">
+      <h2>Who approaches the table?</h2>
+      <label class="field"><span class="field-label">Your name</span>
+        <input id="name-input" maxlength="32" required autocomplete="nickname" placeholder="Thalia the Bold"></label>
+      <button class="btn btn-primary btn-block" type="submit">Take a seat</button>
+    </form>
+  </dialog>
+
+  <div id="fatal" class="fatal" hidden>
+    <div class="card">
+      <h2>The way is shut</h2>
+      <p id="fatal-message"></p>
+      <a class="btn btn-primary" href="/">Back to the lobby</a>
+    </div>
+  </div>
+</body>
+</html>

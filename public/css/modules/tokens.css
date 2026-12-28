@@ -1,0 +1,9 @@
+.token-form .btn { margin-top: 2px; }
+.token-row { cursor: pointer; }
+.token-row:hover { border-color: #4b3c2c; }
+.token-swatch { width: 28px; height: 28px; border-radius: 50%; flex: none; border: 2px solid rgba(20, 14, 8, 0.9); box-shadow: 0 0 0 1px var(--gold-lo); object-fit: cover; }
+.token-row .row-main { display: flex; flex-direction: column; line-height: 1.25; }
+.token-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.token-owner { color: var(--text-faint); font-size: 0.74rem; }
+.owner-select { width: 96px; min-height: 28px; padding: 2px 6px; font-size: 0.78rem; flex: none; }
+.token-help { margin: 10px 0 0; }

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rollhaven · Virtual Tabletop for D&amp;D</title>
+  <meta name="description" content="Gather your party. Shared battle maps, tokens, dice and chat in your browser — no installs.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/landing.css">
+  <script type="module" src="/js/landing.js"></script>
+</head>
+<body class="landing">
+  <div class="landing-bg" aria-hidden="true"></div>
+  <header class="landing-header">
+    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="34" height="34"><span>Rollhaven</span></a>
+  </header>
+
+  <main class="landing-main">
+    <section class="hero">
+      <p class="eyebrow">Virtual tabletop</p>
+      <h1>Gather your party.<br><span class="gold">Roll for initiative.</span></h1>
+      <p class="lede">Shared battle maps, tokens, a fair dice roller and table chat, live in the browser. No installs, no accounts. Share a code and play.</p>
+    </section>
+
+    <section class="cards">
+      <form id="create-form" class="card" autocomplete="off">
+        <h2><span class="card-icon" aria-hidden="true">&#9876;</span> Start a table</h2>
+        <p class="muted">You will be the Game Master.</p>
+        <label class="field"><span class="field-label">Campaign or session name</span>
+          <input name="roomName" maxlength="60" required placeholder="The Lost Mine of Phandelver"></label>
+        <label class="field"><span class="field-label">Your name</span>
+          <input name="playerName" maxlength="32" required placeholder="Dungeon Master"></label>
+        <button class="btn btn-primary btn-block" type="submit">Create table</button>
+        <p class="form-error" role="alert" hidden></p>
+      </form>
+
+      <form id="join-form" class="card" autocomplete="off">
+        <h2><span class="card-icon" aria-hidden="true">&#9884;</span> Join a table</h2>
+        <p class="muted">Ask your GM for the room code.</p>
+        <label class="field"><span class="field-label">Room code</span>
+          <input name="code" maxlength="12" required placeholder="e.g. K7MQ2X" class="code-input" autocapitalize="characters" spellcheck="false"></label>
+        <label class="field"><span class="field-label">Your name</span>
+          <input name="playerName" maxlength="32" required placeholder="Thalia the Bold"></label>
+        <button class="btn btn-secondary btn-block" type="submit">Join table</button>
+        <p class="form-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="recent" class="recent" hidden>
+      <h2>Your recent tables</h2>
+      <ul id="recent-list" class="recent-list"></ul>
+    </section>
+
+    <section class="features" aria-label="Features">
+      <div class="feature"><span aria-hidden="true">&#128506;</span><h3>Battle maps</h3><p>Upload any map, overlay a grid, snap tokens to squares.</p></div>
+      <div class="feature"><span aria-hidden="true">&#127922;</span><h3>Fair dice</h3><p>Server-side rolls with advantage, keep/drop and exploding dice.</p></div>
+      <div class="feature"><span aria-hidden="true">&#9889;</span><h3>Realtime</h3><p>Every move, roll and message syncs instantly to the whole party.</p></div>
+    </section>
+  </main>
+  <footer class="landing-footer">Rollhaven &middot; made for adventurers</footer>
+</body>
+</html>
