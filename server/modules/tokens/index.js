@@ -82,12 +82,14 @@ export function register({ app, rooms, uploads, events, validate, UserError }) {
     if ('color' in data) token.color = validate.cleanColor(data.color, token.color);
     if ('image' in data) token.image = validate.cleanUploadUrl(data.image);
     if ('size' in data) token.size = validate.clampNumber(data.size, 0.25, 10, { field: 'size' });
+    const prevOwnerId = token.ownerId;
     if ('ownerId' in data) {
       if (player.role !== 'gm') throw new UserError('Only the GM can change ownership', 403);
       token.ownerId = cleanOwner(room, data.ownerId);
     }
     rooms.setState(room.code, NS, all(room.code));
     rooms.emit(room.code, 'token:updated', token);
+    events.emit('token:updated', { roomCode: room.code, token, prevOwnerId });
     return { token };
   });
 
@@ -98,6 +100,7 @@ export function register({ app, rooms, uploads, events, validate, UserError }) {
       delete s[token.id];
     });
     rooms.emit(room.code, 'token:removed', { id: token.id });
+    events.emit('token:removed', { roomCode: room.code, tokenId: token.id });
   });
 
   // Tokens on a deleted map go with it.
@@ -111,7 +114,10 @@ export function register({ app, rooms, uploads, events, validate, UserError }) {
         }
       }
     });
-    for (const id of removed) rooms.emit(roomCode, 'token:removed', { id });
+    for (const id of removed) {
+      rooms.emit(roomCode, 'token:removed', { id });
+      events.emit('token:removed', { roomCode, tokenId: id });
+    }
   });
 
   rooms.onSync(({ socket, room }) => {

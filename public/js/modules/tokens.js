@@ -16,6 +16,7 @@ export function init(ctx) {
   ui.stylesheet('/css/modules/tokens.css');
 
   const tokens = new Map(); // id -> token (+ _vx/_vy display position)
+  ctx.state.tokens = tokens; // read-only view for overlay modules (e.g. tokenstatus)
   let selectedId = null;
   let dragging = null; // id being dragged locally
 

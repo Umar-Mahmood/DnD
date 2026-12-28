@@ -34,9 +34,9 @@ Design principles for every feature:
 
 | # | ID | Title | Size | Module(s) | Deps | Status |
 |---|---|---|---|---|---|---|
-| 1 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | todo |
-| 2 | F-002 | Initiative tracker | M | `initiative` | foundation | todo |
-| 3 | F-003 | Ping & laser pointer | S | `ping` | foundation | todo |
+| 1 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | done |
+| 2 | F-002 | Initiative tracker | M | `initiative` | foundation | done |
+| 3 | F-003 | Ping & laser pointer | S | `ping` | foundation | done |
 | 4 | F-004 | Fog of war (manual reveal) | M | `fog` | foundation | todo |
 | 5 | F-005 | Ruler & AoE templates | M | `measure` | foundation | todo |
 | 6 | F-006 | Whispers & private/GM rolls | S | `whispers` | foundation | todo |
@@ -79,17 +79,17 @@ Design principles for every feature:
 
 ## Feature details
 
-### F-001 Token HP bars & conditions — M — `tokenstatus` — todo
+### F-001 Token HP bars & conditions — M — `tokenstatus` — done
 **Why:** Most-used combat info; tracking HP on paper is the #1 friction during online fights.
 **AC:** GM sets max/current/temp HP on any token (right-click or token panel); bar shows over token (GM-only, owner-only, or all, per token); quick "−7"/"+5" input; ≥14 SRD conditions as icons (blinded, charmed, deafened, frightened, grappled, incapacitated, invisible, paralyzed, petrified, poisoned, prone, restrained, stunned, unconscious) + exhaustion level; at 0 HP a token gets a skull/dimmed state; syncs live to all clients; persisted.
 **Deps:** foundation tokens.
 
-### F-002 Initiative tracker — M — `initiative` — todo
+### F-002 Initiative tracker — M — `initiative` — done
 **Why:** Combat is the core loop; Owlbear lacks one built in, Roll20's is clunky.
 **AC:** GM "Start combat" adds selected tokens; players can roll their own (`/init` or button, uses dice module); auto-sort with tie-break by DEX mod/manual drag; Next/Prev turn, round counter; active token highlighted on map and camera optionally pans to it; hidden tokens' entries hidden from players; "End combat" clears; persists across reload.
 **Deps:** foundation dice + tokens.
 
-### F-003 Ping & laser pointer — S — `ping` — todo
+### F-003 Ping & laser pointer — S — `ping` — done
 **Why:** "Over here!" is constant in remote play. Cheap, delightful.
 **AC:** Alt+click (long-press on touch) creates an animated ripple at that point, coloured per user, visible to all; GM Shift+Alt+click pings and pans everyone's camera to it; hold-drag shows a fading laser trail; rate limited (≤5/sec/user).
 **Deps:** foundation canvas.

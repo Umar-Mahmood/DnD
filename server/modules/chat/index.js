@@ -67,6 +67,8 @@ export function register({ db, rooms, services, validate, UserError }) {
     return message;
   }
 
+  const helpText = () => [HELP, ...[...(services.chatCommands?.values() ?? [])].map((c) => c.usage).filter(Boolean)].join('\n');
+
   services.chat = {
     post,
     system: (roomCode, text) => post(roomCode, { kind: 'system', text }),
@@ -96,10 +98,14 @@ export function register({ db, rooms, services, validate, UserError }) {
       case 'help':
       case '?':
         // Ephemeral: only the sender sees it, not persisted.
-        socket.emit('chat:message', { id: -Date.now(), ts: Date.now(), kind: 'system', author: null, text: HELP, ephemeral: true });
+        socket.emit('chat:message', { id: -Date.now(), ts: Date.now(), kind: 'system', author: null, text: helpText(), ephemeral: true });
         return {};
-      default:
+      default: {
+        // Commands contributed by other modules (services.chatCommands: name -> { usage, run }).
+        const extra = services.chatCommands?.get(cmd.toLowerCase());
+        if (extra) return extra.run({ socket, room, player, args: rest }) ?? {};
         throw new UserError(`Unknown command /${cmd.slice(0, 20)} — try /help`);
+      }
     }
   });
 

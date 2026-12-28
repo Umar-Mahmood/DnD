@@ -1,0 +1,32 @@
+/* Ping & laser pointer (F-003) */
+.board-canvas.ping-ready { cursor: crosshair; }
+
+.ping-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.ping-swatch {
+  width: 24px; height: 24px; padding: 0; border-radius: 50%;
+  border: 2px solid rgba(15, 12, 10, 0.9);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+.ping-swatch:hover { transform: scale(1.12); }
+.ping-swatch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--gold-hi); }
+.ping-swatch.selected {
+  transform: scale(1.15);
+  /* `color` is set to the swatch colour, so currentColor makes a matching halo. */
+  box-shadow: 0 0 0 2px var(--gold-hi), 0 0 12px currentColor;
+}
+
+.ping-help { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; line-height: 1.5; }
+.ping-help kbd {
+  font-family: var(--font-mono); font-size: 0.72rem;
+  padding: 1px 5px; border-radius: 4px;
+  color: var(--text-dim); background: var(--panel-3);
+  border: 1px solid var(--line); border-bottom-width: 2px;
+}
+.ping-help .gm-only { display: none; }
+body.is-gm .ping-help .gm-only { display: list-item; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ping-swatch { transition: none; }
+}
