@@ -132,7 +132,7 @@ Tabs are sorted by their `order` option, not by load order.
 | `socket` | `request(event, data)` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget. `on(event, fn)` returns an unsubscribe function. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
 | `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
-| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, wall tool 88). |
+| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
 | `room`, `me`, `players`, `isGM()` | Session info (read-only). |
@@ -400,7 +400,7 @@ services.backup?.register('mymodule', {
   version: 1,          // bump when the data shape changes; a newer archive version is skipped
   order: 100,          // import order: maps 10, tokens 20, status/fog/layers/measure 30,
                        // draw/sheets 40, sheetlink/handouts/audio 50, compendium 60,
-                       // initiative 70, encounter 75, journal 80, lighting 85, chat 95
+                       // initiative 70, combat 72, encounter 75, journal 80, lighting 85, chat 95
   async export(ctx) {  // -> JSON-serialisable data, or null when there is nothing to save
     const s = ctx.rooms.getState(ctx.code, 'mymodule', null);
     return s && { items: await Promise.all(s.items.map(async (i) => ({ ...i, image: await ctx.uploadRef(i.image) }))) };
@@ -448,9 +448,32 @@ services.backup?.register('mymodule', {
   become unclaimed seats that the GM hands out as one-time links
   (`/table.html?room=CODE#key=...`).
 
+## Chat cards and combat automation (F-031)
+
+Chat has a fourth message kind, `card`, for interactive results owned by a
+module. The module registers the per-viewer view; the stored card may hold
+GM-only data because nobody receives it unfiltered:
+
+```js
+services.chat.registerCard('mytype', (message, viewer) => viewOfMessage | null) // viewer null = public view
+services.chat.post(code, { kind: 'card', author, text: 'public-safe fallback', card: { type: 'mytype', ... } })
+services.chat.getCard(code, id)            // stored message (full card)
+services.chat.updateCard(code, id, card)   // persist + 'chat:card' (each viewer's view; replaced in place)
+```
+
+A card type without a registered view is sent to nobody. The client renders
+cards through `ctx.state.chatCards[type] = (message) => Node`. The `combat`
+module (server order 160) uses type `combat` for attack, save and
+concentration cards: hidden targets and attackers are redacted from a
+snapshot of `services.tokens.canSee` taken when the card is made, AC only
+reaches players who know it, NPC save totals are GM-only. Its pure rules
+(DCs, multipliers, tokens in a template, defence parsing) are in
+`public/js/modules/combat-rules.js`. Targets are drawn on board layer
+`combat-targets` (z 24) and exist only in memory.
+
 ## Board keyboard shortcuts
 
-Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `D`/`1`–`7`
+Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `D`/`1`–`7`
 for draw, `L`/`1`–`6`/`S`/Del/Esc/Enter for the GM wall tool, fog's
 Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they
 would also fire while the user works in a sheet window or the side panel.

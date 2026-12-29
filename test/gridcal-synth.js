@@ -15,7 +15,7 @@ export function rng(seed) {
 }
 
 /** Multi-octave value noise in 0..1. */
-function valueNoise(w, h, rand, { cell = 64, octaves = 4 } = {}) {
+function valueNoise(w, h, rand, { cell = 64, octaves = 3 } = {}) {
   const out = new Float32Array(w * h);
   let amp = 1;
   let total = 0;
@@ -25,15 +25,17 @@ function valueNoise(w, h, rand, { cell = 64, octaves = 4 } = {}) {
   const cos = Math.cos(ang);
   const sin = Math.sin(ang);
   for (let o = 0; o < octaves; o++) {
-    const c = Math.max(2.37, (cell / 2 ** o) * 1.013);
+    const c = Math.max(1.37, (cell / 2 ** o) * 1.013);
     const pad = Math.ceil((w + h) / c) + 4;
     const gw = 2 * pad;
     const lattice = new Float32Array(gw * gw);
     for (let i = 0; i < lattice.length; i++) lattice[i] = rand();
+    const dxx = cos / c;
+    const dxy = sin / c;
     for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const fx = (x * cos - y * sin) / c + pad;
-        const fy = (x * sin + y * cos) / c + pad;
+      let fx = (-y * sin) / c + pad;
+      let fy = (y * cos) / c + pad;
+      for (let x = 0; x < w; x++, fx += dxx, fy += dxy) {
         const iy = Math.floor(fy);
         const ty = fy - iy;
         const sy = ty * ty * (3 - 2 * ty);
@@ -51,6 +53,31 @@ function valueNoise(w, h, rand, { cell = 64, octaves = 4 } = {}) {
     amp *= 0.5;
   }
   for (let i = 0; i < out.length; i++) out[i] /= total;
+  return out;
+}
+
+/** Value noise computed at 1/4 resolution and upsampled (it is smooth anyway; keeps tests fast). */
+function smoothNoise(w, h, rand, opts) {
+  const q = 4;
+  const sw = Math.ceil(w / q) + 2;
+  const sh = Math.ceil(h / q) + 2;
+  const small = valueNoise(sw, sh, rand, { ...opts, cell: opts.cell / q });
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const fy = y / q;
+    const iy = Math.floor(fy);
+    const ty = fy - iy;
+    for (let x = 0; x < w; x++) {
+      const fx = x / q;
+      const ix = Math.floor(fx);
+      const tx = fx - ix;
+      const a = small[iy * sw + ix];
+      const b = small[iy * sw + ix + 1];
+      const c = small[(iy + 1) * sw + ix];
+      const d = small[(iy + 1) * sw + ix + 1];
+      out[y * w + x] = (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+    }
+  }
   return out;
 }
 
@@ -72,7 +99,7 @@ export function makeMap(o) {
   const img = new Float32Array(w * h);
   const bg = o.background ?? 'noise';
   if (bg === 'noise' || bg === 'dungeon') {
-    const n = valueNoise(w, h, rand, { cell: o.noiseCell ?? 96 });
+    const n = smoothNoise(w, h, rand, { cell: o.noiseCell ?? 96 });
     const lo = o.lo ?? 70;
     const hi = o.hi ?? 190;
     for (let i = 0; i < img.length; i++) img[i] = lo + (hi - lo) * n[i];
@@ -153,7 +180,7 @@ export function makeMap(o) {
   const sigma = o.noise ?? 0;
   for (let i = 0; i < img.length; i++) {
     let v = img[i];
-    if (sigma) v += sigma * (rand() + rand() + rand() - 1.5) * 2;
+    if (sigma) v += sigma * 3.4641 * (rand() - 0.5); // uniform noise with std sigma
     out[i] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
   }
   return out;

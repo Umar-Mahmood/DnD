@@ -420,6 +420,7 @@ export function registerContentContributors(register) {
       let failed = 0;
       for (const m of list(obj(data)?.messages, MAX_CHAT, warn, 'chat messages')) {
         try {
+          if (obj(m) && m.kind === 'card') continue; // F-031 combat cards are interactive session records: not restored
           if (!obj(m) || !CHAT_KINDS.has(m.kind)) throw new Error('invalid');
           const author = person(m.author);
           const vis = m.vis && CHAT_VIS.has(m.vis) && m.vis !== 'public' ? m.vis : null;

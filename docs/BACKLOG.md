@@ -54,17 +54,17 @@ In-progress items first, then todo by rank, then shipped.
 | 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | done |
 | 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
 | 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | done |
-| 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | todo |
+| 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | done |
 | 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | todo |
 | 13 | F-013 | Simple accounts | M | `accounts` | foundation | todo |
 | 14 | F-023 | Accessibility pass | M | `a11y` | F-001, F-002 | todo |
-| 15 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | todo |
+| 15 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | done |
 | 16 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
 | 17 | F-024 | Token ownership & permissions | S | `permissions` | foundation | todo |
 | 18 | F-048 | Improv toolkit: SRD-based generators | S | `generators` | F-017 | todo |
 | 19 | F-037 | Random tables & generators | S | `tables` | foundation | todo |
 | 20 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
-| 21 | F-031 | Combat automation (attack → damage) | L | `combat` | F-002, F-008, F-019, F-044 | todo |
+| 21 | F-031 | Combat automation (attack → damage) | L | `combat` | F-002, F-008, F-019, F-044 | done |
 | 22 | F-053 | PWA & connection resilience | S | `pwa` | foundation | todo |
 | 23 | F-052 | Internationalisation (i18n) | M | `i18n` | foundation | todo |
 | 24 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | todo |
@@ -240,7 +240,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Upload any image → circular crop with draggable focus and coloured border ring; size presets (Tiny–Gargantuan per SRD); default silhouette tokens shipped (original art only).
 **Deps:** foundation uploads.
 
-### F-026 Grid calibration for uploaded maps — S — `gridcal` — todo
+### F-026 Grid calibration for uploaded maps — S — `gridcal` — done
 **Why:** Misaligned grids are a top complaint after map upload.
 **AC:** "Align grid" tool: drag a box over 3x3 squares or set cell px + offset; live preview overlay; saved per scene.
 **Deps:** foundation grid.
@@ -267,7 +267,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Ctrl+K palette searching all actions (new scene, toggle fog, add to initiative...); modules register commands; `?` shows shortcut cheat sheet; rebindable.
 **Deps:** foundation.
 
-### F-031 Combat automation (attack → damage) — L — `combat` — todo
+### F-031 Combat automation (attack → damage) — L — `combat` — done
 **Why:** Foundry's power with Owlbear's simplicity: target, roll, apply.
 **AC:** Select target token(s); attack roll compared to target AC (hit/miss shown, GM-only AC); damage button applies to target HP with resist/vuln/immune; saving-throw prompts to targets for AoE templates (from F-005); all automation optional per campaign.
 **Deps:** F-002, F-008, F-019.
@@ -398,7 +398,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** GM creates "cinematic" scenes: full-bleed art with slow pan/zoom (Ken Burns), title/subtitle, narration text that types in, optional music cue (F-018) and weather (F-054); GM pushes it to all or chosen players and dismisses it; players can still chat and roll underneath; reduced-motion respected.
 **Deps:** F-009, F-039; better with F-018.
 
-### F-056 Map auto-grid detection — S — `gridcal` — todo
+### F-056 Map auto-grid detection — S — `gridcal` — done
 **Why:** Upload a map, and the grid is aligned before you've noticed. Misaligned grids are the top complaint after upload; F-026's manual tool is the fallback.
 **AC:** On upload, the client analyses the image (downscaled, edge/line autocorrelation in a Web Worker) and proposes cell size + offset with a confidence score; ≥85% correct on a test set of 20 varied gridded maps (original/test-licensed images); shows the proposed overlay with Accept / Adjust (opens F-026 tool); gridless maps detected as "no grid" and suggested a size from map dimensions (e.g. 5 ft per 70 px default). No server CPU.
 **Deps:** F-026 (same module; ship together or right after).

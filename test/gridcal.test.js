@@ -116,7 +116,7 @@ test('maps without a grid report low confidence ("no grid") and a size suggestio
     const r = detectMap(c, 100 + i);
     assert.equal(r.found, false, `gridless map ${i} reported a grid: ${JSON.stringify(r)}`);
     assert.ok(r.confidence < NO_GRID_CONFIDENCE - 0.2, `gridless map ${i} confidence ${r.confidence}`);
-    assert.equal(r.suggestion.size, c.w / Math.round(c.w / 70));
+    assert.equal(r.suggestion.squares, Math.round(c.w / 70));
   });
 });
 
@@ -223,20 +223,17 @@ test('calibrated grids keep 2 decimals, per scene, and survive a backup round tr
   assert.equal((await request(gm, 'map:grid', { mapId: a.id, size: 'abc' })).ok, false);
 
   // Backup export -> import keeps the fractional grid.
-  const exp = await fetch(`${srv.url}/api/rooms/${code}/backup/export`, { headers: { 'X-Player-Key': key } });
-  if (exp.status === 404) return; // backup module not installed
+  const exp = await fetch(`${srv.url}/api/rooms/${code}/backup`, { headers: { 'X-Player-Key': key } });
   assert.equal(exp.status, 200);
-  const zip = Buffer.from(await exp.arrayBuffer());
   const form = new FormData();
-  form.append('file', new Blob([zip], { type: 'application/zip' }), 'backup.zip');
-  const imp = await fetch(`${srv.url}/api/backup/import`, { method: 'POST', headers: { 'X-Player-Key': key }, body: form });
-  if (imp.status === 404) return;
+  form.append('file', new Blob([Buffer.from(await exp.arrayBuffer())], { type: 'application/zip' }), 'backup.zip');
+  const imp = await fetch(`${srv.url}/api/rooms/${code}/backup/import`, { method: 'POST', headers: { 'X-Player-Key': key }, body: form });
   const body = await imp.json();
-  assert.ok(imp.status < 300, JSON.stringify(body));
-  const newCode = body.room?.code ?? body.code;
-  const restored = srv.services.maps.state(newCode).maps.find((m) => m.name === 'A');
+  assert.equal(imp.status, 201, JSON.stringify(body));
+  const restored = srv.services.maps.state(body.room.code).maps.find((m) => m.name === 'A');
   assert.equal(restored.grid.size, 70.46);
   assert.equal(restored.grid.offsetX, 12.35);
+  assert.equal(restored.grid.offsetY, -3.33);
 });
 
 test('client files are served and gridcal is listed', async () => {

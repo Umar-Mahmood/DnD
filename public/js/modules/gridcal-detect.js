@@ -213,11 +213,13 @@ function fold(s, P, w) {
   const B = Math.max(4, Math.ceil(P * 2)); // 0.5 px bins
   const hist = new Float64Array(B);
   let total = 0;
-  for (let i = 0; i < s.length; i++) {
+  const k = B / P;
+  for (let i = 0, ph = 0; i < s.length; i++, ph += 1) {
+    if (ph >= P) ph -= P; // i mod P, incrementally (float % is slow)
     const v = s[i];
     if (!v) continue;
-    const ph = (i % P) / P;
-    hist[Math.min(B - 1, Math.floor(ph * B))] += v;
+    const b = (ph * k) | 0;
+    hist[b < B ? b : B - 1] += v;
     total += v;
   }
   const rad = Math.max(1, Math.round(w * 2));

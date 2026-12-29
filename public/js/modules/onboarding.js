@@ -100,6 +100,7 @@ const SHORTCUTS = [
   ['Alt + drag', 'Laser pointer'],
   ['M or Ctrl + drag', 'Measure distance'],
   ['T', 'Area templates'],
+  ['X', 'Target the token under the cursor (Shift+X clears)'],
   ['D', 'Drawing tools'],
   ['Delete', 'Remove the selected token'],
   ['Scroll / pinch', 'Zoom'],

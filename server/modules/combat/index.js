@@ -161,9 +161,8 @@ export function register({ rooms, services, events, validate, UserError }) {
     for (const [pid, t] of roomTargets(code)) {
       const mine = pid === player.id;
       const source = t.sourceId ? tokens[t.sourceId] : null;
-      if (t.sourceId && (!source || (!mine && !canSee(code, source, player)))) {
-        if (!mine) continue;
-      }
+      // Both ends must be visible: a marker from a token you cannot see is not shown.
+      if (source && !mine && !canSee(code, source, player)) continue;
       const ids = t.ids.filter((id) => tokens[id] && canSee(code, tokens[id], player));
       if (!ids.length) continue;
       out.push({ by: pid, name: room?.players.get(pid)?.name ?? '', sourceId: source ? source.id : null, ids });
@@ -251,7 +250,8 @@ export function register({ rooms, services, events, validate, UserError }) {
         ...t,
         suggest: c.kind === 'concentration' ? null : suggestMultiplier(defenses, c.damageType),
       }));
-      return { ...msg, card: { ...stored, targets: targetsOut, perm: permsFor(c, viewer) } };
+      const { gmTitle, ...rest } = stored;
+      return { ...msg, card: { ...rest, title: gmTitle ?? rest.title, targets: targetsOut, perm: permsFor(c, viewer) } };
     }
     if (c.secret) return null;
     const vid = viewer?.id ?? null;
@@ -269,6 +269,8 @@ export function register({ rooms, services, events, validate, UserError }) {
       dc: c.dc,
       half: c.half,
       damageType: c.damageType,
+      toHit: c.toHit, // already visible in every attack roll's expression
+      damageExpr: c.damageExpr,
       damageRoll: c.damageRoll ?? null,
       source: c.source ? (sourceSeen ? { tokenId: c.source.tokenId, name: c.source.name } : { name: 'An unseen creature' }) : null,
       targets: visible,
@@ -410,7 +412,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       attack = optionsOf(code, attacker).attacks.find((a) => a.id === id);
       if (!attack) throw new UserError('That attack is not on the linked sheet', 404);
     } else {
-      const c = validate.asObject(data.custom, 'custom attack');
+      const c = validate.asObject(data.custom);
       attack = {
         name: validate.cleanString(c.name ?? 'Attack', { max: LIMITS.label, allowEmpty: true }) || 'Attack',
         toHit: validate.clampInt(c.toHit ?? 0, -20, 30, { field: 'to hit' }),

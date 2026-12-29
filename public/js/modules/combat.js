@@ -1,0 +1,759 @@
+// Combat automation (F-031): targeting, attack rolls vs AC, saving-throw
+// effects from AoE templates, one-click damage with resist/vuln/immune,
+// concentration checks and undo. Rules live on the server (server/modules/combat);
+// this module is UI only.
+//
+// Targeting: X over a token toggles it as a target; X elsewhere toggles the
+// target tool (click tokens to toggle, Esc leaves); Shift+X clears targets.
+// Targets are drawn as reticles for everyone who can see both the targeter's
+// token and the target (the server filters). A template you place targets the
+// creatures inside it (Combat tab option).
+//
+// Results are chat cards (chat kind 'card', type 'combat') rendered here
+// through ctx.state.chatCards. Server events: combat:state, combat:prompt, chat:card.
+
+import { ABILITIES, MULTIPLIERS, abilityShort, tokenInTemplate } from './combat-rules.js';
+
+const MULT_BUTTONS = [
+  { mult: 0, label: '0', title: 'Immune: no damage' },
+  { mult: 0.5, label: '½', title: 'Resistant: half damage' },
+  { mult: 1, label: 'Apply', title: 'Apply the full damage' },
+  { mult: 2, label: '×2', title: 'Vulnerable: double damage' },
+];
+const PALETTE = ['#e0533f', '#3f8fe0', '#43b06b', '#b86fe0', '#e0a23f', '#3fc7c7', '#e05f9c', '#9ad04a'];
+
+export function init(ctx) {
+  const { el, ui, socket, bus, board } = ctx;
+  ui.stylesheet('/css/modules/combat.css');
+
+  let st = { settings: { enabled: true, playersApply: true, concentration: true }, concentration: {}, targets: [], undo: 0 };
+  let attackerId = null; // the token I act with (last selected token I control)
+  let options = null; // combat:options of the attacker
+  let targetMode = false;
+  let hoverWorld = null;
+  let mode = 'normal';
+  let pingColors = {};
+  let followTemplateId = null;
+  const templates = new Map(); // measure templates I know of (for "creatures in area")
+  let measureSettings = {};
+  const prefKey = `rollhaven:combat:${ctx.room?.code ?? ''}`;
+  const prefs = (() => {
+    try {
+      return { autoTemplate: true, secret: false, ...JSON.parse(localStorage.getItem(prefKey) ?? '{}') };
+    } catch {
+      return { autoTemplate: true, secret: false };
+    }
+  })();
+  const savePrefs = () => {
+    try {
+      localStorage.setItem(prefKey, JSON.stringify(prefs));
+    } catch {
+      /* private mode */
+    }
+  };
+
+  const tokens = () => ctx.state.tokens ?? new Map();
+  const activeMapId = () => ctx.state.map?.active?.id ?? null;
+  const grid = () => ctx.state.map?.grid ?? { size: 70, offsetX: 0, offsetY: 0 };
+  const radius = (t) => ((t.size ?? 1) * grid().size) / 2;
+  const canControl = (t) => !!t && (ctx.isGM() || t.ownerId === ctx.me?.id);
+  const myEntry = () => st.targets.find((t) => t.by === ctx.me?.id) ?? null;
+  const myTargets = () => myEntry()?.ids ?? [];
+  const colorOf = (pid) => pingColors[pid] ?? PALETTE[[...String(pid)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length];
+  const fail = (err) => ui.toast(err.message, { type: 'error' });
+  const enabled = () => !!st.settings.enabled;
+
+  // ----------------------------------------------------------------- targets
+  async function setTargets(ids) {
+    const list = [...new Set(ids)].filter((id) => tokens().has(id)).slice(0, 30);
+    // Optimistic: draw at once, the server's combat:state follows.
+    const others = st.targets.filter((t) => t.by !== ctx.me?.id);
+    st = { ...st, targets: list.length ? [...others, { by: ctx.me?.id, name: ctx.me?.name, sourceId: attackerId, ids: list }] : others };
+    board.requestRender();
+    renderPanel();
+    try {
+      await socket.request('combat:target', { tokenIds: list, sourceId: attackerId });
+    } catch (err) {
+      fail(err);
+    }
+  }
+  const toggleTarget = (id) => setTargets(myTargets().includes(id) ? myTargets().filter((x) => x !== id) : [...myTargets(), id]);
+
+  function setTargetMode(on) {
+    if (targetMode === on) return;
+    targetMode = on;
+    board.canvas?.classList.toggle('combat-targeting', on);
+    targetBtn.setAttribute('aria-pressed', String(on));
+    bus.emit('board:tool', { id: 'combat-target', active: on });
+    board.requestRender();
+  }
+  bus.on('board:tool', (t) => t && t.id !== 'combat-target' && t.active && setTargetMode(false));
+
+  board.canvas?.addEventListener('pointermove', (ev) => {
+    const rect = board.canvas.getBoundingClientRect();
+    hoverWorld = board.toWorld(ev.clientX - rect.left, ev.clientY - rect.top);
+  });
+  board.canvas?.addEventListener('pointerleave', () => {
+    hoverWorld = null;
+  });
+
+  window.addEventListener(
+    'keydown',
+    (ev) => {
+      if (!ctx.keys.isBoardShortcutAllowed(ev)) return;
+      if (ev.key === 'Escape' && targetMode) {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        setTargetMode(false);
+        return;
+      }
+      if ((ev.key !== 'x' && ev.key !== 'X') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (ev.shiftKey) {
+        setTargets([]);
+        return;
+      }
+      const t = hoverWorld ? ctx.state.tokenAt?.(hoverWorld.x, hoverWorld.y) : null;
+      if (t) toggleTarget(t.id);
+      else setTargetMode(!targetMode);
+    },
+    { capture: true }
+  );
+
+  // ----------------------------------------------------------------- board
+  function reticle(g, x, y, r, color, px, strong) {
+    g.save();
+    g.strokeStyle = color;
+    g.lineWidth = (strong ? 3 : 2) * px;
+    g.setLineDash(strong ? [] : [6 * px, 4 * px]);
+    g.beginPath();
+    g.arc(x, y, r * 1.12, 0, Math.PI * 2);
+    g.stroke();
+    g.setLineDash([]);
+    const a = r * 1.12;
+    const b = a + Math.max(8 * px, r * 0.28);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      g.beginPath();
+      g.moveTo(x + dx * a, y + dy * a);
+      g.lineTo(x + dx * b, y + dy * b);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  board.addLayer({
+    id: 'combat-targets',
+    z: 24,
+    draw(g, b) {
+      const map = activeMapId();
+      const px = 1 / b.view.scale;
+      const all = tokens();
+      for (const [tokenId] of Object.entries(st.concentration)) {
+        const t = all.get(tokenId);
+        if (!t || t.mapId !== map) continue;
+        const r = radius(t);
+        const x = (t._vx ?? t.x) - r * 0.72;
+        const y = (t._vy ?? t.y) - r * 0.72;
+        const s = Math.max(7 * px, r * 0.22);
+        g.save();
+        g.beginPath();
+        g.arc(x, y, s, 0, Math.PI * 2);
+        g.fillStyle = '#6f7de0';
+        g.fill();
+        g.lineWidth = 1.5 * px;
+        g.strokeStyle = '#efe3c4';
+        g.stroke();
+        g.fillStyle = '#fff';
+        g.font = `bold ${s * 1.3}px sans-serif`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('C', x, y + s * 0.05);
+        g.restore();
+      }
+      for (const entry of st.targets) {
+        const mine = entry.by === ctx.me?.id;
+        const color = mine ? '#e0533f' : colorOf(entry.by);
+        const src = entry.sourceId ? all.get(entry.sourceId) : null;
+        for (const id of entry.ids) {
+          const t = all.get(id);
+          if (!t || t.mapId !== map) continue;
+          const x = t._vx ?? t.x;
+          const y = t._vy ?? t.y;
+          if (mine && src && src.mapId === map && src.id !== t.id) {
+            g.save();
+            g.strokeStyle = 'rgba(224, 83, 63, 0.55)';
+            g.lineWidth = 1.5 * px;
+            g.setLineDash([4 * px, 6 * px]);
+            g.beginPath();
+            g.moveTo(src._vx ?? src.x, src._vy ?? src.y);
+            g.lineTo(x, y);
+            g.stroke();
+            g.restore();
+          }
+          reticle(g, x, y, radius(t), color, px, mine);
+        }
+      }
+    },
+    pointerDown(e) {
+      if (!targetMode || e.event.altKey) return null;
+      const t = ctx.state.tokenAt?.(e.x, e.y);
+      if (!t) return null; // empty space: pan as usual
+      toggleTarget(t.id);
+      return {};
+    },
+  });
+
+  // ----------------------------------------------------------------- server state
+  socket.on('combat:state', (s) => {
+    st = { ...st, ...s };
+    board.requestRender();
+    renderPanel();
+  });
+  socket.on('ping:colors', (map) => {
+    pingColors = map && typeof map === 'object' ? map : {};
+  });
+  bus.on('map:changed', () => board.requestRender());
+
+  // Templates: "creatures in my new template" auto-targeting and the save form's area picker.
+  socket.on('measure:state', ({ settings, templates: list }) => {
+    measureSettings = settings && typeof settings === 'object' ? settings : {};
+    templates.clear();
+    for (const t of list ?? []) templates.set(t.id, t);
+    renderAreaOptions();
+  });
+  let followTimer = null;
+  function onTemplate(t, added) {
+    templates.set(t.id, t);
+    renderAreaOptions();
+    if (!enabled() || t.ownerId !== ctx.me?.id || !prefs.autoTemplate) return;
+    if (added) followTemplateId = t.id;
+    if (t.id !== followTemplateId) return;
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
+      const ids = tokensInTemplate(t);
+      setTargets(ids);
+      if (added) ui.toast(ids.length ? `${ids.length} creature${ids.length === 1 ? '' : 's'} in the area targeted` : 'No creatures in the area');
+      areaSelect.value = t.id;
+    }, added ? 0 : 200);
+  }
+  socket.on('measure:template:added', (t) => onTemplate(t, true));
+  socket.on('measure:template:updated', (t) => onTemplate(t, false));
+  socket.on('measure:template:removed', ({ id }) => {
+    templates.delete(id);
+    if (followTemplateId === id) followTemplateId = null;
+    renderAreaOptions();
+  });
+
+  function tokensInTemplate(t) {
+    const fps = measureSettings[t.mapId ?? '_']?.feetPerSquare ?? 5;
+    return [...tokens().values()]
+      .filter((tok) => tok.mapId === t.mapId && ['tokens', 'gm', undefined].includes(tok.layer) && tokenInTemplate(t, tok, grid(), fps))
+      .map((tok) => tok.id);
+  }
+
+  // ----------------------------------------------------------------- attacker
+  bus.on('token:selected', (t) => {
+    if (!t || !canControl(t) || t.id === attackerId) return;
+    attackerId = t.id;
+    options = null;
+    loadOptions();
+    if (myTargets().length) setTargets(myTargets()); // re-send with the new source
+    renderPanel();
+  });
+
+  async function loadOptions() {
+    const id = attackerId;
+    if (!id) return;
+    try {
+      const res = await socket.request('combat:options', { tokenId: id });
+      if (id === attackerId) {
+        options = res;
+        renderPanel();
+      }
+    } catch {
+      options = { linked: false, attacks: [], spells: [] };
+      renderPanel();
+    }
+  }
+
+  // ----------------------------------------------------------------- panel
+  const body = ui.section('combat', { id: 'automation', order: 15, title: 'Attack & damage' });
+  body.classList.add('combat-panel');
+
+  const targetBtn = el('button', { class: 'btn btn-sm btn-secondary', type: 'button', 'aria-pressed': 'false', title: 'Target tool (X): click tokens to target them', onclick: () => setTargetMode(!targetMode) }, '⌖ Target (X)');
+  const modeBar = el('div', { class: 'combat-mode', role: 'radiogroup', 'aria-label': 'Roll mode' });
+  for (const [value, label] of [['dis', 'Disadv.'], ['normal', 'Normal'], ['adv', 'Advantage']]) {
+    modeBar.append(
+      el('button', {
+        class: 'btn btn-sm btn-ghost',
+        type: 'button',
+        role: 'radio',
+        dataset: { mode: value },
+        'aria-checked': String(mode === value),
+        onclick: () => {
+          mode = value;
+          for (const b of modeBar.children) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+        },
+        text: label,
+      })
+    );
+  }
+
+  const top = el('div', { class: 'combat-top' });
+  const attackList = el('div', { class: 'combat-attacks' });
+  const concBox = el('div', { class: 'combat-conc' });
+  const undoBtn = el('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: undo }, '↶ Undo last damage');
+  const offNote = el('p', { class: 'hint', hidden: true, text: 'Combat automation is turned off for this campaign.' });
+
+  // Custom attack
+  const cName = el('input', { type: 'text', maxlength: '60', placeholder: 'Attack', 'aria-label': 'Attack name' });
+  const cHit = el('input', { type: 'number', min: '-20', max: '30', value: '5', 'aria-label': 'To hit bonus' });
+  const cDmg = el('input', { type: 'text', maxlength: '60', placeholder: '1d8+3', 'aria-label': 'Damage dice' });
+  const cType = el('input', { type: 'text', maxlength: '20', placeholder: 'slashing', 'aria-label': 'Damage type' });
+  const custom = el(
+    'details',
+    { class: 'combat-custom' },
+    el('summary', { text: 'Custom attack' }),
+    el('div', { class: 'combat-grid' }, ui.field('Name', cName), ui.field('To hit', cHit), ui.field('Damage', cDmg), ui.field('Type', cType)),
+    el('button', {
+      class: 'btn btn-sm btn-primary',
+      type: 'button',
+      text: 'Roll attack',
+      onclick: () => attack({ custom: { name: cName.value || 'Attack', toHit: Number(cHit.value) || 0, damage: cDmg.value.trim(), damageType: cType.value.trim() } }),
+    })
+  );
+
+  // Saving throw effect
+  const sLabel = el('input', { type: 'text', maxlength: '60', placeholder: 'Fireball', 'aria-label': 'Effect name' });
+  const sAbility = el('select', { 'aria-label': 'Saving throw' }, ABILITIES.map((a) => el('option', { value: a.key, text: a.label })));
+  sAbility.value = 'dex';
+  const sDc = el('input', { type: 'number', min: '1', max: '40', value: '13', 'aria-label': 'Save DC' });
+  const sDmg = el('input', { type: 'text', maxlength: '60', placeholder: '8d6', 'aria-label': 'Damage dice' });
+  const sType = el('input', { type: 'text', maxlength: '20', placeholder: 'fire', 'aria-label': 'Damage type' });
+  const sHalf = el('input', { type: 'checkbox', checked: true });
+  const sConc = el('input', { type: 'checkbox' });
+  const areaSelect = el('select', { 'aria-label': 'Affected creatures' });
+  const spellPicks = el('div', { class: 'combat-spells' });
+  const save = el(
+    'details',
+    { class: 'combat-save' },
+    el('summary', { text: 'Saving throw effect' }),
+    spellPicks,
+    el(
+      'div',
+      { class: 'combat-grid' },
+      ui.field('Effect', sLabel),
+      ui.field('Save', sAbility),
+      ui.field('DC', sDc),
+      ui.field('Damage', sDmg),
+      ui.field('Type', sType),
+      ui.field('Creatures', areaSelect)
+    ),
+    el('label', { class: 'combat-check' }, sHalf, ' Half damage on a success'),
+    el('label', { class: 'combat-check' }, sConc, ' Concentration'),
+    el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Call for saves', onclick: callSaves })
+  );
+
+  const secretBox = el('input', {
+    type: 'checkbox',
+    checked: !!prefs.secret,
+    onchange: () => {
+      prefs.secret = secretBox.checked;
+      savePrefs();
+    },
+  });
+  const autoTplBox = el('input', {
+    type: 'checkbox',
+    checked: !!prefs.autoTemplate,
+    onchange: () => {
+      prefs.autoTemplate = autoTplBox.checked;
+      savePrefs();
+    },
+  });
+  const prefsRow = el(
+    'div',
+    { class: 'combat-prefs' },
+    el('label', { class: 'combat-check' }, autoTplBox, ' Target creatures in my new templates'),
+    ctx.isGM() ? el('label', { class: 'combat-check', title: 'Cards only the GM sees' }, secretBox, ' Secret (GM-only cards)') : null
+  );
+
+  // The latest card I made, mirrored here so the result is visible without switching to Chat.
+  const lastBox = el('div', { class: 'combat-last', 'aria-live': 'polite' });
+  let lastMsg = null;
+  function showLast(msg) {
+    lastMsg = msg ?? null;
+    ui.clear(lastBox);
+    const node = lastMsg ? renderCard(lastMsg) : null;
+    if (node) lastBox.append(el('div', { class: 'combat-last-label muted', text: 'Last result' }), node);
+  }
+  bus.on('chat:card', (msg) => msg && lastMsg && msg.id === lastMsg.id && showLast(msg));
+
+  body.append(offNote, top, modeBar, attackList, custom, save, concBox, el('div', { class: 'combat-actions' }, undoBtn), lastBox, prefsRow);
+
+  function renderAreaOptions() {
+    const prev = areaSelect.value;
+    ui.clear(areaSelect);
+    areaSelect.append(el('option', { value: '', text: 'My targets' }));
+    for (const t of templates.values()) {
+      if (t.mapId !== activeMapId() || (!ctx.isGM() && t.ownerId !== ctx.me?.id)) continue;
+      areaSelect.append(el('option', { value: t.id, text: `In template: ${t.label || t.shape} ${t.size} ft` }));
+    }
+    areaSelect.value = [...areaSelect.options].some((o) => o.value === prev) ? prev : '';
+  }
+
+  function renderPanel() {
+    offNote.hidden = enabled();
+    for (const n of [top, modeBar, attackList, custom, save, concBox, undoBtn, lastBox, prefsRow]) n.hidden = !enabled();
+    const attacker = attackerId ? tokens().get(attackerId) : null;
+    ui.clear(top);
+    top.append(
+      el('div', { class: 'combat-who' }, el('span', { class: 'muted', text: 'Acting: ' }), attacker ? el('strong', { text: attacker.name }) : el('span', { class: 'muted', text: 'select one of your tokens' })),
+      el(
+        'div',
+        { class: 'combat-targets' },
+        el('span', { class: 'muted', text: 'Targets: ' }),
+        myTargets().length
+          ? myTargets().map((id) => {
+              const t = tokens().get(id);
+              return el('button', { class: 'combat-chip', type: 'button', title: 'Remove target', onclick: () => toggleTarget(id) }, t?.name ?? '?', el('span', { 'aria-hidden': 'true', text: ' ×' }));
+            })
+          : el('span', { class: 'muted', text: 'none' })
+      ),
+      el('div', { class: 'combat-actions' }, targetBtn, myTargets().length ? el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'Clear', title: 'Shift+X', onclick: () => setTargets([]) }) : null)
+    );
+
+    ui.clear(attackList);
+    if (attacker && options?.attacks?.length) {
+      for (const a of options.attacks) {
+        attackList.append(
+          el(
+            'button',
+            { class: 'combat-attack', type: 'button', onclick: () => attack({ attackId: a.id }) },
+            el('span', { class: 'combat-attack-name', text: a.name }),
+            el('span', { class: 'combat-attack-meta', text: `${a.toHit >= 0 ? '+' : ''}${a.toHit}${a.damage ? ` · ${a.damage}` : ''}${a.damageType ? ` ${a.damageType}` : ''}` })
+          )
+        );
+      }
+    } else if (attacker && options && !options.linked) {
+      attackList.append(el('p', { class: 'hint', text: 'Link a character sheet to this token for one-click attacks, or use a custom attack.' }));
+    }
+
+    ui.clear(spellPicks);
+    if (options?.spells?.length) {
+      for (const s of options.spells.slice(0, 12)) {
+        spellPicks.append(
+          el('button', {
+            class: 'combat-chip',
+            type: 'button',
+            text: s.name,
+            title: `Fill in ${s.name}`,
+            onclick: () => {
+              sLabel.value = s.name;
+              sDmg.value = s.roll;
+              sConc.checked = !!s.concentration;
+              if (options.spellDC) sDc.value = String(options.spellDC);
+            },
+          })
+        );
+      }
+    }
+    if (options?.spellDC && !sDc.dataset.touched) sDc.value = String(options.spellDC);
+
+    ui.clear(concBox);
+    if (attacker) {
+      const c = st.concentration[attacker.id];
+      if (c) {
+        concBox.append(
+          el('span', { text: `◎ Concentrating${c.spell ? ` on ${c.spell}` : ''}` }),
+          el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'End', onclick: () => concentrate(null) })
+        );
+      } else {
+        const input = el('input', { type: 'text', maxlength: '60', placeholder: 'Spell', 'aria-label': 'Concentration spell' });
+        concBox.append(input, el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'Concentrate', onclick: () => concentrate(input.value.trim() || 'a spell') }));
+      }
+    }
+    undoBtn.disabled = !st.undo;
+    undoBtn.textContent = st.undo ? `↶ Undo last damage (${st.undo})` : '↶ Undo last damage';
+  }
+  sDc.addEventListener('input', () => (sDc.dataset.touched = '1'));
+
+  async function attack(what) {
+    if (!attackerId) return ui.toast('Select the token that attacks first', { type: 'error' });
+    if (!myTargets().length) return ui.toast('Target a token first (X)', { type: 'error' });
+    try {
+      const res = await socket.request('combat:attack', { attackerId, targetIds: myTargets(), mode, secret: ctx.isGM() && prefs.secret, ...what });
+      showLast(res.message);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function callSaves() {
+    const payload = {
+      sourceId: attackerId,
+      ability: sAbility.value,
+      dc: Number(sDc.value) || 10,
+      damage: sDmg.value.trim(),
+      damageType: sType.value.trim(),
+      half: sHalf.checked,
+      label: sLabel.value.trim(),
+      concentration: sConc.checked,
+      secret: ctx.isGM() && prefs.secret,
+    };
+    if (areaSelect.value) payload.templateId = areaSelect.value;
+    else payload.targetIds = myTargets();
+    try {
+      const res = await socket.request('combat:save', payload);
+      showLast(res.message);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function concentrate(spell) {
+    if (!attackerId) return;
+    try {
+      await socket.request('combat:concentrate', { tokenId: attackerId, spell });
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function undo() {
+    try {
+      const res = await socket.request('combat:undo', {});
+      ui.toast(`Undid ${res.undone.amount} damage to ${res.undone.name}`, { type: 'success' });
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  // GM automation settings
+  if (ctx.isGM()) {
+    const sbody = ui.section('combat', { id: 'automation-settings', order: 60, title: 'Automation settings' });
+    const boxes = {};
+    const row = (key, label, hint) => {
+      boxes[key] = el('input', {
+        type: 'checkbox',
+        onchange: async () => {
+          try {
+            await socket.request('combat:settings', { [key]: boxes[key].checked });
+          } catch (err) {
+            fail(err);
+          }
+        },
+      });
+      return el('label', { class: 'combat-check', title: hint }, boxes[key], ` ${label}`);
+    };
+    sbody.append(
+      row('enabled', 'Combat automation', 'Attack rolls vs AC, saving-throw cards, one-click damage'),
+      row('playersApply', 'Players may apply their own damage', 'Otherwise only the GM applies damage'),
+      row('concentration', 'Concentration checks', 'Prompt a CON save when a concentrating creature takes damage')
+    );
+    socket.on('combat:state', (s) => {
+      for (const [k, box] of Object.entries(boxes)) box.checked = !!s.settings?.[k];
+    });
+  }
+
+  // ----------------------------------------------------------------- prompts
+  const promptHost = el('div', { class: 'combat-prompts', 'data-no-board-keys': '', 'aria-live': 'polite' });
+  document.body.append(promptHost);
+  const prompts = new Map(); // `${messageId}:${tokenId}` -> node
+  socket.on('combat:prompt', (p) => {
+    const key = `${p.messageId}:${p.tokenId}`;
+    if (prompts.has(key)) return;
+    const what = p.kind === 'concentration' ? `Concentration check (CON save) for ${p.name}` : `${abilityShort(p.ability)} save for ${p.name}${p.title ? ` — ${p.title}` : ''}`;
+    const rollWith = async (m, btn) => {
+      btn.disabled = true;
+      try {
+        await socket.request('combat:roll', { messageId: p.messageId, tokenId: p.tokenId, mode: m });
+        close();
+      } catch (err) {
+        btn.disabled = false;
+        fail(err);
+      }
+    };
+    const btn = (label, m, cls = 'btn-ghost') => {
+      const b = el('button', { class: `btn btn-sm ${cls}`, type: 'button', text: label });
+      b.addEventListener('click', () => rollWith(m, b));
+      return b;
+    };
+    const node = el(
+      'div',
+      { class: 'combat-prompt', role: 'dialog', 'aria-label': 'Roll requested' },
+      el('div', { class: 'combat-prompt-text' }, el('strong', { text: what }), el('span', { class: 'muted', text: ` · DC ${p.dc}` })),
+      el('div', { class: 'combat-actions' }, btn('Roll', 'normal', 'btn-primary'), btn('Adv.', 'adv'), btn('Disadv.', 'dis'), el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'Later', onclick: () => close() }))
+    );
+    node.addEventListener('keydown', (ev) => ev.key === 'Escape' && close());
+    function close() {
+      node.remove();
+      prompts.delete(key);
+    }
+    prompts.set(key, node);
+    promptHost.append(node);
+    ui.raise?.(promptHost);
+  });
+  // A save rolled elsewhere (chat card, another device) closes its prompt.
+  bus.on('chat:card', (msg) => {
+    for (const t of msg?.card?.targets ?? []) {
+      if (t.save) {
+        prompts.get(`${msg.id}:${t.tokenId}`)?.remove();
+        prompts.delete(`${msg.id}:${t.tokenId}`);
+      }
+    }
+  });
+
+  // ----------------------------------------------------------------- chat cards
+  async function act(event, payload, button) {
+    if (button) button.disabled = true;
+    try {
+      await socket.request(event, payload);
+    } catch (err) {
+      if (button) button.disabled = false;
+      fail(err);
+    }
+  }
+
+  const dieTitle = (r) => r?.text ?? '';
+  const signed = (n) => `${n >= 0 ? '+' : ''}${n}`;
+
+  function applyControls(msg, t) {
+    const c = msg.card;
+    if (t.applied && !t.applied.undone) {
+      const m = t.applied.mult === 1 ? '' : t.applied.mult === 0 ? ' (immune)' : t.applied.mult === 0.5 ? ' (½)' : ' (×2)';
+      return el('div', { class: 'cc-applied' }, `−${t.applied.amount} applied${m}`, t.applied.droppedConcentration ? el('span', { class: 'cc-note', text: ' · concentration lost' }) : null);
+    }
+    if (!c.perm?.apply) return t.applied?.undone ? el('div', { class: 'cc-applied is-undone', text: 'Damage undone' }) : null;
+    if (c.kind === 'attack' && !t.hit) return null;
+    if (c.kind === 'save' && !c.damageRoll) return null;
+    const wrap = el('div', { class: 'cc-apply', role: 'group', 'aria-label': `Apply damage to ${t.name}` });
+    for (const b of MULT_BUTTONS) {
+      const btn = el('button', {
+        class: `btn btn-sm ${b.mult === 1 ? 'btn-primary' : 'btn-ghost'}${t.suggest === b.mult ? ' is-suggested' : ''}`,
+        type: 'button',
+        title: t.suggest === b.mult ? `${b.title} (suggested by its stat block)` : b.title,
+        text: b.label,
+      });
+      btn.addEventListener('click', () => act('combat:apply', { messageId: msg.id, tokenId: t.tokenId, mult: b.mult }, btn));
+      wrap.append(btn);
+    }
+    if (t.applied?.undone) wrap.prepend(el('span', { class: 'cc-note', text: 'undone · ' }));
+    return wrap;
+  }
+
+  function attackRow(msg, t) {
+    const c = msg.card;
+    const result = t.crit ? 'Critical hit' : t.fumble ? 'Natural 1 — miss' : t.hit === true ? 'Hit' : t.hit === false ? 'Miss' : 'Hit?';
+    const cls = t.crit ? 'is-crit' : t.hit === true ? 'is-hit' : t.hit === false ? 'is-miss' : 'is-unknown';
+    const resolve =
+      c.perm?.resolve && t.hit === null
+        ? el(
+            'span',
+            { class: 'cc-resolve' },
+            ...[true, false].map((hit) => {
+              const b = el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: hit ? 'Hit' : 'Miss' });
+              b.addEventListener('click', () => act('combat:resolve', { messageId: msg.id, tokenId: t.tokenId, hit }, b));
+              return b;
+            })
+          )
+        : null;
+    return el(
+      'li',
+      { class: `cc-target ${cls}` },
+      el(
+        'div',
+        { class: 'cc-line' },
+        el('span', { class: 'cc-name', text: t.name }),
+        t.attack ? el('span', { class: 'cc-roll', title: dieTitle(t.attack), text: String(t.attack.total) }) : null,
+        t.ac !== undefined && t.ac !== null ? el('span', { class: 'cc-ac', text: `vs AC ${t.ac}` }) : null,
+        el('span', { class: `cc-result ${cls}`, text: result }),
+        resolve
+      ),
+      t.damage ? el('div', { class: 'cc-damage', title: dieTitle(t.damage) }, el('strong', { text: String(t.damage.total) }), ` ${c.damageType || 'damage'}${t.crit ? ' (crit dice doubled)' : ''}`) : null,
+      applyControls(msg, t)
+    );
+  }
+
+  function saveRow(msg, t) {
+    const c = msg.card;
+    const canRoll = c.perm?.roll?.includes(t.tokenId);
+    let status;
+    if (t.save) {
+      status = el(
+        'span',
+        { class: `cc-result ${t.save.success ? 'is-hit' : 'is-miss'}` },
+        t.save.total !== undefined ? el('span', { class: 'cc-roll', title: dieTitle(t.save.roll), text: String(t.save.total) }) : null,
+        t.save.success ? ' Success' : ' Failure'
+      );
+    } else if (canRoll) {
+      const b = el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Roll save' });
+      b.addEventListener('click', () => act('combat:roll', { messageId: msg.id, tokenId: t.tokenId }, b));
+      status = b;
+    } else status = el('span', { class: 'cc-result is-unknown', text: 'Waiting…' });
+    const resolve =
+      c.perm?.resolve && !t.save
+        ? el(
+            'span',
+            { class: 'cc-resolve' },
+            ...[true, false].map((success) => {
+              const b = el('button', { class: 'btn btn-sm btn-ghost', type: 'button', title: success ? 'Mark as saved' : 'Mark as failed', text: success ? '✓' : '✗' });
+              b.addEventListener('click', () => act('combat:resolve', { messageId: msg.id, tokenId: t.tokenId, success }, b));
+              return b;
+            })
+          )
+        : null;
+    const extra =
+      c.kind === 'concentration'
+        ? el('div', { class: 'cc-damage' }, `DC ${t.dc} (took ${t.damage})`, t.dropped ? el('strong', { class: 'cc-note', text: ' · concentration lost' }) : t.save?.success ? ' · holds' : '')
+        : null;
+    return el('li', { class: 'cc-target' }, el('div', { class: 'cc-line' }, el('span', { class: 'cc-name', text: t.name }), status, resolve), extra, c.kind === 'save' ? applyControls(msg, t) : null);
+  }
+
+  function renderCard(msg) {
+    const c = msg.card;
+    if (!c || !Array.isArray(c.targets)) return null;
+    const icon = c.kind === 'attack' ? '⚔' : c.kind === 'save' ? '✦' : '◎';
+    let sub = '';
+    if (c.kind === 'attack') sub = `${c.source?.name ?? ''}${c.mode === 'adv' ? ' · advantage' : c.mode === 'dis' ? ' · disadvantage' : ''}`;
+    if (c.kind === 'save') sub = `${abilityShort(c.ability)} save DC ${c.dc}${c.damageRoll ? (c.half ? ' · half on success' : ' · none on success') : ''}${c.source ? ` · ${c.source.name}` : ''}`;
+    if (c.kind === 'concentration') sub = 'CON save to keep concentrating';
+    const list = el('ul', { class: 'cc-targets' }, c.targets.map((t) => (c.kind === 'attack' ? attackRow(msg, t) : saveRow(msg, t))));
+    const footer = [];
+    if (c.kind === 'save' && c.perm?.resolve && c.targets.some((t) => !t.save && c.perm.roll.includes(t.tokenId))) {
+      const b = el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'Roll NPC saves' });
+      b.addEventListener('click', () => act('combat:roll', { messageId: msg.id, npcs: true }, b));
+      footer.push(b);
+    }
+    const pendingApply = c.targets.filter((t) => !(t.applied && !t.applied.undone) && (c.kind === 'attack' ? t.hit : c.kind === 'save' && !!c.damageRoll));
+    if (c.perm?.apply && c.kind !== 'concentration' && pendingApply.length > 1) {
+      const b = el('button', { class: 'btn btn-sm btn-secondary', type: 'button', text: `Apply to all (${pendingApply.length})` });
+      b.addEventListener('click', () => act('combat:applyAll', { messageId: msg.id }, b));
+      footer.push(b);
+    }
+    return el(
+      'div',
+      { class: `combat-card kind-${c.kind}${c.secret ? ' is-secret' : ''}` },
+      el(
+        'div',
+        { class: 'cc-head' },
+        el('span', { class: 'cc-icon', 'aria-hidden': 'true', text: icon }),
+        el('span', { class: 'cc-title', text: c.title || 'Combat' }),
+        c.secret ? el('span', { class: 'cc-badge', text: 'GM only' }) : null
+      ),
+      sub ? el('div', { class: 'cc-sub', text: sub }) : null,
+      c.kind === 'attack' && c.toHit !== undefined ? el('div', { class: 'cc-sub muted', text: `Attack ${signed(c.toHit)}${c.damageExpr ? ` · ${c.damageExpr}` : ''}` }) : null,
+      c.damageRoll ? el('div', { class: 'cc-damage cc-shared', title: dieTitle(c.damageRoll) }, 'Damage ', el('strong', { text: String(c.damageRoll.total) }), ` ${c.damageType || ''}`) : null,
+      list,
+      footer.length ? el('div', { class: 'combat-actions' }, footer) : null
+    );
+  }
+
+  ctx.state.chatCards ??= {};
+  ctx.state.chatCards.combat = renderCard;
+
+  renderAreaOptions();
+  renderPanel();
+  // MULTIPLIERS is the server's accepted list; keep the buttons in step.
+  if (MULT_BUTTONS.some((b) => !MULTIPLIERS.includes(b.mult))) console.warn('[combat] unknown multiplier button');
+}

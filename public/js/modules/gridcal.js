@@ -283,7 +283,7 @@ export function init(ctx) {
   }
 
   // ------------------------------------------------------------- tool UI
-  const panel = el('div', { class: 'gc-panel', hidden: true, role: 'dialog', 'aria-label': 'Align grid', [NO_KEYS]: '' });
+  const panel = el('div', { class: 'gc-panel', hidden: true, role: 'dialog', 'aria-label': 'Align grid', tabindex: '-1', [NO_KEYS]: '' });
   document.getElementById('board')?.append(panel);
   panel.addEventListener('pointerdown', () => ui.raise(panel), true);
 
@@ -331,7 +331,7 @@ export function init(ctx) {
   panel.append(
     el('div', { class: 'gc-head' }, el('strong', { text: 'Align grid' }), el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: '✕', title: 'Cancel (Esc)', 'aria-label': 'Cancel', onclick: () => closeTool() })),
     el('p', { class: 'gc-hint', text: 'Drag a box over squares of the map’s own grid, or click two opposite corners. Zoom in for precision.' }),
-    el('div', { class: 'gc-row' }, el('span', { text: 'Box covers' }), colsIn, el('span', { text: '×' }), rowsIn, el('span', { text: 'squares' })),
+    el('div', { class: 'gc-row' }, el('label', { text: 'Box' }), colsIn, el('span', { text: '×' }), rowsIn, el('span', { text: 'squares' })),
     el('div', { class: 'gc-row' }, el('label', { text: 'Cell px' }), sizeIn, nudge('−', 'Smaller cells (− key; [ or Shift: 0.01 px)', (f) => nudgeSize(f ? -0.01 : -0.1)), nudge('+', 'Larger cells (+ key; ] or Shift: 0.01 px)', (f) => nudgeSize(f ? 0.01 : 0.1))),
     el(
       'div',
@@ -354,7 +354,7 @@ export function init(ctx) {
       el('label', { text: 'Fit to' }),
       fitIn,
       el('span', { text: 'squares wide' }),
-      el('button', { type: 'button', class: 'btn btn-sm', text: 'Fit', onclick: () => fitWide(Number(fitIn.value)) })
+      el('button', { type: 'button', class: 'btn btn-sm gc-fit', text: 'Fit', onclick: () => fitWide(Number(fitIn.value)) })
     ),
     status,
     el('p', { class: 'gc-keys', text: 'Keys: arrows move the grid (Shift: 0.1 px), + / − resize (0.1 px), [ / ] fine (0.01 px), Enter applies, Esc cancels.' }),
@@ -402,6 +402,7 @@ export function init(ctx) {
       return;
     }
     closeCard();
+    markSeen(map.id); // the GM is calibrating this scene: no auto prompt for it later
     if (!tool) {
       tool = { cols: readCount(colsIn), rows: readCount(rowsIn), box: null, corner: null, mismatch: 0, busy: false };
       bus.emit('board:tool', { id: 'gridcal', active: true });
@@ -412,6 +413,8 @@ export function init(ctx) {
     panel.hidden = false;
     ui.raise(panel);
     renderPanel();
+    // Keys (arrows, +/-, Enter, Esc) work right away, not only after clicking the map.
+    if (!panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
   }
 
   function closeTool() {

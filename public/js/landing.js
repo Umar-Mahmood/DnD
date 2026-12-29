@@ -3,6 +3,7 @@
 import { store } from './core/store.js';
 import { createApi } from './core/api.js';
 import { el, clear } from './core/dom.js';
+import { mountLanding as mountAccounts } from './modules/accounts.js';
 
 const api = createApi();
 const $ = (sel) => document.querySelector(sel);
@@ -228,3 +229,6 @@ function renderRecent() {
   $('#recent').hidden = !shown;
 }
 renderRecent();
+
+// Optional accounts (F-013): sign-in button, "My tables", settings.
+mountAccounts().catch(() => {});
