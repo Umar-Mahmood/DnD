@@ -1,1 +1,1 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, how to run browser e2e here
+- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, browser e2e recipe, board key/layer allocation

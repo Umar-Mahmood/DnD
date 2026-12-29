@@ -37,9 +37,9 @@ Design principles for every feature:
 | 1 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | done |
 | 2 | F-002 | Initiative tracker | M | `initiative` | foundation | done |
 | 3 | F-003 | Ping & laser pointer | S | `ping` | foundation | done |
-| 4 | F-004 | Fog of war (manual reveal) | M | `fog` | foundation | todo |
-| 5 | F-005 | Ruler & AoE templates | M | `measure` | foundation | todo |
-| 6 | F-006 | Whispers & private/GM rolls | S | `whispers` | foundation | todo |
+| 4 | F-004 | Fog of war (manual reveal) | M | `fog` | foundation | done |
+| 5 | F-005 | Ruler & AoE templates | M | `measure` | foundation | done |
+| 6 | F-006 | Whispers & private/GM rolls | S | `chat`, `dice` | foundation | done |
 | 7 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | todo |
 | 8 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | todo |
 | 9 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | todo |
@@ -94,17 +94,17 @@ Design principles for every feature:
 **AC:** Alt+click (long-press on touch) creates an animated ripple at that point, coloured per user, visible to all; GM Shift+Alt+click pings and pans everyone's camera to it; hold-drag shows a fading laser trail; rate limited (≤5/sec/user).
 **Deps:** foundation canvas.
 
-### F-004 Fog of war (manual reveal) — M — `fog` — todo
+### F-004 Fog of war (manual reveal) — M — `fog` — done
 **Why:** Exploration and surprise are central; GMs expect this from day one.
 **AC:** Per-scene toggle; map starts fully fogged for players, GM sees it at 50% opacity; GM reveals/hides with rectangle, polygon, and brush tools; "Reveal all" / "Reset"; player tokens and hidden areas fully opaque on player clients (no data leakage: GM-hidden regions are not sent to players or are masked server-side); persisted.
 **Deps:** foundation canvas. Precedes F-021.
 
-### F-005 Ruler & AoE templates — M — `measure` — todo
+### F-005 Ruler & AoE templates — M — `measure` — done
 **Why:** Movement and spell areas cause most rules disputes.
 **AC:** Ruler drag shows distance in feet (5 ft/square default, scene-configurable; 5e diagonal rule option 5/5 or 5/10/5); ruler is broadcast to others while dragging; templates: cone, line, circle (sphere), square (cube) with size input; template highlights affected grid cells; templates can be placed persistently and deleted; colour per user.
 **Deps:** foundation grid.
 
-### F-006 Whispers & private/GM rolls — S — `whispers` — todo
+### F-006 Whispers & private/GM rolls — S — `chat`, `dice` — done
 **Why:** Secret info (insight checks, notes to GM) is essential and missing in many lightweight VTTs.
 **AC:** `/w <name> msg` and `/w gm msg`; `/gmroll` and `/broll` (blind: only GM sees result); whispers styled distinctly; recipients autocomplete; server never sends whispers to non-recipients (test this).
 **Deps:** foundation chat. Touches chat only via its extension hook.

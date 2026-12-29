@@ -1,0 +1,75 @@
+/* Fog of war: GM panel (switch, status pill, mode/tool pickers, actions). */
+
+.fog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fog-map-name {
+  margin-top: 6px; color: var(--text-dim); font-size: 0.85rem;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Toggle switch */
+.fog-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; user-select: none; }
+.fog-switch-input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.fog-switch-track {
+  position: relative; width: 38px; height: 22px; flex: none; border-radius: 999px;
+  background: var(--panel-3); border: 1px solid var(--line); transition: background 0.18s, border-color 0.18s;
+}
+.fog-switch-track::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--text-faint); transition: transform 0.18s, background 0.18s; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.fog-switch-input:checked + .fog-switch-track { background: rgba(212, 169, 55, 0.25); border-color: var(--gold-lo); }
+.fog-switch-input:checked + .fog-switch-track::after { transform: translateX(16px); background: var(--gold-hi); }
+.fog-switch-input:focus-visible + .fog-switch-track { outline: 2px solid var(--gold); outline-offset: 2px; }
+.fog-switch-input:disabled + .fog-switch-track { opacity: 0.5; }
+
+/* Player view status */
+.fog-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
+  font-size: 0.74rem; letter-spacing: 0.02em; border: 1px solid var(--line); color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.03); white-space: nowrap;
+}
+.fog-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.85; }
+.fog-pill-ok { color: #9fd8b6; border-color: rgba(63, 155, 106, 0.45); background: rgba(63, 155, 106, 0.1); }
+.fog-pill-busy { color: var(--gold-hi); border-color: var(--line-gold); background: rgba(212, 169, 55, 0.08); }
+.fog-pill-busy::before { animation: fog-pulse 1.1s ease-in-out infinite; }
+.fog-pill-error { color: #f1b2b5; border-color: rgba(208, 67, 74, 0.55); background: rgba(163, 36, 43, 0.15); }
+@keyframes fog-pulse { 50% { opacity: 0.25; } }
+
+/* Reveal / Hide */
+.fog-segmented {
+  display: grid; grid-template-columns: 1fr 1fr; padding: 3px; gap: 3px; margin-bottom: 10px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-2);
+}
+.fog-seg {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px;
+  border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text-dim);
+  font: inherit; font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.fog-seg:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+.fog-seg-r.active { color: #1d1408; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); border-color: var(--gold-hi); }
+.fog-seg-h.active { color: #fbe3e4; background: linear-gradient(180deg, #b3343b, var(--crimson)); border-color: var(--crimson-hi); }
+.fog-seg:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Tools */
+.fog-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.fog-tool {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 4px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); color: var(--text-dim);
+  font: inherit; font-size: 0.74rem; cursor: pointer; transition: border-color 0.15s, color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.fog-tool-icon { font-size: 1.15rem; line-height: 1; }
+.fog-tool:hover:not(:disabled) { border-color: var(--gold-lo); color: var(--text); }
+.fog-tool.active { border-color: var(--gold); color: var(--gold-hi); background: rgba(212, 169, 55, 0.1); box-shadow: var(--glow); }
+.fog-tool:disabled { opacity: 0.45; cursor: not-allowed; }
+.fog-tool:focus-visible, .fog-seg:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+.fog-brush { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-bottom: 8px; }
+.fog-brush[hidden] { display: none; }
+.fog-brush input[type='range'] { width: 100%; accent-color: var(--gold); }
+.fog-brush-value { font-size: 0.8rem; color: var(--gold-hi); min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+.fog-hint { margin: 0 0 10px; min-height: 2.4em; }
+
+.fog-actions { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; }
+
+.fog-check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; cursor: pointer; }
+.fog-check input { accent-color: var(--gold); width: 16px; height: 16px; }

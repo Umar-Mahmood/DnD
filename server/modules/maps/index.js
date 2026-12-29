@@ -6,6 +6,9 @@
 // Players only ever receive the active map (`map:state`); the full library is
 // sent to GMs only (`map:library`) so prepared maps are not spoiled.
 // Emits server event 'map:removed' ({ roomCode, mapId }) for other modules.
+// services.maps: `refresh(code)` re-sends map:state; `playerViews` is a list of
+// (code, map) => map filters applied to the active map sent to non-GM players
+// (the fog module swaps in a masked image so fogged pixels never reach players).
 
 import crypto from 'node:crypto';
 
@@ -16,17 +19,25 @@ const MAX_MAP_BYTES = 20 * 1024 * 1024;
 export const DEFAULT_GRID = Object.freeze({ enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 });
 const INITIAL = { maps: [], activeId: null, grid: { ...DEFAULT_GRID } };
 
-export function register({ app, rooms, uploads, events, validate, UserError }) {
+export function register({ app, rooms, uploads, events, services, validate, UserError }) {
   const getState = (code) => rooms.getState(code, NS, null) ?? structuredClone(INITIAL);
 
-  const publicState = (code) => {
+  const playerViews = [];
+  const publicState = (code, forGM = true) => {
     const s = getState(code);
-    const active = s.maps.find((m) => m.id === s.activeId) ?? null;
+    let active = s.maps.find((m) => m.id === s.activeId) ?? null;
+    if (active && !forGM) for (const view of playerViews) active = view(code, active);
     return { active, grid: { ...DEFAULT_GRID, ...s.grid } };
   };
 
+  // GMs get the real map; everyone else gets it through the playerViews filters.
+  const emitState = (code) => {
+    rooms.emitToGM(code, 'map:state', publicState(code, true));
+    rooms.io.to(code).except(`${code}:gm`).emit('map:state', publicState(code, false));
+  };
+
   const broadcast = (code) => {
-    rooms.emit(code, 'map:state', publicState(code));
+    emitState(code);
     rooms.emitToGM(code, 'map:library', { maps: getState(code).maps, activeId: getState(code).activeId });
   };
 
@@ -96,11 +107,13 @@ export function register({ app, rooms, uploads, events, validate, UserError }) {
       if ('offsetY' in data) g.offsetY = validate.clampInt(data.offsetY, -400, 400, { field: 'grid offset' });
       s.grid = g;
     });
-    rooms.emit(room.code, 'map:state', publicState(room.code));
+    emitState(room.code);
   });
 
   rooms.onSync(({ socket, room, player }) => {
-    socket.emit('map:state', publicState(room.code));
+    socket.emit('map:state', publicState(room.code, player.role === 'gm'));
     if (player.role === 'gm') socket.emit('map:library', { maps: getState(room.code).maps, activeId: getState(room.code).activeId });
   });
+
+  services.maps = { refresh: broadcast, playerViews };
 }

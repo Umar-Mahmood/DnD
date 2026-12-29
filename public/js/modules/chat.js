@@ -1,7 +1,21 @@
-// Chat tab: message log (text, emotes, dice rolls, system) and the input box.
-// Slash commands are handled server-side: /roll, /r, /me, /help.
+// Chat tab: message log (text, emotes, dice rolls, whispers, system) and the
+// input box. Slash commands are handled server-side: /roll, /r, /me, /help,
+// /w, /gmroll, /broll, /sroll.
+//
+// Privacy is enforced by the server: this client only ever receives the
+// whispers and hidden rolls it may see. The roll-visibility selector is shared
+// with the dice tray through ctx.state.rollVisibility.
 
 const MAX_RENDERED = 300;
+const WHISPER_RE = /^\/(?:w|whisper|msg|tell)\s+/i;
+
+const VISIBILITY = {
+  public: { label: 'Public', icon: '◉', hint: 'Everyone sees your rolls' },
+  gm: { label: 'GM', icon: '♔', hint: 'Only you and the GM see your rolls' },
+  self: { label: 'Self', icon: '◐', hint: 'Only you see your rolls' },
+  blind: { label: 'Blind', icon: '◌', hint: 'Only the GM sees the result — not even you' },
+};
+const ROLL_BADGE = { gm: 'GM only', self: 'Only you', blind: 'Blind roll' };
 
 export function init(ctx) {
   const { el, ui, socket, bus } = ctx;
@@ -24,7 +38,28 @@ export function init(ctx) {
     return el('span', { class: `chat-author${a.role === 'gm' ? ' is-gm' : ''}${a.id === ctx.me?.id ? ' is-me' : ''}`, text: a.name });
   }
 
+  /** A blind roll as its author sees it: the server sent no dice and no total. */
+  function renderHiddenRoll(msg) {
+    return el(
+      'div',
+      { class: 'roll-card is-hidden' },
+      el(
+        'div',
+        { class: 'roll-head' },
+        el('span', { class: 'roll-label', text: msg.text || 'Roll' }),
+        el('span', { class: 'roll-expr', text: msg.roll?.expression ?? '' })
+      ),
+      el(
+        'div',
+        { class: 'roll-body' },
+        el('div', { class: 'roll-terms hidden-note', text: 'Rolled in secret. Only the GM sees the result.' }),
+        el('div', { class: 'roll-total', 'aria-label': 'Hidden result', text: '?' })
+      )
+    );
+  }
+
   function renderRoll(msg) {
+    if (msg.hidden || !msg.roll?.terms) return renderHiddenRoll(msg);
     const { roll } = msg;
     const terms = roll.terms.map((t, i) => {
       const op = t.sign < 0 ? '−' : i > 0 ? '+' : '';
@@ -63,12 +98,76 @@ export function init(ctx) {
     );
   }
 
+  /** GM-side mirror of the server's canReveal(); the server checks again. */
+  function canReveal(msg) {
+    if (!ctx.isGM() || msg.kind !== 'roll' || msg.hidden) return false;
+    return msg.visibility === 'gm' || msg.visibility === 'blind' || (msg.visibility === 'self' && msg.author?.id === ctx.me?.id);
+  }
+
+  async function reveal(msg, button) {
+    button.disabled = true;
+    try {
+      await socket.request('chat:reveal', { id: msg.id });
+    } catch (err) {
+      button.disabled = false;
+      ui.toast(err.message, { type: 'error' });
+    }
+  }
+
+  function rollBadges(msg) {
+    const out = [];
+    if (msg.visibility && ROLL_BADGE[msg.visibility]) {
+      const v = VISIBILITY[msg.visibility];
+      out.push(el('span', { class: `vis-badge vis-${msg.visibility}`, title: v.hint.replace('your rolls', 'this roll') }, el('span', { 'aria-hidden': 'true', text: `${v.icon} ` }), ROLL_BADGE[msg.visibility]));
+    }
+    if (msg.revealed) {
+      out.push(el('span', { class: 'vis-badge vis-revealed', title: `Revealed by ${msg.revealed.by}` }, el('span', { 'aria-hidden': 'true', text: '✧ ' }), 'Revealed'));
+    }
+    if (canReveal(msg)) {
+      const btn = el('button', { class: 'btn btn-ghost btn-sm reveal-btn', type: 'button', title: 'Show this roll to the whole table', text: 'Reveal' });
+      btn.addEventListener('click', () => reveal(msg, btn));
+      out.push(btn);
+    }
+    return out;
+  }
+
+  function nameList(people) {
+    return people.map((p) => (p.role === 'gm' ? `${p.name} (GM)` : p.name)).join(', ');
+  }
+
+  function renderWhisper(msg, time) {
+    const outgoing = msg.author?.id === ctx.me?.id;
+    const others = (msg.to ?? []).filter((p) => p.id !== ctx.me?.id);
+    const direction = outgoing
+      ? el('span', { class: 'whisper-dir' }, 'to ', el('span', { class: 'whisper-names', text: nameList(msg.to ?? []) }))
+      : el('span', { class: 'whisper-dir' }, others.length ? 'to you & ' : 'to you', others.length ? el('span', { class: 'whisper-names', text: nameList(others) }) : null);
+    // Reply goes to the author (incoming) or the same people again (outgoing).
+    const replyTo = outgoing ? (msg.to ?? []) : [msg.author];
+    const reply = el('button', {
+      class: 'btn btn-ghost btn-sm whisper-reply',
+      type: 'button',
+      title: 'Reply privately',
+      text: 'Reply',
+      onclick: () => startWhisper(replyTo),
+    });
+    return [
+      el('div', { class: 'chat-meta' }, el('span', { class: 'whisper-tag', 'aria-hidden': 'true', text: '❦' }), renderAuthor(msg), direction, time, reply),
+      el('div', { class: 'chat-text', text: msg.text }),
+    ];
+  }
+
   function renderMessage(msg) {
     const time = el('time', { class: 'chat-time', datetime: new Date(msg.ts).toISOString(), text: formatTime(msg.ts) });
-    const li = el('li', { class: `chat-msg kind-${msg.kind}${msg.ephemeral ? ' ephemeral' : ''}`, dataset: { id: String(msg.id) } });
+    const vis = msg.visibility ? ` vis-${msg.visibility}` : '';
+    const li = el('li', { class: `chat-msg kind-${msg.kind}${vis}${msg.ephemeral ? ' ephemeral' : ''}${msg.revealed ? ' is-revealed' : ''}`, dataset: { id: String(msg.id) } });
+    if (msg.visibility === 'whisper') {
+      li.setAttribute('aria-label', msg.author?.id === ctx.me?.id ? 'Whisper you sent' : `Whisper from ${msg.author?.name ?? 'someone'}`);
+      li.append(...renderWhisper(msg, time));
+      return li;
+    }
     switch (msg.kind) {
       case 'roll':
-        li.append(el('div', { class: 'chat-meta' }, renderAuthor(msg), time), renderRoll(msg));
+        li.append(el('div', { class: 'chat-meta' }, renderAuthor(msg), time, el('span', { class: 'meta-badges' }, rollBadges(msg))), renderRoll(msg));
         break;
       case 'emote':
         li.append(el('div', { class: 'chat-text' }, el('span', { class: 'emote-star', text: '✦ ' }), renderAuthor(msg), ' ', msg.text));
@@ -107,16 +206,165 @@ export function init(ctx) {
     scrollToBottom();
   }
 
+  /** A hidden roll became public: replace our copy, or insert it in id order. */
+  function onRevealed(msg) {
+    const node = renderMessage(msg);
+    node.classList.add('reveal-in');
+    node.addEventListener('animationend', () => node.classList.remove('reveal-in'), { once: true });
+    const existing = log.querySelector(`li[data-id="${CSS.escape(String(msg.id))}"]`);
+    if (existing) existing.replaceWith(node);
+    else {
+      const stick = nearBottom();
+      log.querySelector('.placeholder')?.remove();
+      const after = [...log.children].find((li) => Number(li.dataset.id) > msg.id);
+      log.insertBefore(node, after ?? null);
+      if (stick) scrollToBottom();
+    }
+    bus.emit('chat:revealed', msg);
+  }
+
   socket.on('chat:history', renderHistory);
   socket.on('chat:message', (msg) => append(msg));
+  socket.on('chat:revealed', onRevealed);
   socket.on('chat:cleared', () => renderHistory([]));
 
   // ----- input
   const inputBody = ui.section('chat', { id: 'input', order: 30 });
-  const input = el('textarea', { class: 'chat-input', rows: 1, maxlength: 1000, placeholder: 'Message the table… (/help for commands)', 'aria-label': 'Chat message' });
+
+  // Roll visibility: applies to /roll and the dice tray (not to plain text).
+  const visKey = `rollhaven:rollvis:${ctx.room?.code ?? ''}`;
+  const loadVis = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(visKey));
+      return VISIBILITY[v] ? v : 'public';
+    } catch {
+      return 'public';
+    }
+  };
+  ctx.state.rollVisibility = loadVis();
+  const visName = `rollvis-${Math.random().toString(36).slice(2, 8)}`;
+  const visHint = el('span', { class: 'vis-hint', 'aria-live': 'polite' });
+  const visOptions = Object.entries(VISIBILITY).map(([value, v]) => {
+    const radio = el('input', { type: 'radio', name: visName, value, class: 'vis-radio', checked: value === ctx.state.rollVisibility });
+    radio.addEventListener('change', () => radio.checked && setVisibility(value));
+    return el('label', { class: `vis-opt vis-${value}`, title: v.hint }, radio, el('span', { class: 'vis-icon', 'aria-hidden': 'true', text: v.icon }), el('span', { text: v.label }));
+  });
+  const visBar = el('div', { class: 'vis-bar' }, el('span', { class: 'vis-title', id: `${visName}-label`, text: 'Rolls' }), el('div', { class: 'vis-group', role: 'radiogroup', 'aria-labelledby': `${visName}-label` }, visOptions), visHint);
+
+  function setVisibility(value) {
+    ctx.state.rollVisibility = value;
+    try {
+      localStorage.setItem(visKey, JSON.stringify(value));
+    } catch {
+      /* storage disabled: the choice lasts for this page only */
+    }
+    for (const opt of visOptions) opt.querySelector('input').checked = opt.querySelector('input').value === value;
+    visHint.textContent = value === 'public' ? '' : VISIBILITY[value].hint;
+    inputBody.dataset.vis = value;
+    bus.emit('chat:visibility', value);
+  }
+
+  const input = el('textarea', {
+    class: 'chat-input',
+    rows: 1,
+    maxlength: 1000,
+    placeholder: 'Message the table… (/w name to whisper, /help)',
+    'aria-label': 'Chat message',
+    'aria-autocomplete': 'list',
+    'aria-expanded': 'false',
+  });
   const sendBtn = el('button', { class: 'btn btn-primary', type: 'submit', text: 'Send' });
-  const form = el('form', { class: 'chat-form' }, input, sendBtn);
-  inputBody.append(form);
+  const suggest = el('ul', { class: 'whisper-suggest', role: 'listbox', id: `${visName}-suggest`, 'aria-label': 'Whisper to', hidden: true });
+  input.setAttribute('aria-controls', suggest.id);
+  const form = el('form', { class: 'chat-form' }, el('div', { class: 'chat-input-wrap' }, input, suggest), sendBtn);
+  inputBody.append(visBar, form);
+  setVisibility(ctx.state.rollVisibility);
+
+  // ----- whisper recipient autocomplete
+  let matches = [];
+  let active = 0;
+
+  /** The recipient being typed after /w (after the last comma), if any. */
+  function whisperContext() {
+    const before = input.value.slice(0, input.selectionStart);
+    const head = WHISPER_RE.exec(before);
+    if (!head || input.selectionStart !== input.selectionEnd) return null;
+    const list = before.slice(head[0].length);
+    const start = head[0].length + list.lastIndexOf(',') + 1;
+    const partial = before.slice(start).replace(/^\s+/, '');
+    if (partial.length > 40) return null;
+    return { start: before.length - partial.length, end: before.length, partial };
+  }
+
+  function candidates() {
+    const people = (ctx.players ?? []).filter((p) => p.id !== ctx.me?.id);
+    const list = [{ id: 'gm', name: 'gm', label: 'GM', note: 'every Game Master', online: people.some((p) => p.role === 'gm' && p.online) }];
+    for (const p of people) list.push({ id: p.id, name: p.name, label: p.name, note: p.role === 'gm' ? 'Game Master' : p.online ? 'online' : 'offline', online: p.online, gm: p.role === 'gm' });
+    return list;
+  }
+
+  function closeSuggest() {
+    matches = [];
+    suggest.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function updateSuggest() {
+    const c = whisperContext();
+    if (!c) return closeSuggest();
+    const want = c.partial.toLowerCase();
+    matches = candidates()
+      .filter((p) => p.name.toLowerCase().startsWith(want) && p.name.toLowerCase() !== want.trimEnd())
+      .slice(0, 8);
+    if (!matches.length) return closeSuggest();
+    active = Math.min(active, matches.length - 1);
+    ui.clear(suggest);
+    matches.forEach((p, i) => {
+      const item = el(
+        'li',
+        { class: `suggest-item${i === active ? ' active' : ''}${p.online ? ' online' : ''}`, role: 'option', id: `${suggest.id}-${i}`, 'aria-selected': String(i === active) },
+        el('span', { class: 'suggest-dot', 'aria-hidden': 'true' }),
+        el('span', { class: `suggest-name${p.gm || p.id === 'gm' ? ' is-gm' : ''}`, text: p.label }),
+        el('span', { class: 'suggest-note', text: p.note })
+      );
+      // mousedown, not click: keep focus in the textarea
+      item.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        pick(i);
+      });
+      suggest.append(item);
+    });
+    suggest.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.setAttribute('aria-activedescendant', `${suggest.id}-${active}`);
+  }
+
+  function pick(i) {
+    const c = whisperContext();
+    const p = matches[i];
+    if (!c || !p) return closeSuggest();
+    const after = input.value.slice(c.end).replace(/^\s+/, '');
+    input.value = `${input.value.slice(0, c.start)}${p.name} ${after}`;
+    const caret = c.start + p.name.length + 1;
+    input.setSelectionRange(caret, caret);
+    active = 0;
+    closeSuggest();
+    autosize();
+  }
+
+  /** Prefill the input with a whisper to these people (used by Reply). */
+  function startWhisper(people) {
+    // GMs are addressed with the `gm` keyword: it can't be hijacked by a
+    // player who picks the same display name.
+    const names = [...new Set(people.filter(Boolean).map((p) => (p.role === 'gm' ? 'gm' : p.name)))];
+    if (!names.length) return;
+    ui.activate('chat');
+    input.value = `/w ${names.join(', ')} `;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    autosize();
+  }
 
   const history = [];
   let historyIndex = -1;
@@ -126,7 +374,8 @@ export function init(ctx) {
     if (!text) return;
     sendBtn.disabled = true;
     try {
-      await socket.request('chat:send', { text });
+      await socket.request('chat:send', { text, visibility: ctx.state.rollVisibility });
+      closeSuggest();
       history.unshift(text);
       history.length = Math.min(history.length, 30);
       historyIndex = -1;
@@ -149,8 +398,28 @@ export function init(ctx) {
     ev.preventDefault();
     send();
   });
-  input.addEventListener('input', autosize);
+  input.addEventListener('input', () => {
+    autosize();
+    active = 0;
+    updateSuggest();
+  });
+  input.addEventListener('blur', closeSuggest);
   input.addEventListener('keydown', (ev) => {
+    if (matches.length && !ev.isComposing) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        active = (active + (ev.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+        return updateSuggest();
+      }
+      if (ev.key === 'Tab' || (ev.key === 'Enter' && !ev.shiftKey)) {
+        ev.preventDefault();
+        return pick(active);
+      }
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        return closeSuggest();
+      }
+    }
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault();
       send();
@@ -186,7 +455,7 @@ export function init(ctx) {
   // Other modules can post through the chat box, e.g. bus.emit('chat:send', '/roll d20')
   bus.on('chat:send', async (text) => {
     try {
-      await socket.request('chat:send', { text });
+      await socket.request('chat:send', { text, visibility: ctx.state.rollVisibility });
     } catch (err) {
       ui.toast(err.message, { type: 'error' });
     }

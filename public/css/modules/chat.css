@@ -59,3 +59,88 @@
 .chat-input { resize: none; min-height: 40px; max-height: 140px; line-height: 1.4; }
 .chat-form .btn { min-height: 40px; }
 .chat-clear { margin-top: 8px; }
+
+/* ---------- whispers & private rolls (F-006) ---------- */
+:root { --whisper: #b9a6f2; --whisper-bg: rgba(111, 90, 200, 0.12); --whisper-line: rgba(150, 125, 235, 0.45); }
+
+/* whispers: violet, inset, italic header */
+.chat-msg.vis-whisper {
+  position: relative; padding: 6px 10px 8px 12px; border-radius: var(--radius-sm);
+  background: linear-gradient(100deg, var(--whisper-bg), rgba(111, 90, 200, 0.04));
+  border: 1px solid var(--whisper-line); border-left: 3px solid var(--whisper);
+  box-shadow: inset 0 0 18px rgba(111, 90, 200, 0.08);
+}
+.vis-whisper .chat-meta { flex-wrap: wrap; row-gap: 0; padding-right: 52px; }
+.vis-whisper .chat-text { color: #e4dcff; font-style: italic; }
+.whisper-tag { color: var(--whisper); font-size: 0.9rem; }
+.whisper-dir { color: var(--whisper); font-size: 0.78rem; font-style: italic; }
+.whisper-names { font-style: normal; font-weight: 600; }
+.whisper-reply { position: absolute; top: 5px; right: 6px; min-height: 22px; padding: 0 8px; font-size: 0.72rem; color: var(--whisper); border-color: transparent; opacity: 0; transition: opacity 0.15s; }
+.vis-whisper:hover .whisper-reply, .whisper-reply:focus-visible { opacity: 1; }
+@media (hover: none) { .whisper-reply { opacity: 1; } }
+
+/* private-roll badges and GM reveal */
+.kind-roll .chat-meta { flex-wrap: wrap; row-gap: 4px; }
+.kind-roll .chat-author { white-space: nowrap; }
+.meta-badges { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.meta-badges:empty { display: none; }
+.vis-badge {
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap;
+  padding: 1px 7px; border-radius: 999px; border: 1px solid var(--whisper-line); color: #d9c8ff; background: var(--whisper-bg);
+}
+.vis-badge.vis-blind { color: #c9c3d8; border-style: dashed; }
+.vis-badge.vis-revealed { color: var(--gold-hi); border-color: var(--line-gold); background: rgba(212, 169, 55, 0.12); }
+.reveal-btn { min-height: 22px; padding: 0 8px; font-size: 0.72rem; color: var(--gold-hi); border-color: var(--line-gold); }
+
+.chat-msg.vis-gm .roll-card:not(.is-hidden), .chat-msg.vis-self .roll-card:not(.is-hidden), .chat-msg.vis-blind .roll-card:not(.is-hidden) {
+  outline: 1px dashed var(--whisper-line); outline-offset: 2px;
+  background: linear-gradient(180deg, #e6ddd0, #d2c3a6);
+}
+.chat-msg .roll-card.is-hidden { outline: 1px dashed var(--whisper-line); outline-offset: 2px; background: linear-gradient(180deg, #2a2338, #1d1828); color: #d9cff2; border-color: var(--whisper-line); box-shadow: inset 0 0 24px rgba(111, 90, 200, 0.25); }
+.chat-msg .roll-card.is-hidden .roll-head { background: rgba(255, 255, 255, 0.04); border-bottom-color: rgba(150, 125, 235, 0.25); }
+.chat-msg .roll-card.is-hidden .roll-expr { color: #a89cc8; }
+.hidden-note { font-size: 0.8rem; font-style: italic; color: #b6aad6; }
+.chat-msg .roll-card.is-hidden .roll-total { color: #e9e2ff; background: radial-gradient(circle at 35% 30%, #4a3f6a, #2a2340); border-color: var(--whisper); box-shadow: 0 0 14px rgba(150, 125, 235, 0.35); }
+
+.chat-msg.reveal-in .roll-card { animation: roll-reveal 0.7s ease-out; }
+@keyframes roll-reveal {
+  0% { filter: blur(4px) brightness(1.6); transform: scale(0.97); }
+  60% { box-shadow: 0 0 0 2px var(--gold), 0 0 26px rgba(243, 215, 122, 0.6); }
+  100% { filter: none; transform: none; }
+}
+
+/* roll-visibility selector above the input */
+.vis-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.vis-title { font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+.vis-group { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.vis-opt { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; font-size: 0.74rem; color: var(--text-dim); cursor: pointer; user-select: none; transition: background 0.12s, color 0.12s; }
+.vis-opt + .vis-opt { border-left: 1px solid var(--line); }
+.vis-opt:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+.vis-radio { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.vis-opt:has(.vis-radio:checked) { background: rgba(212, 169, 55, 0.18); color: var(--gold-hi); }
+.vis-opt:not(.vis-public):has(.vis-radio:checked) { background: rgba(111, 90, 200, 0.24); color: #e4dcff; }
+.vis-opt:has(.vis-radio:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.vis-icon { font-size: 0.8rem; }
+.vis-hint { flex-basis: 100%; font-size: 0.72rem; color: var(--whisper); font-style: italic; }
+.vis-hint:empty { display: none; }
+[data-vis='gm'] .chat-input, [data-vis='self'] .chat-input, [data-vis='blind'] .chat-input { border-color: var(--whisper-line); }
+
+/* whisper autocomplete */
+.chat-input-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.chat-input-wrap .chat-input { width: 100%; }
+.whisper-suggest {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 20; margin: 0; padding: 4px; list-style: none;
+  background: var(--panel-2); border: 1px solid var(--whisper-line); border-radius: var(--radius-sm); box-shadow: var(--shadow);
+  max-height: 240px; overflow-y: auto;
+}
+.whisper-suggest[hidden] { display: none; }
+.suggest-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; cursor: pointer; }
+.suggest-item.active, .suggest-item:hover { background: var(--whisper-bg); }
+.suggest-item.active { box-shadow: inset 2px 0 0 var(--whisper); }
+.suggest-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); flex: none; }
+.suggest-item.online .suggest-dot { background: var(--emerald); box-shadow: 0 0 6px rgba(63, 155, 106, 0.6); }
+.suggest-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggest-name.is-gm { color: var(--gold-hi); }
+.suggest-note { margin-left: auto; font-size: 0.72rem; color: var(--text-faint); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) { .chat-msg.reveal-in .roll-card { animation: none; } }

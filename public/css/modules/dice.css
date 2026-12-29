@@ -24,3 +24,8 @@
 .die-label { position: relative; font: 700 0.72rem var(--font-mono); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4); }
 .dice-custom { display: flex; gap: 6px; }
 .dice-expr { font-family: var(--font-mono); min-height: 32px; padding: 4px 10px; }
+
+/* roll visibility (F-006): the selector lives in the chat box */
+.dice-vis { align-self: center; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.04em; color: #d9c8ff; background: rgba(111, 125, 224, 0.16); border: 1px solid rgba(140, 120, 230, 0.45); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.dice-vis[hidden] { display: none; }
+[data-vis='gm'] .die-shape, [data-vis='self'] .die-shape, [data-vis='blind'] .die-shape { filter: saturate(0.6) brightness(0.9); }

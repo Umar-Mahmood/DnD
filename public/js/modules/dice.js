@@ -1,11 +1,11 @@
 // Dice tray: quick-roll buttons, advantage/disadvantage, modifier and a
 // custom expression box. All rolls happen on the server ('dice:roll') and
-// show up in chat for everyone.
+// show up in chat, for everyone or privately per the roll-visibility selector.
 
 const DICE = [4, 6, 8, 10, 12, 20, 100];
 
 export function init(ctx) {
-  const { el, ui, socket } = ctx;
+  const { el, ui, socket, bus } = ctx;
   ui.stylesheet('/css/modules/dice.css');
   const body = ui.section('chat', { id: 'dice', order: 20 });
 
@@ -15,7 +15,8 @@ export function init(ctx) {
 
   async function roll(expression, label = '') {
     try {
-      await socket.request('dice:roll', { expression, label });
+      // Visibility comes from the selector in the chat box (chat module).
+      await socket.request('dice:roll', { expression, label, visibility: ctx.state.rollVisibility ?? 'public' });
     } catch (err) {
       ui.toast(err.message, { type: 'error' });
     }
@@ -63,6 +64,17 @@ export function init(ctx) {
     )
   );
 
+  // Shows where tray rolls go when they are not public.
+  const VIS_TAG = { gm: '♔ GM', self: '◐ Self', blind: '◌ Blind' };
+  const visTag = el('span', { class: 'dice-vis', title: 'Roll visibility (change it below, above the chat box)' });
+  const showVis = (v) => {
+    visTag.textContent = VIS_TAG[v] ?? '';
+    visTag.hidden = !VIS_TAG[v];
+    body.dataset.vis = v ?? 'public';
+  };
+  showVis(ctx.state.rollVisibility);
+  bus.on('chat:visibility', showVis);
+
   const customForm = el(
     'form',
     {
@@ -75,6 +87,7 @@ export function init(ctx) {
       },
     },
     exprInput,
+    visTag,
     el('button', { class: 'btn btn-secondary btn-sm', type: 'submit', text: 'Roll' })
   );
 

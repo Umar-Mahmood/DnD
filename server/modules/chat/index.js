@@ -1,11 +1,23 @@
-// Chat: persisted room chat with slash commands (/roll, /me, /help).
+// Chat: persisted room chat with slash commands (/roll, /me, /help, /w,
+// /gmroll, /broll, /sroll).
+//
+// Messages can be private (see visibility.js). Private content is filtered
+// here on the server, per recipient: it is never emitted to a socket that may
+// not see it, and history is filtered for each player on sync.
 //
 // Exposes services.chat for other modules:
-//   services.chat.post(roomCode, { kind, author, text, roll }) -> message
-//   services.chat.system(roomCode, text)                       -> message
-//   services.chat.history(roomCode, limit)                     -> message[]
+//   services.chat.post(roomCode, { kind, author, text, roll, visibility, to }) -> message
+//   services.chat.system(roomCode, text)                                      -> message
+//   services.chat.history(roomCode, limit, viewer?)  -> message[] (only what `viewer` may see;
+//                                                       without a viewer: public messages only)
+//   services.chat.ROLL_VISIBILITIES                  -> Set of visibilities a client may pick for a roll
+
+import { viewFor, canReveal, parseWhisper, VISIBILITIES, ROLL_VISIBILITIES } from './visibility.js';
 
 const HISTORY_LIMIT = 100;
+// Rows scanned to fill a player's history: private messages they may not see
+// are skipped, so look further back than HISTORY_LIMIT.
+const HISTORY_SCAN = 500;
 const MAX_TEXT = 1000;
 const KINDS = new Set(['text', 'roll', 'emote', 'system']);
 
@@ -13,6 +25,10 @@ const HELP = [
   'Commands:',
   '/roll <dice> [# label]  e.g. /roll 2d20kh1+5 # Stealth (alias /r)',
   '/me <action>            describe what your character does',
+  '/w <name> <message>     whisper (/w gm …, /w Ann, Bo …)',
+  '/gmroll <dice>          only you and the GM see it (alias /gr)',
+  '/broll <dice>           blind: only the GM sees the result (alias /br)',
+  '/sroll <dice>           only you see it (alias /sr)',
   'Dice: NdS, kh/kl/k (keep), dh/dl (drop), ! (explode), d% (d100).',
 ].join('\n');
 
@@ -38,6 +54,21 @@ export function register({ db, rooms, services, validate, UserError }) {
   const recent = db.prepare('SELECT * FROM chat_messages WHERE room_code = ? ORDER BY id DESC LIMIT ?');
   const clear = db.prepare('DELETE FROM chat_messages WHERE room_code = ?');
 
+  const byId = db.prepare('SELECT * FROM chat_messages WHERE room_code = ? AND id = ?');
+  const setData = db.prepare('UPDATE chat_messages SET data = ? WHERE room_code = ? AND id = ?');
+
+  // Visibility, recipients and reveal info live in the `data` JSON column next
+  // to the roll, so no schema change is needed. Old rows have no `vis`: public.
+  const encode = ({ roll, visibility, to, revealed }) => {
+    const data = {
+      ...(roll ? { roll } : {}),
+      ...(visibility && visibility !== 'public' ? { vis: visibility } : {}),
+      ...(to?.length ? { to } : {}),
+      ...(revealed ? { revealed } : {}),
+    };
+    return Object.keys(data).length ? JSON.stringify(data) : null;
+  };
+
   const toMessage = (row) => {
     const data = row.data ? JSON.parse(row.data) : {};
     return {
@@ -47,13 +78,34 @@ export function register({ db, rooms, services, validate, UserError }) {
       author: row.author_id ? { id: row.author_id, name: row.author_name, role: row.author_role } : null,
       text: row.text,
       ...(data.roll ? { roll: data.roll } : {}),
+      ...(data.vis ? { visibility: data.vis } : {}),
+      ...(data.to ? { to: data.to } : {}),
+      ...(data.revealed ? { revealed: data.revealed } : {}),
     };
   };
 
-  function post(roomCode, { kind = 'text', author = null, text = '', roll = null }) {
+  /**
+   * Send a message to everyone allowed to see it, each getting their own view
+   * (full, redacted or nothing). Public messages are a single broadcast.
+   */
+  function deliver(roomCode, event, message) {
+    if ((message.visibility ?? 'public') === 'public') return rooms.emit(roomCode, event, message);
+    const room = rooms.getRoom(roomCode);
+    if (!room) return;
+    for (const player of room.players.values()) {
+      const view = viewFor(message, player);
+      if (view) rooms.emitToPlayer(roomCode, player.id, event, view);
+    }
+  }
+
+  function post(roomCode, { kind = 'text', author = null, text = '', roll = null, visibility = 'public', to = null }) {
     if (!KINDS.has(kind)) throw new Error(`Unknown chat message kind "${kind}"`);
+    if (!VISIBILITIES.includes(visibility)) throw new Error(`Unknown chat visibility "${visibility}"`);
+    if (visibility !== 'public' && !author) throw new Error('A private chat message needs an author');
+    if (visibility === 'whisper' && !to?.length) throw new Error('A whisper needs recipients');
+    const recipients = visibility === 'whisper' ? to.map((p) => ({ id: p.id, name: p.name, role: p.role })) : null;
     const ts = Date.now();
-    const data = roll ? JSON.stringify({ roll }) : null;
+    const data = encode({ roll, visibility, to: recipients });
     const { lastInsertRowid } = insert.run(roomCode, ts, kind, author?.id ?? null, author?.name ?? null, author?.role ?? null, text, data);
     const message = {
       id: Number(lastInsertRowid),
@@ -62,17 +114,47 @@ export function register({ db, rooms, services, validate, UserError }) {
       author: author ? { id: author.id, name: author.name, role: author.role } : null,
       text,
       ...(roll ? { roll } : {}),
+      ...(visibility !== 'public' ? { visibility } : {}),
+      ...(recipients ? { to: recipients } : {}),
     };
-    rooms.emit(roomCode, 'chat:message', message);
+    deliver(roomCode, 'chat:message', message);
     return message;
   }
+
+  function history(roomCode, limit = HISTORY_LIMIT, viewer = null) {
+    const rows = recent.all(roomCode, Math.max(limit, HISTORY_SCAN));
+    const out = [];
+    for (const row of rows) {
+      const view = viewFor(toMessage(row), viewer);
+      if (view) out.push(view);
+      if (out.length >= limit) break;
+    }
+    return out.reverse();
+  }
+
+  /** Roll `rest` ("<dice> [# label]") and post it with the given visibility. */
+  function rollCommand(room, player, rest, visibility) {
+    if (!services.dice) throw new UserError('Dice are not available');
+    const hash = rest.indexOf('#');
+    const expression = (hash >= 0 ? rest.slice(0, hash) : rest).trim() || '1d20';
+    const label = hash >= 0 ? validate.cleanString(rest.slice(hash + 1), { max: 80, allowEmpty: true }) : '';
+    const roll = services.dice.roll(expression);
+    // The ack goes back to the roller: only their own view (a blind roll stays hidden).
+    return { message: viewFor(post(room.code, { kind: 'roll', author: player, text: label, roll, visibility }), player) };
+  }
+
+  /** A client-chosen roll visibility; anything unknown falls back to public. */
+  const rollVisibility = (value) => (typeof value === 'string' && ROLL_VISIBILITIES.has(value) ? value : 'public');
 
   const helpText = () => [HELP, ...[...(services.chatCommands?.values() ?? [])].map((c) => c.usage).filter(Boolean)].join('\n');
 
   services.chat = {
     post,
     system: (roomCode, text) => post(roomCode, { kind: 'system', text }),
-    history: (roomCode, limit = HISTORY_LIMIT) => recent.all(roomCode, limit).reverse().map(toMessage),
+    history,
+    ROLL_VISIBILITIES,
+    /** Message as `viewer` may see it (or null), e.g. for acks. */
+    viewFor,
   };
 
   rooms.on('chat:send', { rate: 4 }, ({ socket, room, player, data }) => {
@@ -83,13 +165,30 @@ export function register({ db, rooms, services, validate, UserError }) {
     const [, cmd, rest = ''] = /^\/(\S+)\s*([\s\S]*)$/.exec(text);
     switch (cmd.toLowerCase()) {
       case 'r':
-      case 'roll': {
-        if (!services.dice) throw new UserError('Dice are not available');
-        const hash = rest.indexOf('#');
-        const expression = (hash >= 0 ? rest.slice(0, hash) : rest).trim() || '1d20';
-        const label = hash >= 0 ? validate.cleanString(rest.slice(hash + 1), { max: 80, allowEmpty: true }) : '';
-        const roll = services.dice.roll(expression);
-        return { message: post(room.code, { kind: 'roll', author: player, text: label, roll }) };
+      case 'roll':
+        // Plain /roll follows the roll-visibility selector in the chat UI.
+        return rollCommand(room, player, rest, rollVisibility(data.visibility));
+      case 'gr':
+      case 'gmr':
+      case 'gmroll':
+        return rollCommand(room, player, rest, 'gm');
+      case 'br':
+      case 'broll':
+      case 'blindroll':
+        return rollCommand(room, player, rest, 'blind');
+      case 'sr':
+      case 'sroll':
+      case 'selfroll':
+        return rollCommand(room, player, rest, 'self');
+      case 'w':
+      case 'whisper':
+      case 'msg':
+      case 'tell': {
+        const { targets, text: body } = parseWhisper(rest, [...room.players.values()]);
+        if (!body) throw new UserError('Your whisper is empty — usage: /w <name> <message>');
+        const to = targets.filter((p) => p.id !== player.id);
+        if (!to.length) throw new UserError('Whisper to someone other than yourself');
+        return { message: post(room.code, { kind: 'text', author: player, text: body, visibility: 'whisper', to }) };
       }
       case 'me':
       case 'emote':
@@ -109,12 +208,29 @@ export function register({ db, rooms, services, validate, UserError }) {
     }
   });
 
+  // GM publishes a hidden roll (GM-only, blind, or their own self roll) to
+  // everyone. The message keeps its id; clients replace or insert it in place.
+  rooms.on('chat:reveal', { gm: true, rate: 2 }, ({ room, player, data }) => {
+    const id = validate.clampInt(data.id, 1, Number.MAX_SAFE_INTEGER, { field: 'message id' });
+    const row = byId.get(room.code, id);
+    if (!row) throw new UserError('That message no longer exists', 404);
+    const msg = toMessage(row);
+    if ((msg.visibility ?? 'public') === 'public') throw new UserError('That roll is already public');
+    if (!canReveal(msg, player)) throw new UserError('Only hidden rolls can be revealed', 403);
+    const revealed = { by: player.name, from: msg.visibility, ts: Date.now() };
+    setData.run(encode({ roll: msg.roll, revealed }), room.code, id);
+    const { visibility: _was, ...open } = msg;
+    const message = { ...open, revealed };
+    rooms.emit(room.code, 'chat:revealed', message);
+    return { message };
+  });
+
   rooms.on('chat:clear', { gm: true, rate: 1 }, ({ room }) => {
     clear.run(room.code);
     rooms.emit(room.code, 'chat:cleared', {});
   });
 
-  rooms.onSync(({ socket, room }) => {
-    socket.emit('chat:history', services.chat.history(room.code));
+  rooms.onSync(({ socket, room, player }) => {
+    socket.emit('chat:history', history(room.code, HISTORY_LIMIT, player));
   });
 }
