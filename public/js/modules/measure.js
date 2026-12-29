@@ -201,6 +201,11 @@ export function init(ctx) {
         ruler.cursor = { x: ev.x, y: ev.y };
         finishRuler();
       },
+      // Touch: a quick tap with a second finger drops a waypoint (the W key
+      // on a keyboard); a second finger that moves still pinch-zooms.
+      secondTap() {
+        addWaypoint();
+      },
     };
   }
 
@@ -214,6 +219,8 @@ export function init(ctx) {
     const points = rulerPoints().map((p) => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]);
     socket.send('measure:ruler', { points: end ? [] : points, color: myColor(), end });
   }
+
+  const coarse = window.matchMedia?.('(pointer: coarse)') ?? { matches: false };
 
   function addWaypoint() {
     if (!ruler?.dragging || ruler.points.length >= MAX_WAYPOINTS) return;
@@ -818,7 +825,9 @@ export function init(ctx) {
     hint.hidden = tool === 'none';
     hint.textContent =
       tool === 'ruler'
-        ? 'Ruler · drag to measure · W / Space adds a waypoint · Esc cancels'
+        ? coarse.matches
+          ? 'Ruler · drag to measure · tap with a second finger to add a waypoint'
+          : 'Ruler · drag to measure · W / Space adds a waypoint · Esc cancels'
         : tool === 'template'
           ? `${SHAPE_INFO[prefs.shape].label} · click to place, drag to aim & size · Shift: no snapping`
           : '';
@@ -1057,6 +1066,7 @@ export function init(ctx) {
       { class: 'measure-help hint' },
       el('li', {}, kbd('M'), ' ruler tool · ', kbd('Ctrl'), '/', kbd('⌘'), ' + drag: quick ruler'),
       el('li', {}, kbd('W'), ' or ', kbd('Space'), ' while measuring: waypoint · ', kbd('⌫'), ' removes it'),
+      el('li', {}, 'Touch: while dragging the ruler, tap with a second finger to add a waypoint'),
       el('li', {}, kbd('T'), ' template tool · ', kbd('1'), '–', kbd('5'), ' shape'),
       el('li', {}, 'Drag a template’s centre dot to move it, its handle to aim and resize'),
       el('li', {}, kbd('['), ' ', kbd(']'), ' rotate · ', kbd('Del'), ' delete · ', kbd('Shift'), ' no snapping'),

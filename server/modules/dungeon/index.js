@@ -278,7 +278,7 @@ export function register({ app, rooms, uploads, services, validate, UserError, h
         await attempt('journal', async () => {
           for (const k of keys) {
             const r = await rooms.invoke('journal:create', code, gm, {
-              title: `${name} — ${k.n}. ${k.purpose}`.slice(0, 120),
+              title: `${k.n}. ${k.purpose}`.slice(0, 120), // short: it is the pin label; the folder names the dungeon
               body: roomBody(k, layout, party),
               folder,
               tags: ['dungeon', recipe.theme],

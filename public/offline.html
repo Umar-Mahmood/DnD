@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Offline · Rollhaven</title>
+  <meta name="theme-color" content="#0f0c0a">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/modules/pwa.css">
+  <script type="module" src="/js/offline.js"></script>
+</head>
+<body class="offline-page">
+  <main class="card offline-card">
+    <img src="/favicon.svg" alt="" width="56" height="56">
+    <h1>You are offline</h1>
+    <p>Rollhaven needs a connection to the table server. This page tries again by itself as soon as the network is back.</p>
+    <p class="offline-status" id="offline-status" role="status" aria-live="polite"></p>
+    <button class="btn btn-primary" type="button" id="offline-retry">Try again</button>
+    <ul class="offline-recent" id="offline-recent" aria-label="Your recent tables" hidden></ul>
+  </main>
+</body>
+</html>

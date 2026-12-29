@@ -10,7 +10,7 @@
  *     pointerDown(e) { return session|null }, // optional: claim a drag; e = { x, y, sx, sy, button, event }
  *     cache: 'scene',                         // optional (F-040): true or a group name, see "Layer caching"
  *     deps: ['tokens'],                       // optional: also redraw when these layer ids change
- *   });                                       // session = { move(e), end(e), cancel?() }
+ *   });                                       // session = { move(e), end(e), cancel?(), secondTap?(e) }
  *   board.requestRender();                    // something changed: redraw everything
  *   board.requestRender('tokens');            // only the "tokens" layer changed (cheap)
  *
@@ -18,7 +18,9 @@
  * Touch: one finger drags (a layer session only gets move() after an 8 px
  * slop), two fingers pan + pinch-zoom together. A second finger cancels the
  * first finger's session: `cancel()` if the layer provides it (it should undo
- * the drag), else `end()`.
+ * the drag), else `end()`. Sessions with `secondTap(e)` get a quick tap of a
+ * second finger instead (e.g. the ruler drops a waypoint); only when that
+ * finger moves does the gesture turn into a pinch.
  *
  * Layer caching (F-040). Consecutive layers with the same `cache` value (true
  * or a group name; core modules use 'scene' for map/grid/drawings/fog and
@@ -54,6 +56,10 @@ export function createBoard(container, bus) {
   // A touch drag only reaches a layer session after the finger has moved this
   // far, so a second finger landing (pinch) can still cancel it cleanly.
   const TOUCH_SLOP_PX = 8;
+  // A second finger counts as a tap (session.secondTap) when lifted this soon
+  // without moving more than SECOND_TAP_SLOP_PX.
+  const SECOND_TAP_MS = 450;
+  const SECOND_TAP_SLOP_PX = 12;
   // Cached bands cover the viewport plus this many CSS px on every side, so a
   // pan of up to this distance is a plain copy.
   const bandMargin = () => (size.dpr > 1.5 ? 192 : 320);
@@ -475,6 +481,8 @@ export function createBoard(container, bus) {
   let slop = null; // { sx, sy } while a touch session has not moved past TOUCH_SLOP_PX
   let lastPoint = null; // last eventPoint seen by the active session
   let suppressed = false; // cancelGesture(): ignore the current pointers until all are lifted
+  let sessionPointer = null; // pointerId driving the active session
+  let extra = null; // { id, sx, sy, at }: a second finger that may still be a tap for session.secondTap
 
   function eventPoint(ev) {
     const rect = canvas.getBoundingClientRect();
@@ -494,6 +502,7 @@ export function createBoard(container, bus) {
     }
     session = null;
     slop = null;
+    extra = null;
   }
 
   /** Abort the active session: `cancel()` when the layer offers it (undo the drag), else a normal end. */
@@ -502,12 +511,21 @@ export function createBoard(container, bus) {
     const s = session;
     session = null;
     slop = null;
+    extra = null;
     try {
       if (s.cancel) s.cancel();
       else s.end?.(ev ? eventPoint(ev) : lastPoint ?? { x: 0, y: 0, sx: 0, sy: 0, button: 0, event: {} });
     } catch (err) {
       console.error('[board] drag cancel failed', err);
     }
+  }
+
+  /** Two fingers down: start pan + pinch-zoom around their midpoint. */
+  function startPinch() {
+    pan = null;
+    const m = midpoint();
+    const w = toWorld(m.cx, m.cy);
+    pinch = { dist: m.dist, scale: view.scale, wx: w.x, wy: w.y };
   }
 
   function midpoint() {
@@ -523,13 +541,16 @@ export function createBoard(container, bus) {
     if (suppressed) return;
 
     if (pointers.size === 2) {
+      // A session that takes second-finger taps (ruler waypoints) keeps
+      // running until we know whether this finger taps or moves.
+      if (session?.secondTap) {
+        extra = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, at: performance.now() };
+        return;
+      }
       // Second finger: two-finger pan + pinch-zoom. A drag the first finger
       // started (token, drawing...) is cancelled, so the gestures never fight.
       cancelSession(ev);
-      pan = null;
-      const m = midpoint();
-      const w = toWorld(m.cx, m.cy);
-      pinch = { dist: m.dist, scale: view.scale, wx: w.x, wy: w.y };
+      startPinch();
       return;
     }
     if (pointers.size > 2) return;
@@ -540,6 +561,7 @@ export function createBoard(container, bus) {
         const claimed = layers[i].pointerDown?.(e);
         if (claimed) {
           session = claimed;
+          sessionPointer = ev.pointerId;
           lastPoint = e;
           slop = ev.pointerType === 'touch' ? { sx: e.sx, sy: e.sy } : null;
           return;
@@ -555,6 +577,15 @@ export function createBoard(container, bus) {
     if (!pointers.has(ev.pointerId)) return;
     pointers.set(ev.pointerId, { sx: ev.clientX, sy: ev.clientY });
     if (suppressed) return;
+    if (extra && ev.pointerId === extra.id) {
+      // The second finger moved: it is a pinch after all.
+      if (Math.hypot(ev.clientX - extra.sx, ev.clientY - extra.sy) > SECOND_TAP_SLOP_PX) {
+        cancelSession(ev);
+        startPinch();
+      }
+      return;
+    }
+    if (session && sessionPointer !== null && ev.pointerId !== sessionPointer) return;
     if (pinch && pointers.size >= 2) {
       const m = midpoint();
       view.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinch.scale * (m.dist / pinch.dist)));
@@ -587,6 +618,19 @@ export function createBoard(container, bus) {
       if (!pointers.size) suppressed = false;
       return;
     }
+    if (extra && ev.pointerId === extra.id) {
+      const tap = performance.now() - extra.at <= SECOND_TAP_MS;
+      extra = null;
+      if (tap && session?.secondTap) {
+        try {
+          session.secondTap(eventPoint(ev));
+        } catch (err) {
+          console.error('[board] second tap failed', err);
+        }
+      }
+      return;
+    }
+    if (session && sessionPointer !== null && ev.pointerId !== sessionPointer) return; // a stray extra finger
     if (pinch) {
       if (pointers.size < 2) pinch = null;
       // Lifting one of two fingers: keep panning with the one that is left.

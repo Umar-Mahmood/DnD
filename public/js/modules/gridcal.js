@@ -472,8 +472,19 @@ export function init(ctx) {
     if (!cardFor) return;
     cardFor = null;
     card.hidden = true;
+    card.classList.remove('gc-collapsed');
     if (!tool) setProposal(null);
   }
+
+  // Phones: the card is a compact strip at the top of the board, and it folds
+  // into a one-line pill as soon as the board is touched, so it never blocks
+  // play; tap the pill to unfold it, × dismisses it.
+  const phoneQ = window.matchMedia?.('(max-width: 760px)') ?? { matches: false };
+  board.canvas.addEventListener('pointerdown', () => {
+    if (!cardFor || !phoneQ.matches || card.classList.contains('gc-collapsed')) return;
+    card.classList.add('gc-collapsed');
+    card.querySelector('.gc-card-title')?.setAttribute('aria-expanded', 'false');
+  });
 
   function showCard(map, result) {
     cardFor = map.id;
@@ -485,8 +496,24 @@ export function init(ctx) {
       markSeen(map.id);
       closeCard();
     };
+    const title = found ? 'Grid detected' : 'No grid found on this map';
     ui.clear(card).append(
-      el('div', { class: 'gc-card-title', text: found ? 'Grid detected' : 'No grid found on this map' }),
+      el(
+        'div',
+        { class: 'gc-card-head' },
+        el('button', {
+          type: 'button',
+          class: 'gc-card-title',
+          text: title,
+          title: 'Show / hide the grid suggestion',
+          'aria-expanded': 'true',
+          onclick: (ev) => {
+            const collapsed = card.classList.toggle('gc-collapsed');
+            ev.currentTarget.setAttribute('aria-expanded', String(!collapsed));
+          },
+        }),
+        el('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-icon gc-card-close', 'aria-label': 'Close grid detection', title: 'Dismiss', text: '×', onclick: done })
+      ),
       el('div', {
         class: 'gc-card-body',
         text: found
@@ -508,7 +535,7 @@ export function init(ctx) {
             openTool(p);
           },
         }),
-        el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Dismiss', onclick: done })
+        el('button', { type: 'button', class: 'btn btn-ghost btn-sm gc-dismiss', text: 'Dismiss', onclick: done })
       )
     );
     card.hidden = false;
@@ -532,6 +559,7 @@ export function init(ctx) {
     try {
       const result = await analyse(map.url);
       if (activeMap()?.id !== map.id) return; // scene changed meanwhile
+      if (auto && isSeen(map.id)) return; // marked meanwhile (e.g. bus 'gridcal:seen' from a generator)
       if (fromTool) {
         if (!tool) return;
         tool.box = null;
@@ -558,6 +586,9 @@ export function init(ctx) {
       }
     }
   }
+
+  // Scenes whose grid is exact by construction (dungeon generator, F-057) skip the auto prompt.
+  bus.on('gridcal:seen', (id) => typeof id === 'string' && markSeen(id));
 
   // Auto-run on freshly uploaded scenes, once per scene per browser.
   bus.on('map:changed', (state) => {

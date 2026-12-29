@@ -89,6 +89,81 @@ export function init(ctx) {
   }
   bus.on('board:tool', (t) => t && t.id !== 'combat-target' && t.active && setTargetMode(false));
 
+  // ------------------------------------------- Target from the token menu
+  // The touch (and right-click) equivalent of hovering a token + X: a
+  // "Target" button in the token's long-press menu (the tokenstatus popover),
+  // or a one-button menu when that popover has nothing to show.
+  const boardHost = board.canvas?.parentElement ?? document.body;
+  function targetButton(tokenId, after) {
+    const btn = el('button', { type: 'button', class: 'btn btn-sm cb-target-btn', 'data-token-id': tokenId });
+    const paint = () => {
+      const on = myTargets().includes(tokenId);
+      btn.textContent = on ? '⌖ Untarget' : '⌖ Target';
+      btn.title = on ? 'Stop targeting this token' : 'Target this token (X)';
+      btn.setAttribute('aria-pressed', String(on));
+      btn.classList.toggle('btn-primary', on);
+      btn.classList.toggle('btn-secondary', !on);
+    };
+    btn.addEventListener('click', async () => {
+      await toggleTarget(tokenId);
+      paint();
+      after?.();
+    });
+    paint();
+    return btn;
+  }
+  bus.on('tokenstatus:popover', ({ node, tokenId }) => {
+    if (!enabled() || !tokens().has(tokenId)) return;
+    node.append(el('div', { class: 'cb-popbar' }, targetButton(tokenId), myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => setTargets([]) }) : null));
+  });
+
+  let targetMenu = null;
+  function closeTargetMenu() {
+    targetMenu?.remove();
+    targetMenu = null;
+  }
+  // Runs after tokenstatus' and sheetlink's handlers (combat loads later):
+  // only when neither opened anything for this token.
+  board.canvas?.addEventListener('contextmenu', (ev) => {
+    closeTargetMenu();
+    if (!enabled()) return;
+    if (boardHost.querySelector('.ts-popover, .sl-menu')) return;
+    const rect = board.canvas.getBoundingClientRect();
+    const w = board.toWorld(ev.clientX - rect.left, ev.clientY - rect.top);
+    const t = ctx.state.tokenAt?.(w.x, w.y);
+    if (!t) return;
+    ev.preventDefault(); // we opened something: no long-press ping
+    const hostRect = boardHost.getBoundingClientRect();
+    targetMenu = el(
+      'div',
+      {
+        class: 'cb-target-menu',
+        role: 'dialog',
+        'aria-label': `Actions for ${t.name}`,
+        'data-no-board-keys': '',
+        onkeydown: (e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            closeTargetMenu();
+            board.canvas.focus({ preventScroll: true });
+          }
+        },
+      },
+      el('div', { class: 'cb-target-name', text: t.name }),
+      targetButton(t.id, closeTargetMenu),
+      myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => (setTargets([]), closeTargetMenu()) }) : null
+    );
+    boardHost.append(targetMenu);
+    const mw = targetMenu.offsetWidth;
+    const mh = targetMenu.offsetHeight;
+    targetMenu.style.left = `${Math.max(8, Math.min(ev.clientX - hostRect.left + 12, hostRect.width - mw - 8))}px`;
+    targetMenu.style.top = `${Math.max(8, Math.min(ev.clientY - hostRect.top - 20, hostRect.height - mh - 8))}px`;
+    targetMenu.querySelector('.cb-target-btn')?.focus({ preventScroll: true });
+  });
+  document.addEventListener('pointerdown', (ev) => {
+    if (targetMenu && !targetMenu.contains(ev.target) && ev.button !== 2) closeTargetMenu();
+  });
+
   board.canvas?.addEventListener('pointermove', (ev) => {
     const rect = board.canvas.getBoundingClientRect();
     hoverWorld = board.toWorld(ev.clientX - rect.left, ev.clientY - rect.top);

@@ -574,6 +574,10 @@ shown as final).
   Don't treat "has a seat in room_players" as "may join": bans keep the seat.
 - **Backup:** policy + bans mapped with `ids.player`; never invite tokens, IP hashes or account ids.
 
+## Procedural dungeons (F-057)
+
+Module `dungeon` (order 180). Layout (`public/js/modules/dungeon-gen.js`) and art (`dungeon-render.js`, RGBA on typed arrays, doubles as a module Web Worker) are pure shared code, so the GM's preview is exactly what the server builds; the server only accepts a recipe `{ seed, theme, size, density }` and regenerates. Layout units are cells; `layout.walls` (`t: wall|door|secret`, `s`) are multiplied by the cell size for the lighting module, `layout.boundary` is the closed floor outline the renderer's SDF uses. Determinism rule for `dungeon-gen.js`: only the seeded RNG and exact arithmetic (no `Math.hypot/sin/cos`), so browsers and Node agree. Scene creation reuses the map-library pattern (scene in `gmViews`, then `rooms.invoke` of `lighting:*`, `fog:*`, `journal:*` and `services.compendium.spawn`), so it has no state or backup contributor of its own. Map records get `dungeon: recipe` (GM library only); the client tells grid calibration to skip such scenes via bus `gridcal:seen`.
+
 ## Touch & mobile (F-015)
 
 The `mobile` client module owns phone/tablet behaviour; feature modules rarely need touch code of their own:

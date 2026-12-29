@@ -1,0 +1,54 @@
+/* Dungeon generator (F-057): side-panel section + floating generator window. */
+.dg-hint { margin: 0 0 8px; }
+
+.dg-win {
+  position: fixed; top: 64px; right: 360px; z-index: 60; width: min(1040px, calc(100vw - 24px)); height: min(720px, calc(100vh - 88px));
+  min-width: 340px; min-height: 300px; display: flex; flex-direction: column; resize: both; overflow: hidden;
+  background: radial-gradient(ellipse at 10% 0%, rgba(212, 169, 55, 0.07), transparent 55%), linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line-gold); border-radius: var(--radius); box-shadow: var(--shadow), 0 0 40px rgba(0, 0, 0, 0.4);
+}
+.dg-head {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: move; user-select: none; touch-action: none;
+  border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(212, 169, 55, 0.08), transparent);
+}
+.dg-title { font-family: var(--font-display); font-size: 1.05rem; color: var(--gold-hi); letter-spacing: 0.03em; flex: 1; }
+.dg-icon-btn {
+  flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent; background: transparent;
+  color: var(--text-dim); font-size: 1.2rem; line-height: 1; cursor: pointer;
+}
+.dg-icon-btn:hover { color: var(--gold-hi); border-color: var(--line); background: var(--panel-3); }
+
+.dg-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr; }
+.dg-form { padding: 12px 14px; overflow: auto; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--line); }
+.dg-form .field { margin: 0; }
+.dg-form select, .dg-form input[type='text'], .dg-form input[type='number'] { width: 100%; }
+.dg-form .check { display: flex; gap: 8px; align-items: center; font-size: 0.88rem; color: var(--text-dim); }
+.dg-form .check input { width: 16px; height: 16px; margin: 0; flex: none; }
+.dg-seed { display: flex; gap: 6px; }
+.dg-seed .btn { white-space: nowrap; flex: none; }
+.dg-seed input { font-family: var(--font-mono); min-width: 0; }
+.dg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dg-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.dg-form .hint { margin: 0; font-size: 0.78rem; }
+
+.dg-preview { min-width: 0; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.dg-canvas-box { flex: none; position: relative; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius-sm); display: grid; place-items: center; min-height: 200px; }
+.dg-canvas { display: block; max-width: 100%; max-height: 460px; width: auto; height: auto; image-rendering: auto; }
+.dg-status { position: absolute; inset: auto 0 8px; text-align: center; color: var(--gold-hi); font-size: 0.85rem; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.dg-status:empty { display: none; }
+.dg-stats { font-size: 0.8rem; color: var(--text-faint); }
+.dg-stats code { color: var(--gold-hi); font-family: var(--font-mono); }
+.dg-key { margin: 0; padding-left: 1.8em; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 18px; font-size: 0.84rem; }
+.dg-key li { padding: 2px 0; break-inside: avoid; }
+.dg-key li::marker { color: var(--gold); font-weight: 700; }
+.dg-exits { color: var(--text-faint); }
+.dg-enc { font-size: 0.78rem; color: var(--text-dim); text-transform: capitalize; }
+.dg-enc::first-letter { text-transform: uppercase; }
+.dg-hard, .dg-deadly { color: var(--crimson-hi); }
+.dg-loot { font-size: 0.78rem; color: var(--gold); }
+
+@media (max-width: 760px) {
+  .dg-body { grid-template-columns: 1fr; overflow: auto; }
+  .dg-form { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .dg-preview { overflow: visible; }
+}

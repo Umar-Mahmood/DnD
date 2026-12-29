@@ -181,19 +181,24 @@ test('the rendered image matches the wall layout', () => {
       if (w.t !== 'wall') continue;
       const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
       if (len < 0.5) continue;
-      const mx = (w.x1 + w.x2) / 2;
-      const my = (w.y1 + w.y2) / 2;
       const nx = -(w.y2 - w.y1) / len;
       const ny = (w.x2 - w.x1) / len;
-      const a = lum(img, (mx + nx * 0.32) * C, (my + ny * 0.32) * C);
-      const b = lum(img, (mx - nx * 0.32) * C, (my - ny * 0.32) * C);
-      // Which side is floor in the layout? (built themes: exact cell test)
-      if (THEMES[theme].built) {
-        const fa = isFloor(L, Math.floor(mx + nx * 0.32), Math.floor(my + ny * 0.32));
-        const fb = isFloor(L, Math.floor(mx - nx * 0.32), Math.floor(my - ny * 0.32));
-        assert.notEqual(fa, fb, `${theme}: wall between floor and rock`);
-        if ((fa ? a - b : b - a) > 12) ok++;
-      } else if (Math.abs(a - b) > 12) ok++;
+      // Three points along the wall (a prop against the wall can hide one).
+      let good = false;
+      for (const t of [0.25, 0.5, 0.75]) {
+        const mx = w.x1 + (w.x2 - w.x1) * t;
+        const my = w.y1 + (w.y2 - w.y1) * t;
+        const a = lum(img, (mx + nx * 0.32) * C, (my + ny * 0.32) * C);
+        const b = lum(img, (mx - nx * 0.32) * C, (my - ny * 0.32) * C);
+        if (THEMES[theme].built) {
+          // Which side is floor in the layout? (exact cell test)
+          const fa = isFloor(L, Math.floor(mx + nx * 0.32), Math.floor(my + ny * 0.32));
+          const fb = isFloor(L, Math.floor(mx - nx * 0.32), Math.floor(my - ny * 0.32));
+          assert.notEqual(fa, fb, `${theme}: wall between floor and rock`);
+          if ((fa ? a - b : b - a) > 12) good = true;
+        } else if (Math.abs(a - b) > 12) good = true;
+      }
+      if (good) ok++;
       n++;
     }
     assert.ok(n > 20, theme);
@@ -378,7 +383,7 @@ test('create scene: image, grid, walls, vision, fog, private journal key with pi
   assert.equal(pins.length, L.rooms.length);
   for (const pin of pins) {
     const e = srv.services.journal.get(room.code, pin.entryId);
-    const n = Number(/— (\d+)\./.exec(e.title)[1]);
+    const n = Number(/^(\d+)\./.exec(e.title)[1]);
     const r = L.rooms[n - 1];
     assert.equal(pin.x, Math.round(r.cx * C * 10) / 10);
   }

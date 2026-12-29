@@ -184,7 +184,10 @@ export function register({ db, rooms, services, events, validate, UserError, log
 
     const payload = { id: sheet.id, rev: sheet.rev, ops: clean, client };
     forViewers(code, sheet, (p) => rooms.emitToPlayer(code, p.id, 'sheets:changed', payload));
-    if (clean.some((o) => SUMMARY_FIELDS.has(o.path[0]))) announce(code, sheet);
+    // Content edits never change who may view the sheet: announce to viewers only
+    // (QA2: a null "before" set made every private NPC sheet's HP change send
+    // sheets:removed { id } to every player, a timing side channel).
+    if (clean.some((o) => SUMMARY_FIELDS.has(o.path[0]))) announce(code, sheet, viewerIds(code, sheet));
     events.emit('sheet:updated', { roomCode: code, id: sheet.id, ops: clean, rev: sheet.rev });
     return { rev: sheet.rev, ops: clean };
   }
@@ -270,7 +273,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
     persist(room.code, sheet);
     const full = fullOf(room.code, sheet);
     forViewers(room.code, sheet, (p) => rooms.emitToPlayer(room.code, p.id, 'sheets:replaced', { sheet: full }));
-    announce(room.code, sheet);
+    announce(room.code, sheet, viewerIds(room.code, sheet));
     events.emit('sheet:updated', { roomCode: room.code, id: sheet.id, ops: null, rev: sheet.rev });
     return { sheet: full };
   });

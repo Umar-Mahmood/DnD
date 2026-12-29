@@ -30,6 +30,14 @@
 .conn-status[data-state='online'] .dot { background: var(--emerald); box-shadow: 0 0 8px rgba(63, 155, 106, 0.8); }
 .conn-status[data-state='connecting'] .dot { background: var(--gold); animation: pulse 1s infinite alternate; }
 .conn-status[data-state='offline'] .dot, .conn-status[data-state='error'] .dot { background: var(--crimson-hi); }
+/* F-053 states: joining, reconnecting (backoff countdown), restarting (server notice), closed */
+.conn-status[data-state='joining'] .dot, .conn-status[data-state='reconnecting'] .dot, .conn-status[data-state='restarting'] .dot { background: var(--gold); animation: pulse 1s infinite alternate; }
+.conn-status[data-state='closed'] .dot { background: var(--crimson-hi); }
+.conn-status[data-state='reconnecting'], .conn-status[data-state='restarting'], .conn-status[data-state='offline'], .conn-status[data-state='closed'] {
+  color: var(--text); padding: 3px 10px; border-radius: 999px; background: rgba(208, 67, 74, 0.14); border: 1px solid rgba(208, 67, 74, 0.45);
+}
+.conn-status[role='button'] { cursor: pointer; }
+.conn-status[role='button']:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @keyframes pulse { to { opacity: 0.3; } }
 .panel-toggle { font-size: 1.1rem; }
 

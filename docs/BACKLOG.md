@@ -87,7 +87,7 @@ In-progress items first, then todo by rank, then shipped.
 | 41 | F-032 | Token auras & vision radius | S | `auras` | foundation | todo |
 | 42 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | todo |
 | 43 | F-055 | Cinematic scene mode | M | `cinematic` | F-009, F-039 | todo |
-| 44 | F-057 | Procedural dungeon generator | M | `dungeongen` | F-009 (+F-045, F-016, F-048) | todo |
+| 44 | F-057 | Procedural dungeon generator | M | `dungeon` | F-009 (+F-045, F-016, F-048) | done |
 | 45 | F-059 | Discord & webhook integration | S | `webhooks` | foundation | todo |
 | 46 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | todo |
 | 47 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | done |
@@ -403,7 +403,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** On upload, the client analyses the image (downscaled, edge/line autocorrelation in a Web Worker) and proposes cell size + offset with a confidence score; ≥85% correct on a test set of 20 varied gridded maps (original/test-licensed images); shows the proposed overlay with Accept / Adjust (opens F-026 tool); gridless maps detected as "no grid" and suggested a size from map dimensions (e.g. 5 ft per 70 px default). No server CPU.
 **Deps:** F-026 (same module; ship together or right after).
 
-### F-057 Procedural dungeon generator — M — `dungeongen` — todo
+### F-057 Procedural dungeon generator — M — `dungeon` — done
 **Why:** Promoted from the ideas pipeline. A one-click dungeon with fog and walls ready makes us the fastest way to run a session with zero prep.
 **AC:** Parameters: size, room count, corridor style, theme (crypt, cave, ruin), seed; generates a scene with a rendered map image (client canvas, original tiles), grid matched, fog fully on, walls and doors (when F-045 exists), numbered room keys as GM journal entries, and optional F-048 dressing/treasure and SRD encounter suggestions by party level (F-016). Same seed → same dungeon. Export PNG.
 **Deps:** F-009; uses F-045, F-016, F-048 when present.
