@@ -65,6 +65,7 @@ import { sniffImage } from '../../core/uploads.js';
 import { writeZip, readZip, ZipError } from './zip.js';
 import { registerBoardContributors } from './contributors/board.js';
 import { registerContentContributors } from './contributors/content.js';
+import { registerLightingContributor } from './contributors/lighting.js';
 
 export const order = 1; // first: services.backup must exist before other modules register contributors
 
@@ -467,6 +468,7 @@ export function register(ctx) {
 
   registerBoardContributors(services.backup.register);
   registerContentContributors(services.backup.register);
+  registerLightingContributor(services.backup.register);
 
   // -------------------------------------------------------------------- HTTP
   const exportLimit = createLimiter(6, 60_000);

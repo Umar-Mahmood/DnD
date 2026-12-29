@@ -18,6 +18,9 @@ export function init(ctx) {
 
   const tokens = new Map(); // id -> token (+ _vx/_vy display position)
   ctx.state.tokens = tokens; // read-only view for overlay modules (e.g. tokenstatus)
+  // The token a click at world (x, y) would grab, or null; lets overlays above
+  // the token layer (journal pins) give way to tokens.
+  ctx.state.tokenAt = (x, y) => tokenAt(x, y);
   let selectedId = null;
   let dragging = null; // id being dragged locally
 
@@ -26,6 +29,15 @@ export function init(ctx) {
   const visible = () => [...tokens.values()].filter((t) => t.mapId === activeMapId());
   const canControl = (t) => ctx.isGM() || t.ownerId === ctx.me?.id;
   const radius = (t) => (t.size * grid().size) / 2;
+  /** Topmost grabbable token under world point (x, y). Locked layers are click-through (select them from the list). */
+  function tokenAt(x, y) {
+    return (
+      visible()
+        .filter((t) => !locked(t))
+        .sort((a, b2) => rank(b2) - rank(a) || a.size - b2.size)
+        .find((t) => Math.hypot(x - t._vx, y - t._vy) <= radius(t)) ?? null
+    );
+  }
   // Optional hooks set by overlay modules (layers, F-007): draw order, opacity, click-through.
   const view = () => ctx.state.tokenView ?? {};
   const rank = (t) => view().rank?.(t) ?? 0;
@@ -75,10 +87,7 @@ export function init(ctx) {
       if (animating) b.requestRender();
     },
     pointerDown(e) {
-      const hit = visible()
-        .filter((t) => !locked(t)) // locked layers are click-through (select them from the list)
-        .sort((a, b2) => rank(b2) - rank(a) || a.size - b2.size)
-        .find((t) => Math.hypot(e.x - t._vx, e.y - t._vy) <= radius(t));
+      const hit = tokenAt(e.x, e.y);
       if (!hit) return null;
       select(hit.id);
       if (!canControl(hit)) return {}; // selected, but no drag (and no pan)

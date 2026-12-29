@@ -11,6 +11,8 @@
 //
 // Pings and laser batches go to everyone *except* the sending socket: the
 // sender draws its own feedback immediately, without waiting a round trip.
+// A GM's ping or laser inside fog is not sent to players (QA O6), except a
+// focus ping, which deliberately pans everyone there.
 
 /** Vivid, distinguishable pointer colours that read well on dark and parchment maps. */
 export const PALETTE = ['#f3d77a', '#e5534b', '#4fb3e8', '#5fd08a', '#c77dff', '#ff9f43', '#ff6fb5', '#3fd6c6', '#a3e635', '#f8f4e8'];
@@ -58,10 +60,27 @@ export function register({ rooms, services, validate, UserError }) {
 
   // Pings and lasers only reach players looking at the same scene (F-009), so a
   // GM prepping another scene never pings or pans the players' view.
-  const toScene = (socket, room, player, event, data) => {
+  // `forPlayers` (GM pings/lasers into fog, QA O6): what non-GM viewers get
+  // instead of `data`; null = nothing.
+  const toScene = (socket, room, player, event, data, forPlayers = data) => {
     const maps = services.maps;
-    if (maps?.emitToMap) maps.emitToMap(room.code, maps.viewOf(room.code, player), event, data, { sender: socket, gms: 'viewing' });
-    else socket.to(room.code).emit(event, data);
+    if (!maps?.emitToMap) return void socket.to(room.code).emit(event, data);
+    const mapId = maps.viewOf(room.code, player);
+    if (forPlayers === data) return maps.emitToMap(room.code, mapId, event, data, { sender: socket, gms: 'viewing' });
+    // GMs viewing the scene get everything; players only the revealed part.
+    const gmTargets = [];
+    for (const id of new Set(room.members.values())) {
+      const p = room.players.get(id);
+      if (p && rooms.isGM(p) && maps.viewOf(room.code, p) === mapId) gmTargets.push(`${room.code}:p:${id}`);
+    }
+    if (gmTargets.length) socket.to(gmTargets).emit(event, data);
+    if (forPlayers) maps.emitToMap(room.code, mapId, event, forPlayers, { sender: socket, gms: 'none' });
+  };
+  /** Is (x, y) on the GM's scene hidden from players by fog? Only GM actions are filtered. */
+  const inFog = (room, player, x, y) => {
+    if (!rooms.isGM(player) || !services.fog?.isRevealed) return false;
+    const mapId = services.maps?.viewOf?.(room.code, player);
+    return !!mapId && !services.fog.isRevealed(room.code, mapId, x, y);
   };
 
   rooms.onLeave(({ room, player }) => buckets.delete(`${room.code}:${player.id}`));
@@ -73,7 +92,9 @@ export function register({ rooms, services, validate, UserError }) {
     if (focus && !rooms.isGM(player)) throw new UserError('Only the GM can focus everyone’s view', 403);
     if (!allowPing(room.code, player.id)) throw new UserError('Easy there — too many pings', 429);
     const color = colorOf(room.code, player.id);
-    toScene(socket, room, player, 'ping:show', { x, y, by: player.id, name: player.name, color, focus });
+    const ping = { x, y, by: player.id, name: player.name, color, focus };
+    // A GM ping inside fog stays with the GMs, unless it deliberately pans everyone there.
+    toScene(socket, room, player, 'ping:show', ping, !focus && inFog(room, player, x, y) ? null : ping);
     return { color };
   });
 
@@ -87,7 +108,10 @@ export function register({ rooms, services, validate, UserError }) {
     }
     const end = validate.bool(data.end);
     if (!points.length && !end) return {};
-    toScene(socket, room, player, 'ping:laser', { by: player.id, color: colorOf(room.code, player.id), points, end });
+    const batch = { by: player.id, color: colorOf(room.code, player.id), points, end };
+    // A GM laser batch touching fog only ends the players' trail (no line across the fog).
+    const fogged = points.some(([px, py]) => inFog(room, player, px, py));
+    toScene(socket, room, player, 'ping:laser', batch, fogged ? { by: batch.by, color: batch.color, points: [], end: true } : batch);
     return {};
   });
 

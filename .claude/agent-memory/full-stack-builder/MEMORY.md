@@ -1,2 +1,2 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, private-file pattern
+- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, compendium, onboarding/demo rooms + Lighthouse recipe
 - [QA sweep](project_qa_sweep.md) — NPC ownership rule, ui.raise windows, unique names, e2e harness tips, QA-REPORT open issues

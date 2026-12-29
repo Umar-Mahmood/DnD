@@ -12,7 +12,6 @@
 // through blob: URLs, so their address is never a public file.
 
 import { parse, excerpt, STYLES, LIMITS } from './handouts-format.js';
-import { isTyping } from '../core/dom.js';
 
 const STYLE_INFO = {
   parchment: { label: 'Parchment', hint: 'Aged scroll' },
@@ -977,8 +976,9 @@ export function init(ctx) {
   // Keyboard: H opens the Handouts tab (not while typing or with modifiers).
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'h' && ev.key !== 'H') return;
-    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || isTyping() || overlay.open || editor?.dialog.open) return;
-    if (document.querySelector('dialog[open]')) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || overlay.open || editor?.dialog.open) return;
+    // The shared check: not while typing, in a modal, or inside a sheet/journal window (QA O8).
+    if (!ctx.keys.isBoardShortcutAllowed(ev)) return;
     ui.activate?.('handouts');
   });
 

@@ -215,6 +215,12 @@ test('full round trip: export a rich campaign, restore it into a new room, compa
   await ok(gm, 'draw:add', { drawings: [{ kind: 'free', pts: [0, 0, 10, 10, 20, 5], color: '#00ff00', width: 3 }, { kind: 'text', pts: [40, 40], text: 'Here be\ndragons', size: 30, layer: 'gm' }] });
   await ok(player, 'draw:add', { drawings: [{ kind: 'rect', pts: [5, 5, 60, 60], fill: true }] });
 
+  // Vision, walls & doors (F-045): settings, a wall and a locked door, token vision; the
+  // player's explored memory is saved by the lighting module itself.
+  await ok(gm, 'lighting:settings', { mapId: mapA.id, enabled: true, light: 'dark' });
+  await ok(gm, 'lighting:walls:add', { mapId: mapA.id, walls: [{ x1: 0, y1: 300, x2: 300, y2: 300 }, { x1: 300, y1: 0, x2: 300, y2: 300, t: 'door', s: 'locked' }] });
+  await ok(gm, 'lighting:token', { id: hero.id, enabled: true, darkvision: 60, share: true });
+
   // Sheets and a link.
   const pc = (await ok(gm, 'sheets:create', { name: 'Brenna', ownerId: borin.id, data: { name: 'Brenna', cls: 'Fighter', level: 3, hp: 22, hpMax: 30 } })).sheet;
   const npc = (await ok(gm, 'sheets:create', { name: 'Old Mage', private: true })).sheet;
@@ -255,6 +261,8 @@ test('full round trip: export a rich campaign, restore it into a new room, compa
   await ok(player, 'ping:color', { color: '#ff9f43' });
   await ok(player, 'dice3d:theme', { theme: 'ember' });
 
+  await sleep(1500); // lighting saves explored memory after a short delay
+
   // ---- export
   const exp = await exportRoom(code, key);
   assert.equal(exp.status, 200);
@@ -263,9 +271,11 @@ test('full round trip: export a rich campaign, restore it into a new room, compa
   const original = unpack(exp.buf);
   assert.equal(original.manifest.format, 'rollhaven-campaign');
   assert.equal(original.manifest.version, 1);
-  for (const m of ['maps', 'tokens', 'tokenstatus', 'layers', 'fog', 'measure', 'draw', 'sheets', 'sheetlink', 'handouts', 'journal', 'audio', 'compendium', 'encounter', 'initiative', 'chat', 'ping', 'dice3d']) {
+  for (const m of ['maps', 'tokens', 'tokenstatus', 'layers', 'fog', 'measure', 'draw', 'sheets', 'sheetlink', 'handouts', 'journal', 'audio', 'compendium', 'encounter', 'initiative', 'chat', 'ping', 'dice3d', 'lighting']) {
     assert.ok(original.manifest.modules[m], `module ${m} exported`);
   }
+  assert.equal(original.data.lighting.maps[mapA.id].walls.length, 2);
+  assert.ok(original.data.lighting.explored.some((r) => r.playerId === borin.id && r.data.known.length), 'explored memory with known walls');
   // map A, map B (shared by its duplicate), portrait, handout image, audio track.
   assert.equal(original.files.length, 5, original.files.join());
   assert.equal(original.data.maps.maps.length, 3);

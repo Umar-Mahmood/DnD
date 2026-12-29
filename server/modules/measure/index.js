@@ -24,6 +24,10 @@
 //
 // Rulers are never stored. Templates and settings persist in room state and
 // are dropped together with their map.
+//
+// Fog (QA O6): a GM's template on a fogged map is only sent to players while
+// its origin (cone/line apex, sphere/cube/cylinder centre) is revealed, like
+// GM drawings; fog changes re-send measure:state.
 
 import crypto from 'node:crypto';
 
@@ -56,6 +60,28 @@ export function register({ rooms, events, services, validate, UserError }) {
   const settingsFor = (code, mapId) => ({ ...DEFAULT_SETTINGS, ...state(code).settings[mapKey(mapId)] });
   const canControl = (player, t) => rooms.isGM(player) || t.ownerId === player.id;
 
+  /** Is this a GM template whose origin lies in fog (kept from players)? */
+  function fogHides(code, t) {
+    if (!t.mapId || !services.fog?.isRevealed) return false;
+    const owner = rooms.getRoom(code)?.players.get(t.ownerId);
+    if (!owner || !rooms.isGM(owner)) return false;
+    return !services.fog.isRevealed(code, t.mapId, t.x, t.y);
+  }
+  const toGMs = (code, sender) => (sender ? sender.to(`${code}:gm`) : rooms.io.to(`${code}:gm`));
+  /**
+   * Send a template change, respecting fog: players get it only while it is
+   * visible to them, and a removal when it just went into fog.
+   * `wasHidden` = fogHides() before the change (null for a new template).
+   */
+  function sendTemplate(code, t, event, payload, { sender = null, wasHidden = null } = {}) {
+    const hidden = event === 'measure:template:removed' ? wasHidden : fogHides(code, t);
+    if (!hidden) return emitToMap(code, t.mapId, event, payload, { sender });
+    toGMs(code, sender).emit(event, payload);
+    if (event === 'measure:template:updated' && wasHidden === false) {
+      emitToMap(code, t.mapId, 'measure:template:removed', { id: t.id }, { gms: 'none' });
+    }
+  }
+
   // Players only get the templates of the scene they are in; the GM gets all.
   const snapshot = (code, player = null) => {
     const s = state(code);
@@ -63,7 +89,7 @@ export function register({ rooms, events, services, validate, UserError }) {
     let settings = s.settings;
     if (player && !rooms.isGM(player)) {
       const mapId = activeMapId(code, player);
-      templates = templates.filter((t) => t.mapId === mapId);
+      templates = templates.filter((t) => t.mapId === mapId && !fogHides(code, t));
       // Only the player's own scene: other keys would list the ids of prepared scenes.
       const own = s.settings?.[mapKey(mapId)];
       settings = own ? { [mapKey(mapId)]: own } : {};
@@ -141,6 +167,21 @@ export function register({ rooms, events, services, validate, UserError }) {
     if (changed) broadcastState(roomCode);
   });
 
+  // Fog moved: GM templates may have come into / gone out of view. Debounced
+  // (fog ops arrive in bursts while brushing); only when such a template exists.
+  const fogTimers = new Map();
+  events.on('fog:changed', ({ roomCode, mapId }) => {
+    const gmTemplate = Object.values(state(roomCode).templates).some((t) => t.mapId === mapId && rooms.isGM(rooms.getRoom(roomCode)?.players.get(t.ownerId) ?? {}));
+    if (!gmTemplate || fogTimers.has(roomCode)) return;
+    fogTimers.set(
+      roomCode,
+      setTimeout(() => {
+        fogTimers.delete(roomCode);
+        if (rooms.getRoom(roomCode)) broadcastState(roomCode);
+      }, 50)
+    );
+  });
+
   // ------------------------------------------------------------------ ruler
   // Interactive stream: clients send at most ~16 updates/sec while dragging.
   rooms.on('measure:ruler', { rate: 25 }, ({ socket, room, player, data }) => {
@@ -186,7 +227,7 @@ export function register({ rooms, events, services, validate, UserError }) {
       st.templates ??= {};
       st.templates[template.id] = template;
     });
-    emitToMap(room.code, template.mapId, 'measure:template:added', template);
+    sendTemplate(room.code, template, 'measure:template:added', template);
     return { template };
   });
 
@@ -194,22 +235,24 @@ export function register({ rooms, events, services, validate, UserError }) {
   rooms.on('measure:template:update', { rate: 30 }, ({ socket, room, player, data }) => {
     const t = findTemplate(room.code, data.id);
     if (!canControl(player, t)) throw new UserError('That template belongs to someone else', 403);
+    const wasHidden = fogHides(room.code, t);
     const next = applyFields({ ...t }, data);
     Object.assign(t, next);
     if (!('width' in next)) delete t.width;
     if (!('height' in next)) delete t.height;
     rooms.setState(room.code, NS, state(room.code));
-    emitToMap(room.code, t.mapId, 'measure:template:updated', t, { sender: socket });
+    sendTemplate(room.code, t, 'measure:template:updated', t, { sender: socket, wasHidden });
     return { template: t };
   });
 
   rooms.on('measure:template:remove', { rate: 10 }, ({ room, player, data }) => {
     const t = findTemplate(room.code, data.id);
     if (!canControl(player, t)) throw new UserError('That template belongs to someone else', 403);
+    const wasHidden = fogHides(room.code, t);
     rooms.mutate(room.code, NS, INITIAL(), (st) => {
       delete st.templates[t.id];
     });
-    emitToMap(room.code, t.mapId, 'measure:template:removed', { id: t.id });
+    sendTemplate(room.code, t, 'measure:template:removed', { id: t.id }, { wasHidden });
     return {};
   });
 

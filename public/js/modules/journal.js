@@ -1206,7 +1206,11 @@ export function init(ctx) {
       const d = Math.hypot(x - h.x, y - h.y);
       if (d <= r && (!best || d < best.d)) best = { p, d };
     }
-    return best?.p ?? null;
+    if (!best) return null;
+    // Pins sit above tokens (z 30 vs 20): over a grabbable token only the pin's
+    // inner seal claims the click, the rest of the head lets the token be grabbed (QA O7).
+    if (best.d > (PIN_R * 0.55) / scale() && ctx.state.tokenAt?.(x, y)) return null;
+    return best.p;
   }
 
   const COLORS = {
