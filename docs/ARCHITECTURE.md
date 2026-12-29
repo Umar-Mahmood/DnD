@@ -132,7 +132,7 @@ Tabs are sorted by their `order` option, not by load order.
 | `socket` | `request(event, data)` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget. `on(event, fn)` returns an unsubscribe function. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
 | `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
-| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
+| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
 | `room`, `me`, `players`, `isGM()` | Session info (read-only). |
@@ -500,6 +500,15 @@ belong to a person, so they can open them on any device. Module `accounts`
   signed in.
 - `services.accounts.fromRequest(req)` gives `{ id, username, displayName } | null`
   for per-account features (F-020 map library, F-051 prefabs).
+
+## Touch & mobile (F-015)
+
+The `mobile` client module owns phone/tablet behaviour; feature modules rarely need touch code of their own:
+
+- **Board sessions on touch.** A layer session only receives `move()` after the finger has moved 8 px. When a second finger lands, the board starts two-finger pan + pinch and **cancels** the first finger's session: it calls `session.cancel()` if present (undo the drag: tokens put the token back, draw/fog drop the stroke), else `end()`. Give new drag sessions a `cancel()` when ending them early would leave a stray result. `board.cancelGesture()` aborts the gesture in progress (used after a long-press opens a menu).
+- **Right-click and double-click** come for free: a long-press on a token dispatches a synthetic `contextmenu` on the canvas (a handler that opens something must call `preventDefault()`, otherwise the long-press falls through to the ping), and a double-tap dispatches `dblclick`. Keyboard-only tool actions should map to Enter (finish), Ctrl+Z (undo) or Esc, which the touch tool bar sends; new board tools should join the `board:tool` exclusive group so its **Pan** button can turn them off.
+- **Floating windows** that call `ui.raise` become full-screen on phones and close on the back gesture through their close button: give it `aria-label="Close"` / `"Close …"` (or `data-mobile-close`).
+- **Performance.** `ctx.state.perf = { tier: 'high'|'mid'|'low', boardDpr, diceDpr, maskScale }`, re-announced on bus `perf:tier`. Expensive renderers should read it (dice3d and lighting do); the board's pixel ratio is capped via `board.setPixelRatioCap(n)`.
 
 ## Board keyboard shortcuts
 
