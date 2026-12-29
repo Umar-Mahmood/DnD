@@ -107,7 +107,7 @@ export function init(ctx) {
   })();
 
   // Cached mask of the whole map, rebuilt only when the fog or the map size changes.
-  const mask = { canvas: document.createElement('canvas'), key: '', rect: null };
+  const mask = { canvas: document.createElement('canvas'), key: '', rect: null, levels: null };
 
   function maskRect() {
     if (board.bounds) return board.bounds;
@@ -150,6 +150,19 @@ export function init(ctx) {
     g.filter = 'none';
     mask.key = key;
     mask.rect = rect;
+    // Halved copies (F-040): a zoomed-out view samples a small one instead of
+    // the full 4k mask on every redraw.
+    mask.levels = [c];
+    for (let src = c; Math.max(src.width, src.height) > 512; ) {
+      const lv = document.createElement('canvas');
+      lv.width = Math.max(1, Math.round(src.width / 2));
+      lv.height = Math.max(1, Math.round(src.height / 2));
+      const lg = lv.getContext('2d');
+      lg.imageSmoothingQuality = 'medium';
+      lg.drawImage(src, 0, 0, lv.width, lv.height);
+      mask.levels.push(lv);
+      src = lv;
+    }
     return c;
   }
 
@@ -185,7 +198,8 @@ export function init(ctx) {
       const c = buildMask(rect);
       g.globalAlpha = showOpaque() ? 1 : GM_ALPHA;
       g.imageSmoothingEnabled = true;
-      g.drawImage(c, rect.x, rect.y, rect.w, rect.h);
+      if (b.drawImage && mask.levels?.[0] === c) b.drawImage(g, mask.levels, rect.x, rect.y, rect.w, rect.h);
+      else g.drawImage(c, rect.x, rect.y, rect.w, rect.h);
       g.globalAlpha = 1;
       if (isGM && !previewAsPlayer) {
         // A faint gold outline so the GM can tell the fog edge from dark map art.

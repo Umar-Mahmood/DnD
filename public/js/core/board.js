@@ -371,10 +371,17 @@ export function createBoard(container, bus) {
    * Draw an image into world rect (dx, dy, dw, dh) like g.drawImage, but only
    * its visible part, from the mip level / tiles that match the on-screen size.
    * Works for any image; big ones loaded through board.image() get levels.
+   * `img` may also be an array of levels, largest first (e.g. a module's own
+   * halved copies of a big offscreen canvas).
    */
   function drawImage(target, img, dx, dy, dw, dh) {
     if (!img || !dw || !dh) return;
-    const lod = [...lods.values()].find((l) => l.img === img);
+    let lod;
+    if (Array.isArray(img)) {
+      if (!img.length) return;
+      lod = { img: img[0], levels: img.map((src) => ({ w: src.naturalWidth || src.width, h: src.naturalHeight || src.height, src, tiles: null })) };
+      img = img[0];
+    } else lod = [...lods.values()].find((l) => l.img === img);
     const t = target.getTransform();
     const devPerWorld = Math.hypot(t.a, t.b) || 1;
     const vis = intersectRect(visibleRect(), { x: dx, y: dy, w: dw, h: dh });
