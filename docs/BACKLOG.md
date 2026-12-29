@@ -44,7 +44,7 @@ Design principles for every feature:
 | 8 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | done |
 | 9 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | done |
 | 10 | F-010 | Drawing & annotation | M | `draw` | foundation | done |
-| 11 | F-011 | SRD monster compendium | M | `compendium` | foundation | todo |
+| 11 | F-011 | SRD monster compendium | M | `compendium` | foundation | done |
 | 12 | F-012 | Handouts | S | `handouts` | foundation | todo |
 | 13 | F-013 | Simple accounts | M | `accounts` | foundation | todo |
 | 14 | F-014 | Dice animation (3D-feel) | M | `dice3d` | foundation | done |
@@ -129,7 +129,7 @@ Design principles for every feature:
 **AC:** Freehand, line, rect, ellipse, text tools; colour/width; eraser and "clear mine"/"clear all (GM)"; drawings on Map or GM layer; select and delete; smoothing; synced live; persisted per scene.
 **Deps:** foundation canvas.
 
-### F-011 SRD monster compendium — M — `compendium` — todo
+### F-011 SRD monster compendium — M — `compendium` — done
 **Why:** GMs spend most prep time copying stat blocks.
 **AC:** Bundled SRD monster JSON (≥300 SRD creatures, CC-BY attribution shown); search/filter by name, CR, type; stat block view with clickable attacks/saves that roll; drag a monster onto the map → token with HP (avg or rolled) and size-correct footprint; GM-only by default.
 **Deps:** foundation tokens/dice.
