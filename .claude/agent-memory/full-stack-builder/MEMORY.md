@@ -1,1 +1,1 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core APIs, e2e recipe, board layers, canSee contract, board-key opt-out, sheet links
+- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, roll hook via chat:message

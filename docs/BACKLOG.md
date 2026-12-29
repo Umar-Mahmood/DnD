@@ -47,7 +47,7 @@ Design principles for every feature:
 | 11 | F-011 | SRD monster compendium | M | `compendium` | foundation | todo |
 | 12 | F-012 | Handouts | S | `handouts` | foundation | todo |
 | 13 | F-013 | Simple accounts | M | `accounts` | foundation | todo |
-| 14 | F-014 | Dice animation (3D-feel) | M | `dice3d` | foundation | todo |
+| 14 | F-014 | Dice animation (3D-feel) | M | `dice3d` | foundation | done |
 | 15 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
 | 16 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | todo |
 | 17 | F-017 | Journal & notes | M | `journal` | F-009 | todo |
@@ -144,7 +144,7 @@ Design principles for every feature:
 **AC:** Optional sign-up with username + password (scrypt hash) or magic link later; guest play still works; "My campaigns" list; GM role bound to account (reclaim GM after closing browser); session cookie httpOnly; rate-limited login.
 **Deps:** foundation rooms.
 
-### F-014 Dice animation (3D-feel) — M — `dice3d` — todo
+### F-014 Dice animation (3D-feel) — M — `dice3d` — done
 **Why:** Rolling dice is the emotional core of the game; flat text loses the drama.
 **AC:** Animated dice tumble over the canvas for every roll (deterministic: animation lands on the server-decided result); visible to all; per-user dice colour; can be disabled per user; crits/fumbles highlighted; respects prefers-reduced-motion; no external CDN required.
 **Deps:** foundation dice.

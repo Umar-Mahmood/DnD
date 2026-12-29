@@ -131,6 +131,7 @@ export function init(ctx) {
   let raf = 0;
   let lastFrame = 0;
   let costEma = 0; // ms spent drawing per frame (moving average)
+  let gapEma = 16; // ms between frames (moving average)
   let lite = false; // fewer details when frames get expensive
   let slowFrames = 0;
   let staticUntil = 0; // after a sustained slowdown, play rolls without tumbling for a while
@@ -550,9 +551,10 @@ export function init(ctx) {
     // Keep frames cheap: drop details, then stop tumbling, when drawing is slow.
     const cost = performance.now() - t0;
     costEma = costEma * 0.9 + cost * 0.1;
-    (window.__d3 ??= []).push(cost); // TEMPDEBUG
-    if (!lite && costEma > 9) lite = true;
-    else if (lite && costEma < 4) lite = false;
+    // The browser may also be slow to paint (software rendering): watch frame gaps too.
+    gapEma = gapEma * 0.9 + clamp(dt * 1000, 0, 100) * 0.1;
+    if (!lite && (costEma > 9 || gapEma > 34)) lite = true;
+    else if (lite && costEma < 4 && gapEma < 20) lite = false;
     slowFrames = costEma > 14 ? slowFrames + 1 : 0;
     if (slowFrames > 20) {
       for (const r of rolls) finishNow(r, now);
@@ -677,7 +679,7 @@ export function init(ctx) {
     if (!prefs.enabled) return;
     const d20 = 1 + Math.floor(Math.random() * 20);
     const d6 = 1 + Math.floor(Math.random() * 6);
-    const msg = { kind: 'roll', author: ctx.me, text: 'Preview', roll: { expression: '1d20+1d6', total: d20 + d6, crit: d20 === 20 ? 'success' : d20 === 1 ? 'fail' : null, terms: [{ kind: 'dice', sides: 20, rolls: [{ value: d20, kept: true }] }, { kind: 'dice', sides: 6, rolls: [{ value: d6, kept: true }] }] } };
+    const msg = { kind: 'roll', author: ctx.me, text: '', roll: { expression: '1d20+1d6', total: d20 + d6, crit: d20 === 20 ? 'success' : d20 === 1 ? 'fail' : null, terms: [{ kind: 'dice', sides: 20, rolls: [{ value: d20, kept: true }] }, { kind: 'dice', sides: 6, rolls: [{ value: d6, kept: true }] }] } };
     startRoll(msg, planRoll(msg, { meId: ctx.me?.id }), { preview: true });
   }
 
