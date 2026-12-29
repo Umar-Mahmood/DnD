@@ -102,5 +102,24 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus }) {
     document.head.append(el('link', { rel: 'stylesheet', href, dataset: { moduleCss: href } }));
   }
 
-  return { tab, section, action, toast, field, stylesheet, activate, clear, get activeTab() { return activeTab; } };
+  /**
+   * Bring a floating window (sheet, journal entry, stat block...) to the front.
+   * All modules share one stacking order, so the window used last is on top
+   * whichever module owns it. The range stays between 40 and 800: above board
+   * docks and popovers, below dialogs, the audio prompt (900) and toasts (1000).
+   */
+  let windowZ = 40;
+  function raise(node) {
+    if (!node) return;
+    if (Number(node.style.zIndex) === windowZ && windowZ > 40) return;
+    if (windowZ >= 800) {
+      const open = [...document.querySelectorAll('[data-floating-window]')].sort((a, b) => Number(a.style.zIndex) - Number(b.style.zIndex));
+      windowZ = 40;
+      for (const w of open) if (w !== node) w.style.zIndex = String(++windowZ);
+    }
+    node.setAttribute('data-floating-window', '');
+    node.style.zIndex = String(++windowZ);
+  }
+
+  return { tab, section, action, toast, field, stylesheet, activate, clear, raise, get activeTab() { return activeTab; } };
 }

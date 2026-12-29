@@ -522,6 +522,7 @@ export function init(ctx) {
 
   function focusWindow(w) {
     for (const x of windows) x.node.classList.toggle('front', x === w);
+    ui.raise(w.node); // shared stacking order with sheet and journal windows
   }
 
   function closeWindow(w) {

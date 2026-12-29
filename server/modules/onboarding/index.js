@@ -71,6 +71,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
       }
       const png = await new Promise((resolve, reject) => {
         const worker = new Worker(new URL('./worker.js', import.meta.url));
+        worker.unref(); // never keeps the process alive
         worker.once('message', (buf) => resolve(Buffer.from(buf)));
         worker.once('error', reject);
         worker.once('exit', (codeNum) => codeNum !== 0 && reject(new Error(`map worker exited with ${codeNum}`)));
@@ -137,7 +138,11 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     const monsters = (await step('monsters', () => services.compendium?.spawn(code, gm, DEMO_MONSTER))) ?? [];
     for (const m of monsters) tokenIds.push(m.id);
 
-    await step('initiative', () => services.initiative?.addTokens(code, tokenIds, { roll: true, player: gm }));
+    await step('initiative', async () => {
+      if (!services.initiative?.addTokens) return;
+      services.initiative.addTokens(code, tokenIds, { roll: true, player: gm });
+      await invoke('initiative:next', room, gm, {}); // the first combatant is up
+    });
 
     await step('journal', async () => {
       const { entry } = await invoke('journal:create', room, gm, welcomeEntry(sheet?.id ?? 'none'));
@@ -227,6 +232,8 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
   const timer = setInterval(() => sweep().catch(() => {}), SWEEP_EVERY_MS);
   timer.unref();
   setTimeout(() => sweep().catch(() => {}), 5000).unref();
+  // Pre-render the map in the background so the first "Try a demo" is quick.
+  setTimeout(() => demoMap().catch(() => {}), 20000).unref();
 
   // ----------------------------------------------------------------- http
   const hits = new Map(); // ip -> [timestamps]

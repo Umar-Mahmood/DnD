@@ -78,6 +78,17 @@ export const CURRENCIES = [
   { key: 'pp', label: 'PP', name: 'Platinum' },
 ];
 export const SPELL_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+// SRD conditions (same keys and order as the tokenstatus module) and exhaustion 0-6.
+// A linked token mirrors them both ways (F-044, sheetlink module).
+export const CONDITIONS = [
+  { key: 'blinded', label: 'Blinded' }, { key: 'charmed', label: 'Charmed' }, { key: 'deafened', label: 'Deafened' },
+  { key: 'frightened', label: 'Frightened' }, { key: 'grappled', label: 'Grappled' }, { key: 'incapacitated', label: 'Incapacitated' },
+  { key: 'invisible', label: 'Invisible' }, { key: 'paralyzed', label: 'Paralyzed' }, { key: 'petrified', label: 'Petrified' },
+  { key: 'poisoned', label: 'Poisoned' }, { key: 'prone', label: 'Prone' }, { key: 'restrained', label: 'Restrained' },
+  { key: 'stunned', label: 'Stunned' }, { key: 'unconscious', label: 'Unconscious' },
+];
+export const CONDITION_KEYS = CONDITIONS.map((c) => c.key);
+export const MAX_EXHAUSTION = 6;
 
 // Full-caster spell slots by character level (index 0 = level 1).
 const FULL_SLOTS = [
@@ -151,6 +162,8 @@ export const SCHEMA = obj({
   hitDie: oneOf(HIT_DICE, 'd8'),
   hitDiceUsed: int(0, 20),
   deathSaves: obj({ success: int(0, 3), failure: int(0, 3) }),
+  conditions: perKey(CONDITION_KEYS, bool()), // F-044: mirrored with linked tokens
+  exhaustion: int(0, MAX_EXHAUSTION),
 
   attacks: list(LIMITS.attacks, {
     name: str(60, { def: 'Attack' }),

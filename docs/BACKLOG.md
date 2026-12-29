@@ -44,7 +44,7 @@ In-progress items first, then todo by rank, then shipped.
 
 | # | ID | Title | Size | Module(s) | Deps | Status |
 |---|---|---|---|---|---|---|
-| 1 | F-012 | Handouts | S | `handouts` | foundation | in-progress |
+| 1 | F-012 | Handouts | S | `handouts` | foundation | done |
 | 2 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | done |
 | 3 | F-018 | Sound & ambience | M | `audio` | foundation | done |
 | 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | todo |
@@ -165,7 +165,7 @@ In-progress items first, then todo by rank, then shipped.
 **Deps:** foundation tokens/dice.
 **Follow-up (refresh 2):** shipped 237 creatures (<300 target) and blocks need a line-by-line SRD audit → **F-043**.
 
-### F-012 Handouts — S — `handouts` — in-progress
+### F-012 Handouts — S — `handouts` — done
 **Why:** Letters, maps and portraits are a classic immersion moment.
 **AC:** GM uploads image or writes text handout; show to all or selected players as a modal popup; players keep a "received handouts" list; GM can revoke.
 **Deps:** foundation uploads.

@@ -297,6 +297,7 @@ export function init(ctx) {
   const winBody = el('div', { class: 'jr-win-body' });
   win.node = el('div', { class: 'jr-win', role: 'dialog', 'aria-label': 'Journal entry', hidden: true, [ctx.keys?.attr ?? 'data-no-board-keys']: '' }, winHead, winBody);
   document.body.append(win.node);
+  win.node.addEventListener('pointerdown', () => ui.raise(win.node), true); // shared stacking order with other windows
 
   // Drag the window by its header (kept inside the viewport).
   winHead.addEventListener('pointerdown', (ev) => {
@@ -342,6 +343,7 @@ export function init(ctx) {
     fresh.delete(id);
     win.mode = edit && res.entry.canEdit ? 'edit' : 'read';
     win.node.hidden = false;
+    ui.raise(win.node);
     renderWindow({ focusTitle });
     renderList();
   }

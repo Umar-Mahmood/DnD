@@ -24,6 +24,7 @@
 //   get(code, id) -> sheet copy | null       list(code) -> sheet copies
 //   summary(code, id) -> summary | null      derive(data) -> computed numbers
 //   update(code, id, ops, { by? }) -> { rev, ops }   (trusted: no permission check)
+//   create(code, { data, ownerId?, private? }) -> sheet copy, remove(code, id)  (trusted, F-044)
 //   canView(code, id, player), canEdit(code, id, player)
 // Domain events on `events`: 'sheet:created' / 'sheet:updated' { roomCode, id, ops, rev } / 'sheet:removed',
 //   'sheet:meta' { roomCode, id } (owner or privacy changed: who may view it).
@@ -291,14 +292,18 @@ export function register({ db, rooms, services, events, validate, UserError, log
     return { summary: summaryOf(room.code, sheet) };
   });
 
+  function removeSheet(code, sheet) {
+    const viewers = viewerIds(code, sheet);
+    stmt.remove.run(sheet.id, code);
+    roomSheets(code).delete(sheet.id);
+    for (const id of viewers) rooms.emitToPlayer(code, id, 'sheets:removed', { id: sheet.id });
+    events.emit('sheet:removed', { roomCode: code, id: sheet.id });
+  }
+
   rooms.on('sheets:remove', { rate: 3 }, ({ room, player, data }) => {
     const sheet = requireSheet(room.code, data.id);
     if (!canEdit(sheet, player)) throw new UserError('You can only delete your own sheets', 403);
-    const viewers = viewerIds(room.code, sheet);
-    stmt.remove.run(sheet.id, room.code);
-    roomSheets(room.code).delete(sheet.id);
-    for (const id of viewers) rooms.emitToPlayer(room.code, id, 'sheets:removed', { id: sheet.id });
-    events.emit('sheet:removed', { roomCode: room.code, id: sheet.id });
+    removeSheet(room.code, sheet);
     return {};
   });
 
@@ -351,6 +356,18 @@ export function register({ db, rooms, services, events, validate, UserError, log
       const sheet = roomSheets(code).get(id);
       if (!sheet) throw new UserError('That character sheet no longer exists', 404);
       return applyOps(code, sheet, ops, { client });
+    },
+    /** Trusted (F-044 NPC sheets): create from raw data, normalised like an import. Returns a copy. */
+    create(code, { data = {}, ownerId = null, private: isPrivate = false } = {}) {
+      if (ownerId !== null && !rooms.getRoom(code)?.players.has(ownerId)) throw new UserError('Unknown player');
+      return copy(createSheet(code, { ownerId, isPrivate: !!isPrivate, data: normalizeSheet(data) }));
+    },
+    /** Trusted: delete a sheet (no permission check). Returns false when it did not exist. */
+    remove(code, id) {
+      const sheet = roomSheets(code).get(id);
+      if (!sheet) return false;
+      removeSheet(code, sheet);
+      return true;
     },
     canView: (code, id, player) => {
       const sheet = roomSheets(code).get(id);

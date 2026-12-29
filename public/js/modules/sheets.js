@@ -318,7 +318,6 @@ export function init(ctx) {
   }
 
   // ------------------------------------------------------------ windows
-  let zTop = 40;
   const loadPos = () => {
     try {
       return JSON.parse(localStorage.getItem(POS_KEY)) ?? null;
@@ -434,13 +433,11 @@ export function init(ctx) {
       height: `${Math.max(260, h)}px`,
       left: `${Math.max(8, Math.min(innerWidth - w - 8, x0 + offset))}px`,
       top: `${Math.max(8, Math.min(innerHeight - 80, y0 + offset))}px`,
-      zIndex: String(++zTop),
     });
     document.body.append(win);
+    ui.raise(win);
 
-    const focus = () => {
-      win.style.zIndex = String(++zTop);
-    };
+    const focus = () => ui.raise(win); // one stacking order with journal and stat-block windows
     win.addEventListener('pointerdown', focus, true);
     // Clicking a sheet button must not leave keyboard focus on it: board
     // shortcuts (Delete removes the selected token, M measures...) only stand

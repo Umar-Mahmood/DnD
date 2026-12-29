@@ -233,11 +233,16 @@ export function register({ rooms, events, services, validate, UserError }) {
       const d = validate.clampInt(delta, -HP_LIMIT, HP_LIMIT, { field: 'amount' });
       return structuredClone(update(code, tokenId, (s) => applyDelta(s, d)));
     },
-    /** Trusted: set any of { hp, max, temp } (clamped like tokenstatus:set). */
+    /**
+     * Trusted: set any of { hp, max, temp, conditions, exhaustion } (clamped like
+     * tokenstatus:set; unknown conditions are dropped).
+     */
     set(code, tokenId, patch = {}) {
       findToken(code, tokenId);
       const clean = {};
       for (const k of ['hp', 'max', 'temp']) if (k in patch) clean[k] = Math.max(0, Math.min(HP_LIMIT, Math.round(Number(patch[k]) || 0)));
+      if (Array.isArray(patch.conditions)) clean.conditions = CONDITIONS.filter((c) => patch.conditions.includes(c));
+      if ('exhaustion' in patch) clean.exhaustion = Math.max(0, Math.min(MAX_EXHAUSTION, Math.round(Number(patch.exhaustion) || 0)));
       return structuredClone(
         update(code, tokenId, (s) => {
           Object.assign(s, clean);
