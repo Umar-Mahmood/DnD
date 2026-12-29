@@ -155,6 +155,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
     canSee: (code, token, player) => canSee(code, token, player),
     get: (code, id) => all(code)[id] ?? null,
     patch,
+    // Create a token on behalf of `player` (e.g. compendium "add to map"); same validation as token:add.
+    add: (code, player, data = {}) => {
+      const room = rooms.getRoom(code);
+      if (!room) throw new UserError('Room not found', 404);
+      return addToken(room, player, data);
+    },
   };
 
   const canControl = (player, token) => player.role === 'gm' || token.ownerId === player.id;
@@ -193,7 +199,10 @@ export function register({ app, rooms, uploads, events, services, validate, User
     }
   );
 
-  rooms.on('token:add', { rate: 5 }, ({ room, player, data }) => {
+  rooms.on('token:add', { rate: 5 }, ({ room, player, data }) => ({ token: addToken(room, player, data) }));
+
+  /** Create a token as `player` would with token:add (validated; GM-only fields need a GM). */
+  function addToken(room, player, data) {
     if (Object.keys(all(room.code)).length >= MAX_TOKENS) throw new UserError(`Too many tokens (max ${MAX_TOKENS})`);
     const token = {
       id: `t_${crypto.randomBytes(6).toString('base64url')}`,
@@ -213,8 +222,8 @@ export function register({ app, rooms, uploads, events, services, validate, User
       s[token.id] = token;
     });
     publish(room, token, 'added');
-    return { token };
-  });
+    return token;
+  }
 
   // High-frequency: sent while dragging. Echo to everyone but the sender.
   rooms.on('token:move', { rate: 40 }, ({ socket, room, player, data }) => {

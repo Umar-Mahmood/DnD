@@ -209,8 +209,7 @@ export function init(ctx) {
   }
 
   window.addEventListener('keydown', (ev) => {
-    const a = document.activeElement;
-    if (a && (['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || a.isContentEditable)) return;
+    if (!ctx.keys.isBoardShortcutAllowed(ev)) return;
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && selectedId) {
       const t = tokens.get(selectedId);
       if (t) {

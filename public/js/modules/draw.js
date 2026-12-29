@@ -797,10 +797,6 @@ export function init(ctx) {
   });
 
   // --------------------------------------------------------------- keyboard
-  const isTyping = () => {
-    const a = document.activeElement;
-    return !!a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName));
-  };
   const consume = (ev) => {
     ev.preventDefault();
     ev.stopImmediatePropagation();
@@ -811,7 +807,7 @@ export function init(ctx) {
   window.addEventListener(
     'keydown',
     (ev) => {
-      if (isTyping() || ev.altKey) return;
+      if (!ctx.keys.isBoardShortcutAllowed(ev) || ev.altKey) return;
       const key = ev.key;
       if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && key.toLowerCase() === 'z') {
         if (!active) return;

@@ -25,7 +25,8 @@
 //   summary(code, id) -> summary | null      derive(data) -> computed numbers
 //   update(code, id, ops, { by? }) -> { rev, ops }   (trusted: no permission check)
 //   canView(code, id, player), canEdit(code, id, player)
-// Domain events on `events`: 'sheet:created' / 'sheet:updated' { roomCode, id, ops, rev } / 'sheet:removed'.
+// Domain events on `events`: 'sheet:created' / 'sheet:updated' { roomCode, id, ops, rev } / 'sheet:removed',
+//   'sheet:meta' { roomCode, id } (owner or privacy changed: who may view it).
 
 import crypto from 'node:crypto';
 import {
@@ -285,6 +286,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
     sheet.updatedAt = Date.now();
     persist(room.code, sheet);
     announce(room.code, sheet, before);
+    events.emit('sheet:meta', { roomCode: room.code, id: sheet.id });
     // New viewers need the full document only when they open it (sheets:get).
     return { summary: summaryOf(room.code, sheet) };
   });

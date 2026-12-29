@@ -20,6 +20,12 @@
 // hidden token, fog: services.tokens.canSee) are removed, and when it is a hidden entry's turn the player
 // sees no active entry at all. Initiative bonuses are only sent for entries
 // the player owns.
+//
+// Bonus sources (F-019): other modules may push functions onto the shared array
+// `services.initiativeBonusSources` ((code, tokenId) => number | null), e.g. the
+// linked character sheet's initiative. The first number wins. It is used when a
+// token joins combat and on every roll, unless the bonus was set by hand
+// (initiative:set mod, or an explicit /init bonus): then `modManual` sticks.
 
 import crypto from 'node:crypto';
 
@@ -35,6 +41,20 @@ const initial = () => ({ active: false, round: 0, turnId: null, entries: [] });
 
 export function register({ rooms, services, events, validate, UserError }) {
   const read = (code) => rooms.getState(code, NS, null) ?? initial();
+  const bonusSources = (services.initiativeBonusSources ??= []);
+  /** Initiative bonus from another module (linked sheet), or null. */
+  function bonusFor(code, tokenId) {
+    for (const fn of bonusSources) {
+      let v = null;
+      try {
+        v = fn(code, tokenId);
+      } catch {
+        v = null;
+      }
+      if (Number.isFinite(v)) return Math.max(MOD_MIN, Math.min(MOD_MAX, Math.round(v)));
+    }
+    return null;
+  }
   const tokensOf = (code) => rooms.getState(code, 'tokens', null) ?? {};
   const isGM = (player) => rooms.isGM(player);
 
@@ -147,7 +167,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       if (!t) throw new UserError('Token not found', 404);
       if (present.has(tokenId)) continue;
       if (st.entries.length >= MAX_ENTRIES) throw new UserError(`Too many combatants (max ${MAX_ENTRIES})`);
-      const entry = { id: `i_${crypto.randomBytes(6).toString('base64url')}`, tokenId, name: t.name, init: null, mod: 0, hidden: false };
+      const entry = { id: `i_${crypto.randomBytes(6).toString('base64url')}`, tokenId, name: t.name, init: null, mod: bonusFor(code, tokenId) ?? 0, hidden: false };
       st.entries.push(entry);
       present.add(tokenId);
       added.push(entry.id);
@@ -162,6 +182,7 @@ export function register({ rooms, services, events, validate, UserError }) {
    */
   function rollFor(code, st, entry, player) {
     if (!services.dice) throw new UserError('Dice are not available');
+    if (!entry.modManual) entry.mod = bonusFor(code, entry.tokenId) ?? entry.mod;
     const mod = entry.mod;
     const expression = mod ? `1d20${mod > 0 ? '+' : '-'}${Math.abs(mod)}` : '1d20';
     const roll = services.dice.roll(expression);
@@ -194,7 +215,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       }
       if (mod !== undefined && mod !== null && mod !== '') {
         const m = validate.clampInt(mod, MOD_MIN, MOD_MAX, { field: 'initiative bonus' });
-        for (const e of targets) e.mod = m;
+        for (const e of targets) Object.assign(e, { mod: m, modManual: true });
       }
       const rolls = targets.map((e) => rollFor(code, st, e, player));
       st.entries = sortEntries(st.entries);
@@ -272,6 +293,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       }
       if ('mod' in data) {
         entry.mod = validate.clampInt(data.mod, MOD_MIN, MOD_MAX, { field: 'initiative bonus' });
+        entry.modManual = true;
         resort = true;
       }
       if ('hidden' in data) {
@@ -364,5 +386,22 @@ export function register({ rooms, services, events, validate, UserError }) {
     state: (code) => view(code, read(code), null),
     /** Re-send views, e.g. after a module changes token visibility. */
     refresh: (code) => broadcast(code),
+    /** Re-read bonuses from the bonus sources (e.g. a linked sheet changed). */
+    refreshBonus(code, tokenId = null) {
+      const st = read(code);
+      if (!st.active || !st.entries.some((e) => !e.modManual && (!tokenId || e.tokenId === tokenId))) return;
+      update(code, (s) => {
+        let changed = false;
+        for (const e of s.entries) {
+          if (e.modManual || (tokenId && e.tokenId !== tokenId)) continue;
+          const v = bonusFor(code, e.tokenId);
+          if (v !== null && v !== e.mod) {
+            e.mod = v;
+            changed = true;
+          }
+        }
+        if (changed) s.entries = sortEntries(s.entries);
+      });
+    },
   };
 }

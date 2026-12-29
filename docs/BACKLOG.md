@@ -52,7 +52,7 @@ Design principles for every feature:
 | 16 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | todo |
 | 17 | F-017 | Journal & notes | M | `journal` | F-009 | todo |
 | 18 | F-018 | Sound & ambience | M | `audio` | foundation | todo |
-| 19 | F-019 | Sheet ↔ token link & click-to-roll | M | `sheetlink` | F-008, F-001 | todo |
+| 19 | F-019 | Sheet ↔ token link & click-to-roll | M | `sheetlink` | F-008, F-001 | done |
 | 20 | F-020 | Map library | S | `maplibrary` | F-009 | todo |
 | 21 | F-021 | Dynamic lighting & walls | L | `lighting` | F-004 | todo |
 | 22 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
@@ -169,7 +169,7 @@ Design principles for every feature:
 **AC:** GM uploads/plays tracks; playlists with loop/shuffle; multiple layered ambience channels (e.g. rain + tavern) with volumes; synced start for all clients (late joiners join mid-track); per-player master volume and mute; crossfade on scene change optional.
 **Deps:** foundation uploads.
 
-### F-019 Sheet ↔ token link & click-to-roll — M — `sheetlink` — todo
+### F-019 Sheet ↔ token link & click-to-roll — M — `sheetlink` — done
 **Why:** D&D Beyond Maps' best feature: token HP *is* the sheet HP.
 **AC:** Link a token to a sheet; HP/AC/conditions sync both ways; double-click token opens sheet; token context menu lists attacks/saves to roll; initiative uses sheet's init bonus.
 **Deps:** F-008, F-001.

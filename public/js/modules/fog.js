@@ -10,8 +10,6 @@
 // A GM client also renders the "player view" (the map image with fogged areas
 // painted solid) and uploads it, so players never download hidden pixels.
 
-import { isTyping } from '../core/dom.js';
-
 const FOG_RGB = [12, 10, 14];
 const FOG_SOLID = `rgb(${FOG_RGB.join(',')})`;
 const GM_ALPHA = 0.5;
@@ -536,7 +534,7 @@ export function init(ctx) {
       shiftDown = true;
       board.requestRender();
     }
-    if (tool === 'none' || isTyping()) return;
+    if (tool === 'none' || !ctx.keys.isBoardShortcutAllowed(ev)) return;
     let used = true;
     if (ev.key === 'Escape') {
       if (draft) cancelDraft();

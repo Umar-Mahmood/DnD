@@ -5,7 +5,7 @@ import { createUI } from './ui.js';
 import { createBoard } from './board.js';
 import { createApi } from './api.js';
 import { store } from './store.js';
-import { el } from './dom.js';
+import { el, isBoardShortcutAllowed, isTyping, NO_BOARD_KEYS } from './dom.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -120,6 +120,8 @@ async function main() {
     state: {}, // shared client state between modules, e.g. state.map (maps module)
     modules: [],
     isGM: () => ctx.me?.role === 'gm',
+    // Board shortcuts must stand down while focus is in a field, a floating window or a panel.
+    keys: { isBoardShortcutAllowed, isTyping, attr: NO_BOARD_KEYS },
   };
   window.__table = ctx; // handy for debugging in devtools
 

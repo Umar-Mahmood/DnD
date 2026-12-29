@@ -470,8 +470,9 @@ export function init(ctx) {
   function openPopover(t, sx, sy) {
     closePopover();
     const editor = createEditor(t.id, { compact: true, onClose: closePopover });
-    const node = el('div', { class: 'ts-popover', role: 'dialog', 'aria-label': `Status of ${t.name}` }, editor.root);
+    const node = el('div', { class: 'ts-popover', role: 'dialog', 'aria-label': `Status of ${t.name}`, 'data-no-board-keys': true }, editor.root);
     boardHost.append(node);
+    bus.emit('tokenstatus:popover', { node, tokenId: t.id }); // other modules may add to it (sheetlink: roll menu)
     const hostRect = boardHost.getBoundingClientRect();
     const w = node.offsetWidth;
     const h = node.offsetHeight;

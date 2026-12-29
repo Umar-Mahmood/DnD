@@ -15,6 +15,9 @@
 // Permissions: the GM edits everything. A token's owner may adjust HP when
 // the bar is visible to them (show !== 'gm') and toggle conditions/exhaustion.
 // Only the GM changes visibility or clears a status.
+//
+// Domain event: 'tokenstatus:changed' { roomCode, tokenId, status } after every
+// change made through set/adjust/condition (and services.tokenstatus.adjust/set).
 
 export const CONDITIONS = [
   'blinded', 'charmed', 'deafened', 'frightened', 'grappled', 'incapacitated', 'invisible',
@@ -108,6 +111,8 @@ export function register({ rooms, events, services, validate, UserError }) {
     });
     prune(code);
     broadcast(code, tokenId);
+    // Domain event for modules that mirror HP elsewhere (F-019 sheet links).
+    events.emit('tokenstatus:changed', { roomCode: code, tokenId, status: structuredClone(next) });
     return next;
   }
 
@@ -227,6 +232,19 @@ export function register({ rooms, events, services, validate, UserError }) {
       findToken(code, tokenId);
       const d = validate.clampInt(delta, -HP_LIMIT, HP_LIMIT, { field: 'amount' });
       return structuredClone(update(code, tokenId, (s) => applyDelta(s, d)));
+    },
+    /** Trusted: set any of { hp, max, temp } (clamped like tokenstatus:set). */
+    set(code, tokenId, patch = {}) {
+      findToken(code, tokenId);
+      const clean = {};
+      for (const k of ['hp', 'max', 'temp']) if (k in patch) clean[k] = Math.max(0, Math.min(HP_LIMIT, Math.round(Number(patch[k]) || 0)));
+      return structuredClone(
+        update(code, tokenId, (s) => {
+          Object.assign(s, clean);
+          if (s.max > 0 && s.hp > s.max) s.hp = s.max;
+          return s;
+        })
+      );
     },
   };
 }

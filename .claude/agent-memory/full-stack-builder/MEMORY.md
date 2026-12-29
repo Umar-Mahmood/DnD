@@ -1,1 +1,1 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, token visibility contract (canSee)
+- [VTT foundation](project_vtt_foundation.md) — team roles, core APIs, e2e recipe, board layers, canSee contract, board-key opt-out, sheet links

@@ -118,6 +118,7 @@ Tabs are sorted by their `order` option, not by load order.
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
 | `room`, `me`, `players`, `isGM()` | Session info (read-only). |
+| `keys` | `isBoardShortcutAllowed(event)`, `isTyping()`, `attr` (`'data-no-board-keys'`). See *Board keyboard shortcuts* below. |
 | `state` | Client state shared between modules, e.g. `state.map = { active, grid }`. |
 
 ## Example: a "ping" module
@@ -206,6 +207,29 @@ Per-map data must therefore never be scoped with `maps.activeId`:
   for that player's sockets, so a correct `onSync` is all most modules need.
 - Listen for `map:removed` and `map:duplicated` on `events` to delete or copy
   your per-map data.
+
+## Board keyboard shortcuts
+
+Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `D`/`1`–`7`
+for draw, fog's Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they
+would also fire while the user works in a sheet window or the side panel.
+Every window-level key handler for a board shortcut must start with:
+
+```js
+window.addEventListener('keydown', (ev) => {
+  if (!ctx.keys.isBoardShortcutAllowed(ev)) return; // typing, a modal dialog, or a no-board-keys container
+  ...
+}, { capture: true });
+```
+
+`isBoardShortcutAllowed(ev)` (in `public/js/core/dom.js`) is false while a text
+field or contenteditable has focus, while a modal `<dialog>` is open, and when
+the event target or the focused element is inside an element with the
+`data-no-board-keys` attribute. The side panel (`#panel`), sheet windows, the
+token status popover and the sheetlink quick-roll menu carry it. **Any new
+floating window or popover should add `data-no-board-keys`** (and handle its own
+Esc). Keys a container handles itself (e.g. Esc to close) are attached to that
+container, not to `window`.
 
 ## Socket event reference (core features)
 

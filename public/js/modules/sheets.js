@@ -419,7 +419,7 @@ export function init(ctx) {
       el('div', { class: 'shw-buttons' }, menuBtn, maxBtn, closeBtn),
       menu
     );
-    const win = el('div', { class: 'shw', role: 'dialog', 'aria-label': 'Character sheet', tabindex: '-1' }, head, el('div', { class: 'shw-scroll' }, view.node));
+    const win = el('div', { class: 'shw', role: 'dialog', 'aria-label': 'Character sheet', tabindex: '-1', 'data-no-board-keys': true }, head, el('div', { class: 'shw-scroll' }, view.node));
 
     // Default: over the board, so the side panel (chat, where rolls land) stays visible.
     const pos = loadPos();
@@ -606,6 +606,14 @@ export function init(ctx) {
           style: { '--sheet-color': s.color },
           title: `Open ${s.name}`,
           onclick: () => open(s.id),
+          // F-019: drag a sheet onto the map to place a linked token (sheetlink module).
+          draggable: 'true',
+          dataset: { sheetId: s.id },
+          ondragstart: (ev) => {
+            ev.dataTransfer.setData('application/x-rollhaven-sheet', s.id);
+            ev.dataTransfer.setData('text/plain', s.name || 'Character');
+            ev.dataTransfer.effectAllowed = 'copy';
+          },
         },
         el('span', { class: 'sheet-card-ac', title: 'Armor class' }, el('strong', { text: String(s.ac) }), el('small', { text: 'AC' })),
         el(

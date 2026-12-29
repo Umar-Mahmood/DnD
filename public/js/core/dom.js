@@ -41,3 +41,21 @@ export function isTyping() {
   const a = document.activeElement;
   return !!a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName));
 }
+
+/** Containers marked with this attribute keep board shortcuts out (floating windows, popovers, the side panel). */
+export const NO_BOARD_KEYS = 'data-no-board-keys';
+
+/**
+ * May a board-wide keyboard shortcut (Delete a token, M/T/D tools, fog keys...)
+ * act on this key event? No while typing in a field, while a modal <dialog> is
+ * open, or while the event comes from (or the focus is inside) an element
+ * marked `data-no-board-keys`. Every module's window-level key handler for
+ * board shortcuts calls this first (also available as ctx.keys.isBoardShortcutAllowed).
+ */
+export function isBoardShortcutAllowed(ev) {
+  if (isTyping()) return false;
+  const inside = (n) => n instanceof Element && !!n.closest(`[${NO_BOARD_KEYS}]`);
+  if (inside(ev?.target) || inside(document.activeElement)) return false;
+  if (ev?.target?.isContentEditable) return false;
+  return !document.querySelector('dialog[open]');
+}
