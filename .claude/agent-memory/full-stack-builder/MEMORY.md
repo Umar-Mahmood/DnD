@@ -4,3 +4,4 @@
 - [Mobile/touch](project_mobile_touch.md) — F-015 contracts: session cancel(), long-press contextmenu, perf tier, touch e2e gotchas
 - [Generators](project_generators.md) — F-048 recipe model, services.tables owner, SRD data provenance, hooks for F-037/F-049/F-057
 - [Dungeon generator](project_dungeon.md) — F-057: shared pure gen/render, recipe-only server, gridcal:seen hook, perf numbers
+- [PWA/reconnect](project_pwa_reconnect.md) — F-053: socket ready gate + PRE_JOIN_EVENTS, _rid idempotency, SW cache rules, SW e2e gotchas

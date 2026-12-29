@@ -49,7 +49,8 @@ data/                   runtime only, gitignored: dnd.db, uploads/
    and each hook pushes its snapshot to that socket (`map:state`,
    `tokens:state`, `chat:history`, ...).
 5. After that, changes arrive as incremental events. When the socket
-   reconnects, steps 2 and 4 run again automatically.
+   reconnects (core/connection.js, see *PWA & reconnect*), steps 2 and 4 run
+   again automatically, so a correct `onSync` is the whole resync contract.
 
 ## Server modules
 
@@ -129,7 +130,8 @@ Tabs are sorted by their `order` option, not by load order.
 
 | key | what |
 |-----|------|
-| `socket` | `request(event, data)` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget. `on(event, fn)` returns an unsubscribe function. |
+| `socket` | `request(event, data, { timeout, queue })` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget (dropped while offline). `on(event, fn)` returns an unsubscribe function. `ready`, `stats()`, `onChange(fn)`, `idle(ms)`: offline queue (F-053). |
+| `connection` | Reconnect controller (F-053): `state`, `retryNow()`, `probe()`. Bus events `connection:state`, `connection:lost`, `connection:restored { downMs, restarted }`. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
 | `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
 | `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
@@ -577,6 +579,33 @@ shown as final).
 ## Procedural dungeons (F-057)
 
 Module `dungeon` (order 180). Layout (`public/js/modules/dungeon-gen.js`) and art (`dungeon-render.js`, RGBA on typed arrays, doubles as a module Web Worker) are pure shared code, so the GM's preview is exactly what the server builds; the server only accepts a recipe `{ seed, theme, size, density }` and regenerates. Layout units are cells; `layout.walls` (`t: wall|door|secret`, `s`) are multiplied by the cell size for the lighting module, `layout.boundary` is the closed floor outline the renderer's SDF uses. Determinism rule for `dungeon-gen.js`: only the seeded RNG and exact arithmetic (no `Math.hypot/sin/cos`), so browsers and Node agree. Scene creation reuses the map-library pattern (scene in `gmViews`, then `rooms.invoke` of `lighting:*`, `fog:*`, `journal:*` and `services.compendium.spawn`), so it has no state or backup contributor of its own. Map records get `dungeon: recipe` (GM library only); the client tells grid calibration to skip such scenes via bus `gridcal:seen`.
+
+## PWA & reconnect (F-053)
+
+- **Reconnects** are driven by `public/js/core/connection.js` (socket.io's own reconnection
+  is off; `raw.io.opts.reconnection = false` stops ours, as roomsecurity does on kick/ban).
+  Backoff + jitter rules are pure in `core/reconnect-logic.js`. `io server disconnect`
+  (kick, ban, room deleted) is not retried unless `server:shutdown` came first. Wake-ups
+  (visibility, bfcache, `resume`, timer gaps), `online` and `navigator.connection` changes
+  retry at once or send `pwa:ping` (5 s) to kill a socket that only looks open.
+- **Offline requests** (core `socket.js`): until `room:join` succeeded again (`socket.ready`),
+  `chat:send`, `dice:roll`, `sheets:update` wait and are sent after the rejoin; pass
+  `{ queue: true }` to opt in another request **only if replaying it later is harmless**.
+  Everything else fails at once with `Server did not respond (offline)` (`err.code = 'offline'`),
+  and `send()` is dropped: never queue live intents (token moves, lasers, strokes).
+- **Idempotency keys:** queued requests carry `_rid`. Core `rooms.js` strips it before the
+  handler and answers a repeated (room, player, event, `_rid`) with the first ack for 10 min,
+  so a resend after a lost ack never posts twice. Handlers need nothing.
+- **Resync:** every rejoin re-runs `room:sync`; modules with client-requested data
+  (e.g. `journal:pins:get`) may also listen to bus `connection:restored`.
+- **Service worker** (`server/modules/pwa/sw.js`, served at `/sw.js`): precaches every file in
+  `public/` (content-hash version) and never touches `/api/*`, socket.io traffic, requests
+  with `X-Player-Key`/`Authorization`/`Range`, key/token query strings or audio/video.
+  Private files therefore must keep going through authenticated `/api` routes (as handouts/audio do).
+  Public `/uploads` images are cached (capped). A new version waits until the user clicks
+  *Reload* in the banner. **E2E gotcha:** a controlled page bypasses Playwright `page.route`;
+  use a fresh context, `serviceWorkers: 'block'`, `?nosw`, or `PWA_SW=off`. Edits to `public/`
+  show up after a reload + the update banner (dev: the version is rechecked every 2 s).
 
 ## Touch & mobile (F-015)
 

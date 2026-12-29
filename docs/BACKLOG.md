@@ -65,7 +65,7 @@ In-progress items first, then todo by rank, then shipped.
 | 19 | F-037 | Random tables & generators | S | `tables` | foundation | todo |
 | 20 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
 | 21 | F-031 | Combat automation (attack → damage) | L | `combat` | F-002, F-008, F-019, F-044 | done |
-| 22 | F-053 | PWA & connection resilience | S | `pwa` | foundation | todo |
+| 22 | F-053 | PWA & connection resilience | S | `pwa` | foundation | done |
 | 23 | F-052 | Internationalisation (i18n) | M | `i18n` | foundation | todo |
 | 24 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | done |
 | 25 | F-020 | Map library | S | `maplibrary` | F-009, F-042 | done |
@@ -383,7 +383,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** `ctx.t(key, vars)` with ICU-style plurals; string catalogs per module (`public/js/modules/<m>.i18n.json`); language picker (browser default); RTL-safe layout check; English + 1 pilot language (Spanish or German) at 100% UI coverage; a lint test that fails on new hard-coded user-facing strings in migrated modules; dates/numbers via `Intl`. Rules data translation is out of scope here.
 **Deps:** foundation. Do it before the module count grows further; migrate modules incrementally.
 
-### F-053 PWA & connection resilience — S — `pwa` — todo
+### F-053 PWA & connection resilience — S — `pwa` — done
 **Why:** Flaky Wi-Fi at the table and phones sleeping mid-session cause most "I got kicked" moments. An installable app with cached assets also loads instantly.
 **AC:** Web app manifest + service worker caching the app shell, module JS/CSS, SRD data and viewed map images (cache-busted by version); installable on Android/desktop, add-to-home-screen on iOS; reconnect banner with exponential backoff and full re-sync on reconnect (no duplicate rolls: idempotency keys for `dice:roll`/`chat:send`); offline read-only access to your own sheets and journal entries already loaded; Lighthouse PWA checks pass.
 **Deps:** foundation; coordinate with Architect on socket reconnect.

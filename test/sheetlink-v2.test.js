@@ -302,7 +302,7 @@ test('leaks: no AC or conditions for hidden tokens; private sheet contents stay 
   await sleep(60);
   assert.equal(seenB.some((e) => e.json.includes(secret.id)), false, 'private sheet id never sent to Bo');
   assert.equal(seenB.some((e) => e.event.startsWith('sheets:') && e.json.includes('blinded')), false);
-  assert.equal(seenB.some((e) => e.event === 'sheetlink:state' && e.json.includes('21')), false, 'no AC for Bo');
+  assert.equal(seenB.some((e) => e.event === 'sheetlink:state' && /[:\[,]21[,}\]]/.test(e.json)), false, 'no AC for Bo (whole number, not a digit run in an id)');
   assert.equal(states.a.ac[tok.id], 21);
   assert.equal(srv.services.sheetlink.acOf(code, tok.id), 21);
 });

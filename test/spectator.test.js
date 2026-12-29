@@ -44,7 +44,12 @@ function client() {
 }
 const request = (socket, event, data = {}) => socket.timeout(3000).emitWithAck(event, data);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const has = (socket, needle) => JSON.stringify(socket.seen).includes(needle);
+const has = (socket, needle) => {
+  const text = JSON.stringify(socket.seen);
+  return needle instanceof RegExp ? needle.test(text) : text.includes(needle);
+};
+// A number as a whole JSON value (not a digit run inside a timestamp or an id).
+const jsonNumber = (n) => new RegExp(`[:\\[,]${n}[,}\\]]`);
 const last = (socket, event) => [...socket.seen].reverse().find((e) => e.event === event)?.data;
 async function ok(promise) {
   const res = await promise;
@@ -281,12 +286,12 @@ test('leaks: a spectator sees what a token-less player sees, and nothing private
 
   const secrets = ['SECRET_GMLAYER', 'SECRET_HIDDEN', 'SECRET_GMROLL', 'SECRET_SELFROLL', 'SECRET_BLINDROLL', 'SECRET_WHISPER_AB', 'SECRET_WHISPER_GM',
     'SECRET_TO_SPECTATORS', 'SECRET_JOURNAL_GM', 'SECRET_JOURNAL_ALICE', 'SECRET_JOURNAL_OWN', 'SECRET_HANDOUT', 'SECRET_SHEET',
-    'SECRET_SCENE_MAP', 'SECRET_SCENE_TOKEN', 'SECRET_BOB_ELSEWHERE', lurker.id, ghost.id, '987'];
+    'SECRET_SCENE_MAP', 'SECRET_SCENE_TOKEN', 'SECRET_BOB_ELSEWHERE', lurker.id, ghost.id, jsonNumber(987)];
   for (const viewer of [S, S2]) {
     for (const m of secrets) assert.equal(has(viewer, m), false, `spectator received ${m}`);
     assert.equal(has(viewer, 'PUBLIC_ROLL'), true, 'public rolls reach spectators');
     assert.equal(has(viewer, 'PublicGoblin'), true);
-    assert.equal(has(viewer, '654'), true, 'public HP reaches spectators');
+    assert.equal(has(viewer, jsonNumber(654)), true, 'public HP reaches spectators');
     assert.equal(has(viewer, crypt.id), false, 'the secret scene id never reaches spectators');
   }
   // Sanity: the comparison player is equally blind, and the GM did see the secrets.
