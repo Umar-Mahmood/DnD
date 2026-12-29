@@ -286,7 +286,7 @@ never delete one.
   never deleted.
 - **Never swept:** the data dir itself, `backups/` (snapshot zips are managed by
   the backup module and removed on `room:deleted`), and any unregistered folder.
-  Registered today: `uploads` (core), `handouts`, `audio`.
+  Registered today: `uploads` (core), `handouts`, `audio`, `maplibrary` (F-020 blobs).
 - **Room deleted:** the files the room's data mentioned (`room:deleted.files`)
   are deleted right away (no grace period) if no other room references them.
 - **Usage:** `housekeeping:usage` (GM) returns `{ files, bytes, dirs: { uploads, handouts, audio } }`
@@ -525,6 +525,10 @@ player who owns nothing, on the players' main scene), but never in `room_players
   table bootstrap with every module, hides all chrome (`css/stream.css`) and the spectator
   client module draws the overlays and drives the camera (URL options are documented at the
   top of `public/stream.html`).
+
+## Map library (F-020)
+
+Module `maplibrary` (order 170) keeps per-**owner** maps, not per-room data, so it has no backup contributor. Owner = `a:<accountId>` (`services.accounts.fromRequest`; cookie writes go through `requireSession`) or `d:<sha256(device token)>` from the `X-Library-Device` header. Files are content-addressed blobs in `<dataDir>/maplibrary/` (`maplibrary_blobs`); `maplibrary_items.files` lists the blobs an item uses, and the quota is the owner's distinct blob bytes. Originals are only served through the owner-checked `GET /api/maplibrary/items/:id/(image|thumb)`. "Use in this room" (`POST /api/rooms/:code/maplibrary/use`, GM) hard-links the blob into `/uploads` under a fresh random name, adds a map with `libHash` (same image in the same room = same URL) to `gmViews` of that GM, and then restores walls/vision/fog with `rooms.invoke` of the owning modules' handlers and tokens with `services.tokens.add`, so their validation and limits apply. Accounts emit the domain event `account:deleted { accountId }`; per-account features should listen to it.
 
 ## Touch & mobile (F-015)
 

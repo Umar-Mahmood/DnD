@@ -68,7 +68,7 @@ In-progress items first, then todo by rank, then shipped.
 | 22 | F-053 | PWA & connection resilience | S | `pwa` | foundation | todo |
 | 23 | F-052 | Internationalisation (i18n) | M | `i18n` | foundation | todo |
 | 24 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | done |
-| 25 | F-020 | Map library | S | `maplibrary` | F-009, F-042 | todo |
+| 25 | F-020 | Map library | S | `maplibrary` | F-009, F-042 | done |
 | 26 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
 | 27 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
 | 28 | F-027 | Presence polish: avatars, typing, kick | S | `presence` | foundation | todo |
@@ -208,7 +208,7 @@ In-progress items first, then todo by rank, then shipped.
 **Deps:** F-008, F-001.
 **Follow-up (refresh 2):** HP sync shipped; AC and conditions sync did not → **F-044**.
 
-### F-020 Map library — S — `maplibrary` — todo
+### F-020 Map library — S — `maplibrary` — done
 **Why:** Reuse maps across scenes/campaigns; less re-uploading.
 **AC:** Per-account/campaign gallery of uploaded maps with thumbnails; tags; "new scene from map"; delete removes file if unused; storage usage shown.
 **Deps:** F-009.

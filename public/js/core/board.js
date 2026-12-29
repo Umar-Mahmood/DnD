@@ -95,7 +95,7 @@ export function createBoard(container, bus) {
       if (!band.cached) continue;
       const key = band.layers.map((l) => l.id).join('|');
       keep.add(key);
-      if (!bandStates.has(key)) bandStates.set(key, { canvas: null, g: null, bake: null, dirty: true, streak: 0 });
+      if (!bandStates.has(key)) bandStates.set(key, { canvas: null, g: null, bake: null, dirty: true, touched: false, streak: 0 });
       band.state = bandStates.get(key);
       band.state.dirty = true;
     }
@@ -186,19 +186,19 @@ export function createBoard(container, bus) {
         drawLive(band.layers);
         continue;
       }
+      // Invalidated in each of the last few frames (an animation, a drag):
+      // caching would only add a copy, so draw it live until it calms down.
+      st.streak = st.touched ? st.streak + 1 : 0;
+      st.touched = false;
+      if (st.streak >= LIVE_STREAK) {
+        drawLive(band.layers);
+        st.dirty = true; // bake again on the first quiet frame
+        continue;
+      }
       let mode = st.dirty ? 'bake' : bandReuse(st.bake, view, size);
       if (mode === 'scaled' && performance.now() - lastScaleChange >= ZOOM_SETTLE_MS) mode = 'bake';
       if (mode === 'scaled') waitSettle = true;
-      if (mode === 'bake') {
-        st.streak = st.dirty ? st.streak + 1 : 0;
-        if (st.streak >= LIVE_STREAK) {
-          // Changing every frame (an animation): caching would only add a copy.
-          drawLive(band.layers);
-          st.dirty = true;
-          continue;
-        }
-        bake(st, band.layers);
-      } else st.streak = 0;
+      if (mode === 'bake') bake(st, band.layers);
       blit(st);
     }
     if (waitSettle && !settleTimer) {
@@ -223,10 +223,10 @@ export function createBoard(container, bus) {
     const list = ids.length === 1 && Array.isArray(ids[0]) ? ids[0] : ids.filter((x) => typeof x === 'string');
     // Unknown ids (e.g. requestRender used as an event callback) mean "everything".
     if (!list.length || list.some((id) => !layers.some((l) => l.id === id))) {
-      for (const st of bandStates.values()) st.dirty = true;
+      for (const st of bandStates.values()) st.dirty = st.touched = true;
     } else {
       if (bandsStale) replan();
-      for (const band of bands) if (band.cached && bandTouched(band, list)) band.state.dirty = true;
+      for (const band of bands) if (band.cached && bandTouched(band, list)) band.state.dirty = band.state.touched = true;
     }
     schedule();
   }
