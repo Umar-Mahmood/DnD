@@ -3,61 +3,173 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rollhaven · Virtual Tabletop for D&amp;D</title>
-  <meta name="description" content="Gather your party. Shared battle maps, tokens, dice and chat in your browser — no installs.">
+  <title>Rollhaven · Free virtual tabletop for D&amp;D in your browser</title>
+  <meta name="description" content="Run D&amp;D in the browser: battle maps with fog of war, tokens with HP, initiative, 5e character sheets, an SRD bestiary and fair 3D dice. Players join with a link. No accounts, no installs.">
+  <meta name="theme-color" content="#0f0c0a">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="/img/landing/board-preview.png" fetchpriority="high">
   <link rel="stylesheet" href="/css/theme.css">
   <link rel="stylesheet" href="/css/landing.css">
   <script type="module" src="/js/landing.js"></script>
 </head>
 <body class="landing">
+  <a class="skip-link" href="#start">Skip to start a table</a>
   <div class="landing-bg" aria-hidden="true"></div>
+
   <header class="landing-header">
     <a class="brand" href="/"><img src="/favicon.svg" alt="" width="34" height="34"><span>Rollhaven</span></a>
+    <nav class="landing-nav" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#demo">Demo</a>
+      <a href="#join" class="nav-join">Join a table</a>
+    </nav>
   </header>
 
-  <main class="landing-main">
-    <section class="hero">
-      <p class="eyebrow">Virtual tabletop</p>
-      <h1>Gather your party.<br><span class="gold">Roll for initiative.</span></h1>
-      <p class="lede">Shared battle maps, tokens, a fair dice roller and table chat, live in the browser. No installs, no accounts. Share a code and play.</p>
+  <main class="landing-main" id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">Free virtual tabletop for D&amp;D 5e</p>
+        <h1 id="hero-title">Gather your party.<br><span class="gold">Roll for initiative.</span></h1>
+        <p class="lede">Battle maps, fog of war, tokens, initiative, character sheets and fair dice, live in the browser. Share a link and your table is ready.</p>
+        <ul class="values">
+          <li><span class="value-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><span><strong>Join in seconds.</strong> Players type a name and pick a colour. No accounts, no installs, no downloads.</span></li>
+          <li><span class="value-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg></span><span><strong>Secrets stay secret.</strong> Fogged areas, the GM layer and hidden rolls never reach a player's browser.</span></li>
+          <li><span class="value-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zm0 2.3L18.7 8 12 11.7 5.3 8z"/></svg></span><span><strong>Everything at one table.</strong> Scenes, HP and conditions, initiative, 5e sheets, an SRD bestiary, a journal and 3D dice.</span></li>
+        </ul>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="#start" id="cta-start">Start a free table</a>
+          <a class="btn btn-secondary btn-lg" href="#join" id="cta-join">Join with a code</a>
+        </div>
+        <p class="hero-demo">Just looking? <a href="#demo" id="cta-demo">Open a demo table</a> with a map, fog and monsters ready to go.</p>
+      </div>
+
+      <figure class="preview" aria-label="Preview of a Rollhaven table">
+        <div class="preview-chrome" aria-hidden="true">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="preview-title">The Sunken Shrine</span>
+          <span class="preview-code">K7MQ2X</span>
+          <span class="preview-people"><i style="--c:#3f7fd0">B</i><i style="--c:#9b59d0">I</i><i style="--c:#3f9b6a">P</i></span>
+        </div>
+        <div class="preview-board">
+          <img src="/img/landing/board-preview.png" width="700" height="490" alt="A dungeon battle map: a flagstone guard hall, a stream crossed by a wooden bridge, and a round shrine with a pool and four pillars." fetchpriority="high">
+          <div class="pv-grid" aria-hidden="true"></div>
+          <svg class="pv-fog" viewBox="0 0 1400 980" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <mask id="pv-reveal">
+                <rect width="1400" height="980" fill="#fff"/>
+                <rect x="50" y="540" width="460" height="390" fill="#000"/>
+                <rect x="210" y="420" width="140" height="154" fill="#000"/>
+                <polygon points="490,658 798,644 854,735 798,826 490,812" fill="#000"/>
+              </mask>
+            </defs>
+            <rect width="1400" height="980" fill="#0b0908" mask="url(#pv-reveal)"/>
+          </svg>
+          <div class="pv-ruler" aria-hidden="true"><span>25 ft</span></div>
+          <div class="pv-token pv-brenna" style="--x:22.5%;--y:75%;--c:#3f7fd0" aria-hidden="true">B</div>
+          <div class="pv-token" style="--x:17.5%;--y:82.1%;--c:#9b59d0" aria-hidden="true">I</div>
+          <div class="pv-token" style="--x:27.5%;--y:82.1%;--c:#3f9b6a" aria-hidden="true">P</div>
+          <div class="pv-token pv-goblin" style="--x:57.5%;--y:75%;--c:#7a8a2a" aria-hidden="true">G</div>
+          <div class="pv-token pv-goblin" style="--x:62.5%;--y:75%;--c:#7a8a2a" aria-hidden="true">G</div>
+          <div class="pv-ping" style="--x:57.5%;--y:75%" aria-hidden="true"><i></i><i></i></div>
+          <ol class="pv-init" aria-hidden="true">
+            <li class="i1">Brenna <b>20</b></li><li class="i2">Pip <b>16</b></li><li class="i3">Goblin <b>15</b></li><li class="i4">Ilex <b>12</b></li>
+          </ol>
+          <div class="pv-roll" aria-hidden="true">
+            <span class="pv-roll-who">Brenna · Longsword</span>
+            <span class="pv-roll-expr">1d20 + 5</span>
+            <span class="pv-roll-total">19</span>
+          </div>
+        </div>
+        <figcaption class="sr-only">An animated preview: a fighter token crosses the bridge, the GM pings a goblin, and an attack roll appears.</figcaption>
+      </figure>
     </section>
 
-    <section class="cards">
-      <form id="create-form" class="card" autocomplete="off">
-        <h2><span class="card-icon" aria-hidden="true">&#9876;</span> Start a table</h2>
-        <p class="muted">You will be the Game Master.</p>
-        <label class="field"><span class="field-label">Campaign or session name</span>
-          <input name="roomName" maxlength="60" required placeholder="The Lost Mine of Phandelver"></label>
-        <label class="field"><span class="field-label">Your name</span>
-          <input name="playerName" maxlength="32" required placeholder="Dungeon Master"></label>
-        <button class="btn btn-primary btn-block" type="submit">Create table</button>
-        <p class="form-error" role="alert" hidden></p>
-      </form>
+    <noscript><p class="noscript">Rollhaven runs in your browser and needs JavaScript to create or join a table. You can still read about it below.</p></noscript>
 
-      <form id="join-form" class="card" autocomplete="off">
-        <h2><span class="card-icon" aria-hidden="true">&#9884;</span> Join a table</h2>
-        <p class="muted">Ask your GM for the room code.</p>
-        <label class="field"><span class="field-label">Room code</span>
-          <input name="code" maxlength="12" required placeholder="e.g. K7MQ2X" class="code-input" autocapitalize="characters" spellcheck="false"></label>
-        <label class="field"><span class="field-label">Your name</span>
-          <input name="playerName" maxlength="32" required placeholder="Thalia the Bold"></label>
-        <button class="btn btn-secondary btn-block" type="submit">Join table</button>
-        <p class="form-error" role="alert" hidden></p>
-      </form>
+    <section class="start" id="start" aria-labelledby="start-title">
+      <h2 id="start-title" class="section-heading">Start playing</h2>
+      <div class="cards">
+        <form id="create-form" class="card" autocomplete="off">
+          <h3><span class="card-icon" aria-hidden="true">&#9876;</span> Start a free table</h3>
+          <p class="muted">You will be the Game Master. It takes one field.</p>
+          <label class="field"><span class="field-label">Your name</span>
+            <input name="playerName" maxlength="32" required placeholder="Dungeon Master" autocomplete="nickname"></label>
+          <label class="field"><span class="field-label">Table name <span class="optional">(optional)</span></span>
+            <input name="roomName" maxlength="60" placeholder="The Lost Mines"></label>
+          <button class="btn btn-primary btn-block" type="submit">Create my table</button>
+          <p class="form-error" role="alert" hidden></p>
+        </form>
+
+        <form id="join-form" class="card" autocomplete="off">
+          <h3 id="join"><span class="card-icon" aria-hidden="true">&#9884;</span> <span id="join-title">Join a table</span></h3>
+          <p class="muted" id="join-hint">Ask your GM for the room code or the invite link.</p>
+          <label class="field"><span class="field-label">Room code</span>
+            <input name="code" maxlength="12" required placeholder="e.g. K7MQ2X" class="code-input" autocapitalize="characters" spellcheck="false" aria-describedby="join-hint"></label>
+          <label class="field"><span class="field-label">Your name</span>
+            <input name="playerName" maxlength="32" required placeholder="Thalia the Bold" autocomplete="nickname"></label>
+          <fieldset class="swatches">
+            <legend class="field-label">Your colour</legend>
+            <label><input type="radio" name="color" value="#e5534b" checked><span style="--c:#e5534b"></span><span class="sr-only">Red</span></label>
+            <label><input type="radio" name="color" value="#f0a830"><span style="--c:#f0a830"></span><span class="sr-only">Amber</span></label>
+            <label><input type="radio" name="color" value="#e7d04f"><span style="--c:#e7d04f"></span><span class="sr-only">Yellow</span></label>
+            <label><input type="radio" name="color" value="#4caf6d"><span style="--c:#4caf6d"></span><span class="sr-only">Green</span></label>
+            <label><input type="radio" name="color" value="#3fb8c9"><span style="--c:#3fb8c9"></span><span class="sr-only">Teal</span></label>
+            <label><input type="radio" name="color" value="#4c86e5"><span style="--c:#4c86e5"></span><span class="sr-only">Blue</span></label>
+            <label><input type="radio" name="color" value="#a46be0"><span style="--c:#a46be0"></span><span class="sr-only">Violet</span></label>
+            <label><input type="radio" name="color" value="#e06bb0"><span style="--c:#e06bb0"></span><span class="sr-only">Pink</span></label>
+          </fieldset>
+          <button class="btn btn-secondary btn-block" type="submit">Join table</button>
+          <p class="form-error" role="alert" hidden></p>
+        </form>
+      </div>
+
+      <section id="recent" class="recent" aria-labelledby="recent-title" hidden>
+        <h3 id="recent-title">Your recent tables</h3>
+        <ul id="recent-list" class="recent-list"></ul>
+      </section>
     </section>
 
-    <section id="recent" class="recent" hidden>
-      <h2>Your recent tables</h2>
-      <ul id="recent-list" class="recent-list"></ul>
+    <section class="demo" id="demo" aria-labelledby="demo-title">
+      <div class="demo-copy">
+        <p class="eyebrow">Try it now</p>
+        <h2 id="demo-title">A finished table, one click away</h2>
+        <p>The demo opens a private table with an original map, fog partly lifted, a party of three (one with a full 5e sheet), goblins from the SRD bestiary, initiative already rolled and a journal entry with things to try. You are its Game Master. It deletes itself after 24 hours.</p>
+      </div>
+      <div class="demo-action">
+        <button class="btn btn-primary btn-lg" type="button" id="demo-btn" disabled>Open the demo table</button>
+        <p class="form-error" id="demo-error" role="alert" hidden></p>
+        <p class="muted demo-note">No sign-up. Share its invite link with a friend to try it together.</p>
+      </div>
     </section>
 
-    <section class="features" aria-label="Features">
-      <div class="feature"><span aria-hidden="true">&#128506;</span><h3>Battle maps</h3><p>Upload any map, overlay a grid, snap tokens to squares.</p></div>
-      <div class="feature"><span aria-hidden="true">&#127922;</span><h3>Fair dice</h3><p>Server-side rolls with advantage, keep/drop and exploding dice.</p></div>
-      <div class="feature"><span aria-hidden="true">&#9889;</span><h3>Realtime</h3><p>Every move, roll and message syncs instantly to the whole party.</p></div>
+    <section class="how" aria-labelledby="how-title">
+      <h2 id="how-title" class="section-heading">Ready in three steps</h2>
+      <ol class="steps">
+        <li><span class="step-n" aria-hidden="true">1</span><h3>Start a table</h3><p>Type your name. You get a table and a short room code.</p></li>
+        <li><span class="step-n" aria-hidden="true">2</span><h3>Invite the party</h3><p>Send the link or show the QR code. Players pick a name and a colour.</p></li>
+        <li><span class="step-n" aria-hidden="true">3</span><h3>Play</h3><p>Drop a map on the board, place tokens and roll. A short guided tour shows you around.</p></li>
+      </ol>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <h2 id="features-title" class="section-heading">Everything the table needs</h2>
+      <ul class="feature-grid">
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg><h3>Scenes &amp; battle maps</h3><p>Upload any map, set its grid, prepare scenes in private and move the whole party, or one player, between them.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a4 4 0 0 1 1-7.9A6 6 0 0 1 16.6 6 4.5 4.5 0 0 1 19 15zM6 19h12"/></svg><h3>Fog of war</h3><p>Reveal rooms with rectangle, polygon and brush tools. Players are sent a masked image, so nothing hidden can be peeked at.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 4.8h8"/></svg><h3>Tokens, HP &amp; conditions</h3><p>HP bars with temp HP, the SRD conditions, a GM layer and hidden tokens. Tokens snap to the grid and glide in real time.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M5 10h10M5 16h12M5 22h6"/></svg><h3>Initiative tracker</h3><p>Players roll for their own tokens, the GM rolls for monsters in secret, and turns and rounds move with one click.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 6v8l-9 6-9-6V8zM3 8l9 5 9-5M12 13v9"/></svg><h3>Fair 3D dice</h3><p>Rolled on the server: advantage, keep and drop, exploding dice, whispers and GM-only rolls, with dice that tumble across the map.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6zM14 2v5h5M9 12h7M9 16h7"/></svg><h3>5e character sheets</h3><p>SRD classes and rules with computed modifiers. Click a skill, save or attack to roll, and link a sheet to its token to sync HP.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7a3 3 0 0 1 3 3v14a2 2 0 0 0-2-2H4zM20 4h-3a3 3 0 0 0-3 3"/></svg><h3>SRD bestiary</h3><p>Over 230 SRD creatures with full stat blocks. Drag one onto the map and it arrives with its hit points.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21H3zM14 6l4 4"/></svg><h3>Measure &amp; draw</h3><p>A ruler with waypoints, cones, spheres and lines for spells, and freehand drawing to sketch on the map.</p></li>
+        <li class="feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><h3>Journal &amp; pins</h3><p>Notes with GM secrets, party notes and private player notes, linked to sheets and scenes and pinned to the map.</p></li>
+      </ul>
     </section>
   </main>
-  <footer class="landing-footer">Rollhaven &middot; made for adventurers</footer>
+
+  <footer class="landing-footer">
+    <p>Rollhaven &middot; made for adventurers</p>
+    <p class="srd">Game rules and monsters include material from the System Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC BY 4.0. The demo map is drawn by code for Rollhaven.</p>
+  </footer>
 </body>
 </html>

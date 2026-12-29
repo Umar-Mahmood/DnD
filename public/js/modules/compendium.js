@@ -118,9 +118,9 @@ export function init(ctx) {
 
   function loadPrefs() {
     try {
-      return { placement: 'gm', hp: 'average', count: 1, gmRolls: true, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') };
+      return { placement: 'gm', hp: 'average', count: 1, gmRolls: true, sheet: true, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') };
     } catch {
-      return { placement: 'gm', hp: 'average', count: 1, gmRolls: true };
+      return { placement: 'gm', hp: 'average', count: 1, gmRolls: true, sheet: true };
     }
   }
   const savePrefs = () => {
@@ -236,6 +236,13 @@ export function init(ctx) {
     savePrefs();
   });
 
+  // F-044: each placed monster gets its own private NPC sheet, linked to the token (rollable attacks).
+  const sheetBox = el('input', { type: 'checkbox', checked: prefs.sheet !== false, 'aria-label': 'Create a linked NPC sheet for each monster' });
+  sheetBox.addEventListener('change', () => {
+    prefs.sheet = sheetBox.checked;
+    savePrefs();
+  });
+
   const attributionNode = el('p', { class: 'cmp-attribution' });
 
   body.append(
@@ -248,6 +255,7 @@ export function init(ctx) {
       el('div', { class: 'cmp-place-title', text: 'Placing monsters' }),
       el('div', { class: 'cmp-place-row' }, placementSel),
       el('div', { class: 'cmp-place-row' }, hpSel, el('label', { class: 'cmp-count-wrap' }, el('span', { text: '×' }), countInput)),
+      el('label', { class: 'cmp-place-row cmp-sheet-opt', title: 'Private to the GM; deleted with its last token' }, sheetBox, el('span', { text: 'Linked NPC sheet (rollable attacks)' })),
       el('small', { class: 'hint', text: 'Drag a monster onto the map, or use ⊕. Tokens get the stat block’s HP (GM-only bar).' })),
     attributionNode
   );
@@ -575,7 +583,7 @@ export function init(ctx) {
     const layer = prefs.placement === 'gm' ? 'gm' : 'tokens';
     try {
       const res = await socket.request('compendium:spawn', {
-        id: m.id, x: p.x, y: p.y, count: prefs.count, hp: prefs.hp, layer, hidden: prefs.placement === 'hidden', cell: grid().size,
+        id: m.id, x: p.x, y: p.y, count: prefs.count, hp: prefs.hp, layer, hidden: prefs.placement === 'hidden', cell: grid().size, sheet: prefs.sheet !== false,
       });
       const n = res.tokens.length;
       const where = PLACEMENTS.find((pl) => pl.value === prefs.placement)?.label.toLowerCase() ?? '';

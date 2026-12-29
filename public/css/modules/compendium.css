@@ -165,3 +165,7 @@
   .cmp-ab-grid { grid-template-columns: repeat(3, 1fr); }
   .cmp-window { left: 12px !important; right: 12px; width: auto; }
 }
+
+/* F-044: linked NPC sheet option */
+.cmp-sheet-opt { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-dim); cursor: pointer; }
+.cmp-sheet-opt input { width: auto; margin: 0; }

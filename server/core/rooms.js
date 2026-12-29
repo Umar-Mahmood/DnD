@@ -4,6 +4,7 @@ import { asObject, cleanName, cleanRoomCode } from './validate.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const CODE_LENGTH = 6;
+export const MAX_PLAYERS_PER_ROOM = 100; // identities, online or not (bounds room:join spam)
 
 const randomId = (prefix, bytes = 9) => prefix + crypto.randomBytes(bytes).toString('base64url');
 const hashKey = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
@@ -135,6 +136,23 @@ export class RoomManager {
     this.stmt.insertPlayer.run(player.id, room.code, hashKey(key), name, role, now, now);
     room.players.set(player.id, player);
     return { player, key };
+  }
+
+  /**
+   * Display names are unique per room (case-insensitive): a newcomer called
+   * like someone else becomes "Borin (2)". Otherwise a second "Borin" would
+   * receive whispers meant for the first one and could pass for them in chat.
+   */
+  #uniqueName(room, name, selfId = null) {
+    const taken = new Set();
+    for (const p of room.players.values()) if (p.id !== selfId) taken.add(p.name.toLowerCase());
+    if (!taken.has(name.toLowerCase())) return name;
+    for (let n = 2; n < 1000; n++) {
+      const suffix = ` (${n})`;
+      const candidate = `${name.slice(0, 32 - suffix.length).trimEnd()}${suffix}`;
+      if (!taken.has(candidate.toLowerCase())) return candidate;
+    }
+    return name;
   }
 
   /** Resolve a player from their secret key, or null. */
@@ -298,9 +316,10 @@ export class RoomManager {
     let player = this.authenticate(room.code, key);
     let newKey = null;
     if (!player) {
-      ({ player, key: newKey } = this.#addPlayer(room, cleanedName, 'player'));
+      if (room.players.size >= MAX_PLAYERS_PER_ROOM) throw new UserError('This table is full', 403);
+      ({ player, key: newKey } = this.#addPlayer(room, this.#uniqueName(room, cleanedName), 'player'));
     } else {
-      player.name = cleanedName;
+      player.name = this.#uniqueName(room, cleanedName, player.id);
     }
     this.stmt.touchPlayer.run(player.name, Date.now(), player.id);
 

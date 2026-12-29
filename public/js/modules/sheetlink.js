@@ -3,15 +3,18 @@
 //   - Drag a sheet from the Sheets tab onto the map: a token linked to it is
 //     placed there (named and coloured after the sheet, owned by its owner).
 //   - Link / unlink the selected token in Tokens -> Character sheet.
-//   - While linked, the token's HP bar IS the sheet's HP (mirrored by the server).
+//   - While linked, the token's HP bar IS the sheet's HP, and its condition
+//     badges and exhaustion ARE the sheet's (mirrored both ways by the server, F-044).
+//   - The sheet's AC shows in the token's right-click popover and in Tokens ->
+//     Character sheet, when the server sends it (same visibility as the HP bar).
 //   - Double-click a linked token to open its sheet.
 //   - Quick-roll menu (saves, skills, checks, attacks, initiative) from the
 //     right-click popover, the Tokens tab or, when there is no popover, a
 //     right-click on the token. Shift = advantage, Ctrl/⌘ = disadvantage,
 //     Shift on damage = critical. Initiative goes into the tracker when the
 //     token is in combat.
-// Server events: sheetlink:link, sheetlink:unlink; receives sheetlink:state.
-// Shared hook: ctx.state.sheetLinks = { sheetOf(tokenId), tokensOf(sheetId), openMenu(tokenId) }.
+// Server events: sheetlink:link, sheetlink:unlink; receives sheetlink:state { links, ac }.
+// Shared hook: ctx.state.sheetLinks = { sheetOf(tokenId), tokensOf(sheetId), acOf(tokenId), openMenu(tokenId) }.
 
 const DRAG_TYPE = 'application/x-rollhaven-sheet';
 const DBL_SELECT_MS = 700;
@@ -21,6 +24,7 @@ export function init(ctx) {
   ui.stylesheet('/css/modules/sheetlink.css');
 
   const links = new Map(); // tokenId -> sheetId (only links this player may know about)
+  const acs = new Map(); // tokenId -> AC (only where this player may see it)
   const tokens = () => ctx.state.tokens ?? new Map();
   const sheets = () => ctx.state.sheets ?? null;
   const rules = () => sheets()?.rules ?? null;
@@ -46,12 +50,16 @@ export function init(ctx) {
   const fail = (err) => ui.toast(err.message, { type: 'error' });
 
   // --------------------------------------------------------------- state
-  socket.on('sheetlink:state', ({ links: next }) => {
+  socket.on('sheetlink:state', ({ links: next, ac }) => {
     links.clear();
+    acs.clear();
     for (const [tokenId, sheetId] of Object.entries(next ?? {})) links.set(tokenId, sheetId);
+    for (const [tokenId, value] of Object.entries(ac ?? {})) if (Number.isFinite(value)) acs.set(tokenId, value);
     changed();
+    bus.emit('sheetlink:changed', {});
   });
   socket.on('token:removed', ({ id }) => {
+    acs.delete(id);
     if (!links.delete(id)) return;
     if (menu?.tokenId === id) closeMenu();
     changed();
@@ -81,6 +89,7 @@ export function init(ctx) {
   ctx.state.sheetLinks = {
     sheetOf: (tokenId) => links.get(tokenId) ?? null,
     tokensOf: (sheetId) => [...links].filter(([, s]) => s === sheetId).map(([t]) => t),
+    acOf: (tokenId) => acs.get(tokenId) ?? null,
     openMenu: (tokenId) => openMenu(tokenId),
   };
 
@@ -182,6 +191,7 @@ export function init(ctx) {
         'div',
         { class: 'sl-popbar' },
         el('span', { class: 'sl-popbar-name', title: 'Linked character sheet' }, el('span', { class: 'sl-seal', 'aria-hidden': 'true', text: '❦' }), s.name),
+        acs.has(tokenId) ? el('span', { class: 'sl-ac', title: 'Armor Class (from the sheet)', text: `AC ${acs.get(tokenId)}` }) : null,
         el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Sheet', onclick: () => sheets().open(sheetId) }),
         canRoll(tokenId)
           ? el('button', {
@@ -288,7 +298,7 @@ export function init(ctx) {
             'span',
             { class: 'sl-linked-main' },
             el('strong', { class: 'sl-linked-name', text: s.name || 'Unnamed' }),
-            el('small', { class: 'sl-linked-sub', text: `AC ${s.ac} · HP ${s.hp}/${s.hpMax}${s.hpTemp ? ` +${s.hpTemp}` : ''} · Init ${fmt(s.init)}` })
+            el('small', { class: 'sl-linked-sub', text: `${acs.has(t.id) ? `AC ${acs.get(t.id)} · ` : ''}HP ${s.hp}/${s.hpMax}${s.hpTemp ? ` +${s.hpTemp}` : ''} · Init ${fmt(s.init)}` })
           )
         ),
         el(
@@ -300,7 +310,7 @@ export function init(ctx) {
             ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Unlink', title: 'Keep the token, stop syncing it with the sheet', onclick: () => unlinkToken(t.id) })
             : null
         ),
-        el('p', { class: 'hint sl-hint', text: 'HP on the token and on the sheet stay in sync. Initiative uses the sheet’s bonus.' })
+        el('p', { class: 'hint sl-hint', text: 'HP, conditions and exhaustion on the token and on the sheet stay in sync. Initiative uses the sheet’s bonus.' })
       );
       return;
     }

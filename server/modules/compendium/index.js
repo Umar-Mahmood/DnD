@@ -10,7 +10,8 @@
 // Socket (all GM, rate limited):
 //   compendium:homebrew:save   { monster: {...,id?} }  -> { monster }   create / update
 //   compendium:homebrew:delete { id }
-//   compendium:spawn           { id, x, y, count?, hp?: 'average'|'roll', layer?, hidden? } -> { tokens }
+//   compendium:spawn           { id, x, y, count?, hp?: 'average'|'roll', layer?, hidden?, sheet? } -> { tokens }
+//     sheet: true gives each token its own private NPC sheet, linked (F-044, services.sheetlink)
 // Server -> GM: compendium:homebrew:state { monsters }, compendium:homebrew:saved { monster },
 //   compendium:homebrew:removed { id }
 //
@@ -160,7 +161,7 @@ export function register({ app, db, rooms, services, validate, UserError, log })
   // ----------------------------------------------------------------- spawn
   /**
    * Put `count` tokens of a monster on the map `player` is viewing.
-   * opts: { id, x, y, count = 1, hp = 'average' | 'roll', layer, hidden, cell }
+   * opts: { id, x, y, count = 1, hp = 'average' | 'roll', layer, hidden, cell, sheet = false }
    * GM layer by default when the layers module is loaded (staged, never sent to players).
    */
   function spawn(code, player, opts = {}) {
@@ -178,6 +179,7 @@ export function register({ app, db, rooms, services, validate, UserError, log })
     if (!layers.includes(layer)) throw new UserError('Invalid layer');
     if (!services.layers) layer = 'tokens'; // without the layers module nothing would conceal the GM layer
     const hidden = o.hidden === undefined ? false : validate.bool(o.hidden);
+    const withSheet = o.sheet === undefined ? false : validate.bool(o.sheet);
 
     const viewing = services.maps?.viewOf?.(code, player) ?? null;
     const grid = services.maps?.gridOf?.(code, viewing) ?? { size: 70 };
@@ -206,7 +208,17 @@ export function register({ app, db, rooms, services, validate, UserError, log })
       }
       // Owner = the GM (token:add default), so the default "owner" HP visibility keeps it GM-only.
       services.tokenstatus?.set?.(code, token.id, { max: hp, hp });
-      tokens.push({ id: token.id, name: token.name, hp, monsterId: monster.id });
+      // Optional linked NPC sheet (attacks rollable from the token). A full sheet
+      // table must not stop the spawn: the token simply stays unlinked.
+      let sheetId = null;
+      if (withSheet && services.sheetlink?.linkMonster) {
+        try {
+          sheetId = services.sheetlink.linkMonster(code, token.id, monster, { hp });
+        } catch (err) {
+          log.warn?.(`[compendium] no NPC sheet for ${token.id}: ${err.message}`);
+        }
+      }
+      tokens.push({ id: token.id, name: token.name, hp, monsterId: monster.id, sheetId });
     }
     return tokens;
   }

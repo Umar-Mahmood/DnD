@@ -188,10 +188,25 @@ export function register({ app, rooms, uploads, events, services, validate, User
     return id;
   };
 
+  // Any member may upload portraits, so cap how fast one player fills the disk.
+  const IMAGE_UPLOADS_PER_MINUTE = 10;
+  const imageBuckets = new Map(); // playerId -> { tokens, at }
+  const allowImage = (playerId) => {
+    const now = Date.now();
+    const b = imageBuckets.get(playerId) ?? { tokens: IMAGE_UPLOADS_PER_MINUTE, at: now };
+    b.tokens = Math.min(IMAGE_UPLOADS_PER_MINUTE, b.tokens + ((now - b.at) / 60000) * IMAGE_UPLOADS_PER_MINUTE);
+    b.at = now;
+    imageBuckets.set(playerId, b);
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  };
+
   // Token portrait upload (any member). multipart/form-data: file
   app.post(
     '/api/rooms/:code/token-images',
     rooms.httpAuth(),
+    (req, _res, next) => next(allowImage(req.player.id) ? undefined : new UserError('You are uploading too fast, try again in a minute', 429)),
     uploads.single({ field: 'file', maxBytes: MAX_TOKEN_IMAGE_BYTES }),
     async (req, res) => {
       const { url } = await uploads.saveImage(req.file);

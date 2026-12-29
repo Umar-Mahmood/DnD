@@ -113,7 +113,7 @@ Tabs are sorted by their `order` option, not by load order.
 |-----|------|
 | `socket` | `request(event, data)` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget. `on(event, fn)` returns an unsubscribe function. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
-| `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`. |
+| `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
 | `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20. |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |

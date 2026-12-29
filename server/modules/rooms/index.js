@@ -4,9 +4,30 @@
 
 export const order = 0; // load first: other modules assume rooms exist
 
-export function register({ app, rooms, validate }) {
+// Room creation is unauthenticated: limit it per client address (token bucket).
+// Local requests (dev, tests) are not limited; behind a reverse proxy on
+// loopback, req.ip is the real client address (trust proxy 'loopback').
+const CREATE_PER_MINUTE = 10;
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+export function register({ app, rooms, validate, UserError }) {
+  const createBuckets = new Map(); // ip -> { tokens, at }
+  function allowCreate(ip) {
+    if (LOOPBACK.has(ip)) return true;
+    const now = Date.now();
+    if (createBuckets.size > 10000) createBuckets.clear(); // bounded memory
+    const b = createBuckets.get(ip) ?? { tokens: CREATE_PER_MINUTE, at: now };
+    b.tokens = Math.min(CREATE_PER_MINUTE, b.tokens + ((now - b.at) / 60000) * CREATE_PER_MINUTE);
+    b.at = now;
+    createBuckets.set(ip, b);
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  }
+
   // Create a room. Returns the code and the GM's secret player key.
   app.post('/api/rooms', (req, res) => {
+    if (!allowCreate(req.ip ?? '')) throw new UserError('Too many new tables, try again in a minute', 429);
     const body = validate.asObject(req.body);
     const { room, player, key } = rooms.createRoom({ name: body.roomName, gmName: body.playerName });
     res.status(201).json({ ok: true, room: rooms.publicRoom(room), me: player, key });

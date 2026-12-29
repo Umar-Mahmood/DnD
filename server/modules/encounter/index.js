@@ -21,7 +21,7 @@
 //   encounter:delete   { id }
 //   encounter:party    { members: null | [{ name, level }] }   null = back to auto
 //   encounter:random   { difficulty, environment?, crMin?, crMax?, levels? } -> { groups, rating }
-//   encounter:deploy   { id? | groups, name?, x, y, placement?, hp?, initiative?: 'none'|'add'|'roll', cell? }
+//   encounter:deploy   { id? | groups, name?, x, y, placement?, hp?, initiative?: 'none'|'add'|'roll', cell?, sheets? }
 //                      -> { deployment, initiative }
 //   encounter:reveal   { id }                (deployment id)
 //   encounter:award    { id, include?: 'defeated'|'all', post?: 'chat'|'gm', members? } -> { award }
@@ -287,6 +287,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
     const placement = PLACEMENTS[o.placement ?? 'gm'];
     if (!placement) throw new UserError('Invalid placement');
     const hp = o.hp === 'roll' ? 'roll' : 'average';
+    const sheet = o.sheets === undefined ? false : validate.bool(o.sheets); // F-044: linked NPC sheets
     const initiative = o.initiative ?? 'add';
     if (!INITIATIVE.has(initiative)) throw new UserError('Invalid initiative option');
 
@@ -302,7 +303,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
       const g = detailed[i];
       try {
         const spawned = compendium().spawn(code, player, {
-          id: g.monsterId, x: anchors[i].x, y: anchors[i].y, count: g.count, hp, layer: placement.layer, hidden: placement.hidden, cell: cellPx,
+          id: g.monsterId, x: anchors[i].x, y: anchors[i].y, count: g.count, hp, layer: placement.layer, hidden: placement.hidden, cell: cellPx, sheet,
         });
         for (const t of spawned) tokens.push({ tokenId: t.id, monsterId: g.monsterId, name: t.name, xp: g.xp, dex: g.dex });
       } catch (err) {

@@ -65,7 +65,7 @@ export function init(ctx) {
   let awardFor = null; // deployment id while the award form is open
 
   function loadPrefs() {
-    const base = { placement: 'gm', hp: 'average', initiative: 'roll', difficulty: 'medium', environment: '', crMin: '', crMax: '', include: 'defeated', post: 'chat' };
+    const base = { placement: 'gm', hp: 'average', initiative: 'roll', sheets: true, difficulty: 'medium', environment: '', crMin: '', crMax: '', include: 'defeated', post: 'chat' };
     try {
       return { ...base, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') };
     } catch {
@@ -420,6 +420,12 @@ export function init(ctx) {
           prefs.initiative = v;
           savePrefs();
         })),
+      el('label', { class: 'enc-sheet-opt', title: 'One private NPC sheet per monster, linked to its token (rollable attacks); deleted with the token' },
+        el('input', { type: 'checkbox', checked: prefs.sheets !== false, onchange: (ev) => {
+          prefs.sheets = ev.target.checked;
+          savePrefs();
+        } }),
+        el('span', { text: 'Linked NPC sheets' })),
       el('div', { class: 'enc-actions' },
         btn('Cancel', { onclick: closeDeploy }),
         el('span', { class: 'enc-spacer' }),
@@ -452,7 +458,7 @@ export function init(ctx) {
     try {
       const res = await socket.request('encounter:deploy', {
         ...(target.id ? { id: target.id } : { groups: target.groups, name: target.name || undefined }),
-        x: p.x, y: p.y, placement: prefs.placement, hp: prefs.hp, initiative: prefs.initiative, cell: grid().size,
+        x: p.x, y: p.y, placement: prefs.placement, hp: prefs.hp, initiative: prefs.initiative, cell: grid().size, sheets: prefs.sheets !== false,
       });
       closeDeploy();
       const n = res.deployment.tokens.length;

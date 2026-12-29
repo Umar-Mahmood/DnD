@@ -322,7 +322,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
   events.on('tokenstatus:changed', ({ roomCode, tokenId, status }) => {
     if (!linksOf(roomCode)[tokenId]) return;
     const key = `${roomCode}:${tokenId}`;
-    if (lastShow.has(key) && lastShow.get(key) !== status?.show) scheduleBroadcast(roomCode);
+    if (lastShow.get(key) !== status?.show) scheduleBroadcast(roomCode); // also the first event after a restart
     lastShow.set(key, status?.show);
     pullFromToken(roomCode, tokenId, status);
   });

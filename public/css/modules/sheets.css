@@ -352,3 +352,12 @@ select.sh-in:disabled { appearance: none; }
 @media (prefers-reduced-motion: reduce) {
   .shw, .sh-lastroll.pop, .sh-hpquick.shake { animation: none; }
 }
+
+/* F-044 conditions & exhaustion (mirrored with linked tokens) */
+.sh-conds { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.sh-cond { font-size: 0.74rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text-dim); cursor: pointer; }
+.sh-cond[aria-pressed='true'] { background: rgba(201, 162, 39, 0.22); border-color: var(--gold); color: var(--parchment); }
+.sh-cond:disabled { cursor: default; }
+.sh-cond:not([aria-pressed='true']):disabled { opacity: 0.55; }
+.sh-exh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sh-exh-desc { color: var(--text-dim); font-size: 0.74rem; }

@@ -15,6 +15,8 @@ import {
   CURRENCIES,
   SPELL_LEVELS,
   SRD_ATTRIBUTION,
+  CONDITIONS,
+  MAX_EXHAUSTION,
   derive,
   fmtMod,
   findClass,
@@ -26,6 +28,15 @@ const LEVEL_NAMES = ['Cantrips', '1st level', '2nd level', '3rd level', '4th lev
 const PROF_MARK = ['○', '●', '◆']; // none / proficient / expertise
 const PROF_TEXT = ['Not proficient', 'Proficient', 'Expertise'];
 const ROLL_HINT = 'Click to roll · Shift: advantage · Ctrl: disadvantage';
+const EXHAUSTION_EFFECTS = [
+  'No exhaustion',
+  'Disadvantage on ability checks',
+  'Speed halved',
+  'Disadvantage on attack rolls and saving throws',
+  'Hit point maximum halved',
+  'Speed reduced to 0',
+  'Death',
+];
 let uid = 0;
 
 /** Read a value at an op path (list segments are item ids). */
@@ -510,6 +521,39 @@ export function createSheetView(ctx, api) {
   );
   bind(death, () => death.classList.toggle('dying', data().hp <= 0));
 
+  // Conditions & exhaustion (F-044: mirrored with every linked token)
+  const condChips = CONDITIONS.map((c) => {
+    const chip = el('button', {
+      type: 'button',
+      class: 'sh-cond',
+      text: c.label,
+      'aria-pressed': 'false',
+      onclick: () => editable() && api.set(['conditions', c.key], !data().conditions?.[c.key]),
+    });
+    bind(chip, () => {
+      chip.setAttribute('aria-pressed', String(!!data().conditions?.[c.key]));
+      chip.disabled = !editable();
+    });
+    return chip;
+  });
+  const exhLabel = live(() => {
+    const e = data().exhaustion ?? 0;
+    return e ? `Level ${e}: ${EXHAUSTION_EFFECTS[e]}` : EXHAUSTION_EFFECTS[0];
+  }, 'small', 'sh-exh-desc');
+  const conditions = el(
+    'div',
+    { class: 'sh-box sh-conds-box' },
+    el('h4', { class: 'sh-box-title', text: 'Conditions' }),
+    el('div', { class: 'sh-conds', role: 'group', 'aria-label': 'Conditions' }, condChips),
+    el(
+      'div',
+      { class: 'sh-exh' },
+      el('span', { class: 'sh-death-label', text: 'Exhaustion' }),
+      pips(() => data().exhaustion ?? 0, () => MAX_EXHAUSTION, (v) => api.set(['exhaustion'], v), { cls: 'failure', label: 'Exhaustion' }),
+      exhLabel
+    )
+  );
+
   // Attacks
   function attackRow(id) {
     const path = (f) => ['attacks', id, f];
@@ -588,7 +632,7 @@ export function createSheetView(ctx, api) {
     'div',
     { class: 'sh-main' },
     el('div', { class: 'sh-col sh-col-left' }, abilities, saves),
-    el('div', { class: 'sh-col sh-col-mid' }, stats, hp, el('div', { class: 'sh-pair' }, hitDice, death), attacks),
+    el('div', { class: 'sh-col sh-col-mid' }, stats, hp, el('div', { class: 'sh-pair' }, hitDice, death), conditions, attacks),
     el('div', { class: 'sh-col sh-col-right' }, skills)
   );
 

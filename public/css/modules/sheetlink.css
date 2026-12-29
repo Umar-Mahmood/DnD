@@ -72,3 +72,6 @@
 @media (prefers-reduced-motion: reduce) {
   .sl-menu { animation: none; }
 }
+
+/* F-044: the linked sheet's AC in the token popover */
+.sl-ac { flex: none; font: 700 0.72rem var(--font-display, Georgia, serif); letter-spacing: 0.06em; padding: 2px 7px; border-radius: 6px 6px 10px 10px; background: #2a2f3a; border: 1px solid #8f9bb3; color: #e8ecf5; }

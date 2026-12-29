@@ -60,11 +60,15 @@ export function register({ rooms, events, services, validate, UserError }) {
   const snapshot = (code, player = null) => {
     const s = state(code);
     let templates = Object.values(s.templates);
+    let settings = s.settings;
     if (player && !rooms.isGM(player)) {
       const mapId = activeMapId(code, player);
       templates = templates.filter((t) => t.mapId === mapId);
+      // Only the player's own scene: other keys would list the ids of prepared scenes.
+      const own = s.settings?.[mapKey(mapId)];
+      settings = own ? { [mapKey(mapId)]: own } : {};
     }
-    return { settings: s.settings, templates };
+    return { settings, templates };
   };
   const broadcastState = (code) => {
     const room = rooms.getRoom(code);
