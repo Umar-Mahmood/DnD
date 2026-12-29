@@ -50,7 +50,7 @@ Design principles for every feature:
 | 14 | F-014 | Dice animation (3D-feel) | M | `dice3d` | foundation | done |
 | 15 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
 | 16 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | todo |
-| 17 | F-017 | Journal & notes | M | `journal` | F-009 | todo |
+| 17 | F-017 | Journal & notes | M | `journal` | F-009 | done |
 | 18 | F-018 | Sound & ambience | M | `audio` | foundation | todo |
 | 19 | F-019 | Sheet ↔ token link & click-to-roll | M | `sheetlink` | F-008, F-001 | done |
 | 20 | F-020 | Map library | S | `maplibrary` | F-009 | todo |
@@ -159,7 +159,7 @@ Design principles for every feature:
 **AC:** Choose party size/level; add SRD monsters; shows XP budget & difficulty (SRD thresholds); save encounters; "Deploy" places tokens on the current scene (hidden or visible) and adds them to initiative.
 **Deps:** F-011, F-002.
 
-### F-017 Journal & notes — M — `journal` — todo
+### F-017 Journal & notes — M — `journal` — done
 **Why:** Campaign memory: NPCs, locations, quests, in one place.
 **AC:** Markdown-lite entries with folders; per-entry visibility (GM-only, all, specific players); players have private notes; link entries to tokens/map pins; search.
 **Deps:** F-009.

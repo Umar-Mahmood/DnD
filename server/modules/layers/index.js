@@ -108,12 +108,11 @@ export function register({ rooms, services, validate, UserError, log }) {
     });
   });
 
-  rooms.on('layers:reveal', { gm: true, rate: 10 }, ({ room, data }) =>
-    apply(room, cleanIds(data.ids), (t) => {
-      t.hidden = false;
-      if (t.layer === 'gm') t.layer = 'tokens';
-    })
-  );
+  const revealToken = (t) => {
+    t.hidden = false;
+    if (t.layer === 'gm') t.layer = 'tokens';
+  };
+  rooms.on('layers:reveal', { gm: true, rate: 10 }, ({ room, data }) => apply(room, cleanIds(data.ids), revealToken));
 
   rooms.on('layers:lock', { gm: true, rate: 10 }, ({ room, data }) => {
     const layer = cleanLayer(data.layer);
@@ -135,5 +134,11 @@ export function register({ rooms, services, validate, UserError, log }) {
     LAYERS,
     isConcealed,
     isLocked: (code, layer) => !!read(code).locked[layer],
+    /** Same as layers:reveal (F-016 "reveal encounter"): un-hide and lift GM-layer tokens to "tokens". */
+    reveal(code, ids) {
+      const room = rooms.getRoom(code);
+      if (!room) throw new UserError('Room not found', 404);
+      return apply(room, cleanIds(ids), revealToken);
+    },
   };
 }

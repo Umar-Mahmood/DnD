@@ -386,6 +386,25 @@ export function register({ rooms, services, events, validate, UserError }) {
     state: (code) => view(code, read(code), null),
     /** Re-send views, e.g. after a module changes token visibility. */
     refresh: (code) => broadcast(code),
+    /**
+     * Add tokens to the tracker (F-016 encounter deploy), starting combat if none
+     * is running. With roll: true, the new entries roll 1d20 + bonus as `player`
+     * (a GM: secret, nothing posted to chat). -> { started, added, rolls }
+     */
+    addTokens(code, tokenIds, { roll: doRoll = false, player = null } = {}) {
+      const ids = cleanTokenIds(tokenIds);
+      return update(code, (st) => {
+        const started = !st.active;
+        if (started) Object.assign(st, initial(), { active: true, round: 1 });
+        const added = addTokens(code, st, ids);
+        let rolls = [];
+        if (doRoll && player && isGM(player) && services.dice) {
+          rolls = added.map((id) => rollFor(code, st, st.entries.find((e) => e.id === id), player));
+          st.entries = sortEntries(st.entries);
+        }
+        return { started, added, rolls };
+      });
+    },
     /** Re-read bonuses from the bonus sources (e.g. a linked sheet changed). */
     refreshBonus(code, tokenId = null) {
       const st = read(code);

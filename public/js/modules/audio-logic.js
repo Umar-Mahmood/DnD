@@ -129,8 +129,13 @@ export function clockOffset(samples) {
  * seconds: a hard seek for big drift, a gentle playback-rate nudge for small
  * drift (no audible jump), or nothing.
  */
-export function driftCorrection(current, target, { seekAbove = 0.6, nudgeAbove = 0.08 } = {}) {
-  const drift = target - current; // > 0: we are behind
+export function driftCorrection(current, target, { seekAbove = 0.6, nudgeAbove = 0.08, period = 0 } = {}) {
+  let drift = target - current; // > 0: we are behind
+  // A looping element just past its loop point is not 59 s behind, it is 1 s ahead.
+  if (period > 0) {
+    if (drift > period / 2) drift -= period;
+    else if (drift < -period / 2) drift += period;
+  }
   if (Math.abs(drift) > seekAbove) return { seek: target, rate: 1 };
   if (Math.abs(drift) > nudgeAbove) return { seek: null, rate: clamp(1 + drift * 0.25, 0.95, 1.05) };
   return { seek: null, rate: 1 };

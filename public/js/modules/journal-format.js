@@ -109,12 +109,13 @@ export function parse(text) {
     } else if ((m = /^\s*>\s?(.*)$/.exec(line))) {
       if (cur?.type !== 'quote') blocks.push((cur = { type: 'quote', lines: [] }));
       cur.lines.push(parseInline(m[1]));
-    } else if ((m = /^\s*[-*•]\s+(?:\[([ xX])\]\s+)?(.*)$/.exec(line))) {
+    } else if ((m = /^\s*[-*•](?:\s+(?:\[([ xX])\](?=\s|$))?\s*(.*))?$/.exec(line))) {
+      // A bare "-" or "- [ ]" is an empty item (templates leave them for the GM to fill).
       if (cur?.type !== 'ul') blocks.push((cur = { type: 'ul', items: [] }));
-      cur.items.push({ spans: parseInline(m[2]), task: m[1] === undefined ? null : m[1] !== ' ' });
-    } else if ((m = /^\s*(\d{1,4})[.)]\s+(.*)$/.exec(line))) {
+      cur.items.push({ spans: parseInline(m[2] ?? ''), task: m[1] === undefined ? null : m[1] !== ' ' });
+    } else if ((m = /^\s*(\d{1,4})[.)](?:\s+(.*))?$/.exec(line))) {
       if (cur?.type !== 'ol') blocks.push((cur = { type: 'ol', start: Number(m[1]), items: [] }));
-      cur.items.push({ spans: parseInline(m[2]), task: null });
+      cur.items.push({ spans: parseInline(m[2] ?? ''), task: null });
     } else {
       if (cur?.type !== 'p') blocks.push((cur = { type: 'p', lines: [] }));
       cur.lines.push(parseInline(line.trim()));

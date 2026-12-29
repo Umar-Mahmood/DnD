@@ -80,6 +80,12 @@ export function init(ctx) {
   ui.tab('journal', { label: 'Journal', order: 42, icon: '❡' });
   const tools = ui.section('journal', { id: 'journal-tools', order: 10 });
   const listBox = ui.section('journal', { id: 'journal-list', order: 20, grow: true });
+  listBox.classList.add('jr-list');
+  /** Element.append() would print null as text: drop empty slots. */
+  const add = (parent, ...nodes) => {
+    parent.append(...nodes.flat().filter((n) => n !== null && n !== undefined && n !== false));
+    return parent;
+  };
 
   const search = el('input', { type: 'search', class: 'jr-search', placeholder: 'Search the journal… (#tag)', 'aria-label': 'Search the journal', maxlength: 200 });
   const filterSel = el(
@@ -103,7 +109,8 @@ export function init(ctx) {
     board.requestRender();
   });
   const tagBar = el('div', { class: 'jr-tagbar' });
-  tools.append(
+  add(
+    tools,
     el('div', { class: 'jr-tools' }, search, newBtn),
     el('div', { class: 'jr-tools' }, filterSel, recapBtn, el('label', { class: 'jr-check', title: 'Show pin titles on the map' }, labelsBox, el('span', { text: 'Pin labels' }))),
     tagBar
@@ -369,7 +376,7 @@ export function init(ctx) {
     const e = entries.get(win.id);
     if (!e) return;
     winTitle.textContent = e.title;
-    ui.clear(winBadge).append(badge(e), e.recap ? el('span', { class: 'jr-badge jr-recap', text: `Session ${e.recap.n}` }) : null);
+    add(ui.clear(winBadge), badge(e), e.recap ? el('span', { class: 'jr-badge jr-recap', text: `Session ${e.recap.n}` }) : null);
     backBtn.hidden = !win.history.length;
     ui.clear(winBody);
     if (win.mode === 'edit') buildEditor(e, { focusTitle });
@@ -399,7 +406,7 @@ export function init(ctx) {
       e.canDelete ? deleteButton(e) : null
     );
 
-    winBody.append(meta, e.canShare ? shareBox(e) : null, article, pinsBox(e), backlinksBox(data), actions);
+    add(winBody, meta, e.canShare ? shareBox(e) : null, article, pinsBox(e), backlinksBox(data), actions);
   }
 
   function setMode(mode) {
@@ -618,7 +625,8 @@ export function init(ctx) {
       e.canDelete ? deleteButton(e) : null
     );
 
-    winBody.append(
+    add(
+      winBody,
       e.canShare ? shareBox(e) : null,
       conflictsBox,
       el('div', { class: 'jr-form' }, title, el('div', { class: 'jr-row2' }, folder, tags), folderList),
@@ -982,8 +990,7 @@ export function init(ctx) {
 
   // ------------------------------------------------------------- create
   async function createEntry() {
-    const folder = !query && filterSel.value === 'all' ? '' : '';
-    const res = await request('journal:create', { title: ctx.isGM() ? 'New entry' : 'New note', vis: 'private', folder });
+    const res = await request('journal:create', { title: ctx.isGM() ? 'New entry' : 'New note', vis: 'private' });
     if (!res) return;
     upsert(res.entry);
     await openEntry(res.entry.id, { edit: true, focusTitle: true });

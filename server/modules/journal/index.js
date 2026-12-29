@@ -42,6 +42,7 @@
 //   journal:pin:add    { entryId, x, y, mapId? }            -> { pin }
 //   journal:pin:move   { id, x, y }
 //   journal:pin:remove { id }
+//   journal:pins:get   { }  re-read the pins of my scene (a GM's preview does not re-sync) -> { mapId, pins }
 // Server -> client:
 //   journal:state   { entries: [summary] }      snapshot on sync (filtered)
 //   journal:upsert  { entry: summary, reason }  created | shared | updated | received
