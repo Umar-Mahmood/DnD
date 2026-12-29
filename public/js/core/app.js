@@ -1,6 +1,7 @@
 // Table page bootstrap: identity -> socket join -> load client modules -> sync.
 import { createBus } from './bus.js';
 import { createSocket } from './socket.js';
+import { createConnection } from './connection.js';
 import { createUI } from './ui.js';
 import { createBoard } from './board.js';
 import { createApi } from './api.js';
@@ -165,18 +166,16 @@ async function main() {
   });
   $('#panel-toggle').addEventListener('click', () => document.body.classList.toggle('panel-collapsed'));
 
-  const status = $('#conn-status');
-  const setStatus = (state, text) => {
-    status.dataset.state = state;
-    status.title = text;
-    $('#conn-text').textContent = text;
-  };
+  // Reconnect with backoff, status pill, restart notice, sleep/wake (F-053, core/connection.js).
+  const connection = createConnection({ socket, bus, pill: $('#conn-status'), label: $('#conn-text') });
+  ctx.connection = connection;
+  const setStatus = (state, text) => connection.set(state, text);
 
   let initialised = false;
   let waiting = false; // in the F-061 waiting room, which re-asks by itself on reconnect
   async function joinRoom() {
     if (waiting) return;
-    setStatus('connecting', 'Joining…');
+    setStatus('joining');
     let res;
     const joinName = store.getName() || name;
     try {
@@ -211,6 +210,8 @@ async function main() {
       } else if (/not found/i.test(err.message)) {
         store.forgetRoom(code);
         fatal(`Room ${code} does not exist. Check the code with your GM.`);
+      } else if (err.code === 'offline' || /did not respond|too fast|restarting/i.test(err.message)) {
+        connection.joinFailed(); // transient: drop the link, the backoff retries the join
       } else {
         setStatus('error', err.message);
         ui.toast(err.message, { type: 'error' });
@@ -234,21 +235,24 @@ async function main() {
     document.body.classList.toggle('is-gm', res.me.role === 'gm');
     document.body.classList.toggle('is-spectator', res.me.role === 'spectator');
 
+    // Joined: queued requests (chat, rolls, sheet edits made while offline) may go now.
+    socket.setReady(true);
     if (!initialised) {
       initialised = true;
       await loadModules(ctx);
     }
     bus.emit('room:joined', { room: ctx.room, me: ctx.me });
     try {
+      // Full resync: every module's onSync pushes its snapshot again.
       await socket.request('room:sync');
-      setStatus('online', 'Connected');
+      connection.online(); // emits 'connection:restored' after an outage
     } catch (err) {
-      setStatus('error', err.message);
+      if (err.code === 'offline' || /did not respond/i.test(err.message)) connection.joinFailed();
+      else setStatus('error', err.message);
     }
   }
 
   socket.on('connect', joinRoom);
-  socket.on('disconnect', () => setStatus('offline', 'Reconnecting…'));
   socket.on('room:updated', (room) => {
     ctx.room = room;
     $('#room-name').textContent = room.name;

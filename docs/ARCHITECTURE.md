@@ -400,7 +400,7 @@ services.backup?.register('mymodule', {
   version: 1,          // bump when the data shape changes; a newer archive version is skipped
   order: 100,          // import order: maps 10, tokens 20, status/fog/layers/measure 30,
                        // draw/sheets 40, sheetlink/handouts/audio 50, compendium 60,
-                       // initiative 70, combat 72, encounter 75, journal 80, lighting 85, generators 90, chat 95
+                       // initiative 70, combat 72, encounter 75, combatlog 78, journal 80, lighting 85, generators 90, chat 95
   async export(ctx) {  // -> JSON-serialisable data, or null when there is nothing to save
     const s = ctx.rooms.getState(ctx.code, 'mymodule', null);
     return s && { items: await Promise.all(s.items.map(async (i) => ({ ...i, image: await ctx.uploadRef(i.image) }))) };
@@ -470,6 +470,15 @@ reaches players who know it, NPC save totals are GM-only. Its pure rules
 (DCs, multipliers, tokens in a template, defence parsing) are in
 `public/js/modules/combat-rules.js`. Targets are drawn on board layer
 `combat-targets` (z 24) and exist only in memory.
+
+## Combat log & replay (F-050)
+
+Module `combatlog` (server order 175) records one timeline per encounter (initiative start to end) by **listening only**. Domain events it consumes (the last four were added for it, emit-only): `tokenstatus:changed`, `token:moved`, `token:updated`, `initiative:changed { roomCode }` (initiative `broadcast()`; read `services.initiative.state`), `chat:posted { roomCode, message }` (full message: never forward it raw), `chat:cardUpdated { roomCode, message }` and `combat:concentration { roomCode, tokenId, spell|null }`. Damage is credited to the card's attacker by matching the card's `applied` change to the HP change just recorded; `combat:undo` marks both sides.
+
+- **Visibility snapshot.** Every event and every replay frame token stores the ids of the non-GM viewers (all seats + the room's stable spectator id) who could see it then: `seen` (token: `services.tokens.canSee`; turns: not for hidden entries; rolls: chat `viewFor`; cards: the card's own `seen`), `hpSeen` (the tokenstatus HP rule), `srcSeen`/`bySeen` (attacker names). Hiding an initiative entry also clears its earlier `join` event. Views come only from `viewFor(enc, viewerId)` in `public/js/modules/combatlog-logic.js` (shared with the client and tests, with `summarize` and `toMarkdown`).
+- **Storage:** table `combatlog_encounters` (one JSON row per encounter, `room_code` column), at most `COMBATLOG_MAX_ENCOUNTERS` (50) per room; the live one is in memory, written ~1 s after changes, `services.combatlog.flush(code)` on shutdown, resumed after a restart. Backup contributor `combatlog` (v1, order 78) remaps tokens, maps and seats.
+- **Access:** GM everything; players and spectators the live encounter and those the GM shares, always their own filtered view. `combatlog:list` / `combatlog:get` are spectator read-only (`{ spectator: true }`). Chat card type `combatlog` (summary) carries a summary per viewer computed at the end; viewers without one get nothing.
+- **Replay overlay:** client layer `combatlog-replay` (z 26, uncached) is added only while a replay is open.
 
 ## Accounts (F-013)
 

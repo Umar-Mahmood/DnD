@@ -33,6 +33,9 @@ function randomCode() {
  *  - `rooms.onSync(fn)` lets a module push its snapshot to a client that just
  *    (re)joined; `rooms.onLeave(fn)` fires when a player's last socket leaves.
  */
+const REPLAY_TTL_MS = 10 * 60 * 1000;
+const REPLAY_MAX = 5000;
+
 export class RoomManager {
   constructor({ db, io, events = null, log = console, flushIntervalMs = 1000, evictAfterMs = 10 * 60 * 1000 }) {
     this.db = db;
@@ -49,6 +52,9 @@ export class RoomManager {
     this.spectatorEvents = new Set(['room:sync', 'room:leave']);
     this.keyResolvers = [];
     this.joinGuards = []; // F-061: fn(ctx) may throw to refuse a join or a room lookup
+    // F-053: idempotency keys. A request carrying `_rid` (client retries after a lost
+    // ack) gets the first call's ack again instead of running twice.
+    this.replays = new Map(); // `${room}|${player}|${event}|${rid}` -> { at, ack: Promise }
 
     this.stmt = {
       insertRoom: db.prepare('INSERT INTO rooms (code, name, created_at) VALUES (?, ?, ?)'),
@@ -485,6 +491,34 @@ export class RoomManager {
     this.leaveHooks.push(fn);
   }
 
+  /** Run a handler and turn its result or error into an ack object. */
+  async #run(event, fn, ctx) {
+    try {
+      const result = await fn(ctx);
+      return { ok: true, ...(result && typeof result === 'object' ? result : {}) };
+    } catch (err) {
+      if (err instanceof UserError) return { ok: false, error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}) };
+      this.log.error(`[socket] ${event} failed:`, err);
+      return { ok: false, error: 'Internal error' };
+    }
+  }
+
+  /** F-053: the first ack for an idempotency key is replayed for 10 minutes. */
+  #once(key, run) {
+    const now = Date.now();
+    const hit = this.replays.get(key);
+    if (hit && now - hit.at < REPLAY_TTL_MS) return hit.ack;
+    if (this.replays.size >= REPLAY_MAX) {
+      for (const [k, v] of this.replays) {
+        if (this.replays.size < REPLAY_MAX && now - v.at < REPLAY_TTL_MS) break;
+        this.replays.delete(k); // oldest first (Map keeps insertion order)
+      }
+    }
+    const ack = run();
+    this.replays.set(key, { at: now, ack });
+    return ack;
+  }
+
   /** Called by the server for each new socket connection. */
   attachSocket(socket) {
     const buckets = new Map();
@@ -506,6 +540,11 @@ export class RoomManager {
         try {
           if (!allow(event, opts.rate)) throw new UserError('You are doing that too fast', 429);
           const ctx = { socket, io: this.io, data: asObject(data), room: null, player: null };
+          const rid = ctx.data._rid;
+          if (rid !== undefined) {
+            ctx.data = { ...ctx.data };
+            delete ctx.data._rid;
+          }
           if (opts.room) {
             const room = this.getRoom(socket.data.roomCode);
             const player = room?.players.get(socket.data.playerId);
@@ -515,8 +554,11 @@ export class RoomManager {
             ctx.room = room;
             ctx.player = player;
           }
-          const result = await fn(ctx);
-          reply({ ok: true, ...(result && typeof result === 'object' ? result : {}) });
+          if (typeof rid === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(rid)) {
+            const key = `${ctx.room?.code ?? ''}|${ctx.player?.id ?? socket.id}|${event}|${rid}`;
+            return reply(await this.#once(key, () => this.#run(event, fn, ctx)));
+          }
+          reply(await this.#run(event, fn, ctx));
         } catch (err) {
           if (err instanceof UserError) {
             reply({ ok: false, error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}) });

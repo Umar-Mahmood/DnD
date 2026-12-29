@@ -78,7 +78,7 @@ In-progress items first, then todo by rank, then shipped.
 | 32 | F-033 | Rests & resource tracking | S | `resources` | F-008 | todo |
 | 33 | F-021 | Dynamic lighting phase b: lights & darkvision | L | `lighting` | F-045 | todo |
 | 34 | F-060 | Party vision sharing & "view as" | S | `lighting` | F-045, F-001 | done |
-| 35 | F-050 | Combat log & encounter replay | M | `combatlog` | F-002, F-001 | todo |
+| 35 | F-050 | Combat log & encounter replay | M | `combatlog` | F-002, F-001 | done |
 | 36 | F-034 | Session log export & recap | S | `logexport` | foundation | todo |
 | 37 | F-039 | Focus/theater mode & themes | S | `theme` | foundation | todo |
 | 38 | F-051 | Prefabs & content packs | M | `prefabs` | F-036, F-009 | todo |
@@ -368,7 +368,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Room-wide party stash (items with qty, weight, value, notes; coins); GM drops loot into a "Pending loot" pool (from F-048 treasure or by hand); players claim items or the GM assigns them; "Split coins evenly" across present players; moving an item to a player adds it to their linked sheet's inventory (via `services.sheets.update`) and logs it to chat; GM-hidden items (unidentified) show a placeholder name to players until identified. Permissions enforced server-side.
 **Deps:** F-008.
 
-### F-050 Combat log & encounter replay — M — `combatlog` — todo
+### F-050 Combat log & encounter replay — M — `combatlog` — done
 **Why:** Post-fight disputes ("did I take 12 or 21?") and recaps. A turn-by-turn record of what happened is a unique, shareable artifact for streams and journals.
 **AC:** While combat runs, record a timeline per round/turn: token positions (sampled at turn end), HP changes with source, conditions applied/removed, rolls (respecting each roll's visibility). After combat: summary (damage dealt/taken per combatant, crits, KOs, MVP) postable to chat or journal; "Replay" scrubber re-plays token movement and HP on the board for the GM and (public events only) players. Stored per scene, max 50 encounters per room. Hidden/GM-only events never enter a player's replay (test).
 **Deps:** F-002, F-001; enriches F-034.

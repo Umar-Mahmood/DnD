@@ -137,8 +137,7 @@ export function createBoard(container, bus) {
     stats.live++;
   }
 
-  function bake(st, list) {
-    const m = bandMargin();
+  function bake(st, list, m = bandMargin()) {
     const w = Math.round((size.w + 2 * m) * size.dpr);
     const h = Math.round((size.h + 2 * m) * size.dpr);
     if (!st.canvas) {
@@ -198,10 +197,15 @@ export function createBoard(container, bus) {
         st.dirty = true; // bake again on the first quiet frame
         continue;
       }
-      let mode = st.dirty ? 'bake' : bandReuse(st.bake, view, size);
-      if (mode === 'scaled' && performance.now() - lastScaleChange >= ZOOM_SETTLE_MS) mode = 'bake';
-      if (mode === 'scaled') waitSettle = true;
-      if (mode === 'bake') bake(st, band.layers);
+      const zooming = isZooming();
+      // Mid-gesture a blurrier stretch beats a slow frame; it is re-baked crisp when zooming stops.
+      let mode = st.dirty ? 'bake' : bandReuse(st.bake, view, size, { maxRatio: zooming ? 4 : 2 });
+      if (!zooming && (mode === 'scaled' || st.bake?.margin === 0)) mode = 'bake';
+      if (zooming && mode !== 'blit') waitSettle = true;
+      // Mid-gesture, re-bake just the viewport (the cost of one live frame);
+      // the next zoom steps stretch it, and the full bake with its pan
+      // margin happens once zooming stops.
+      if (mode === 'bake') bake(st, band.layers, zooming ? 0 : bandMargin());
       blit(st);
     }
     if (waitSettle && !settleTimer) {
@@ -216,6 +220,9 @@ export function createBoard(container, bus) {
     stats.frameMs.push(stats.lastMs);
     if (stats.frameMs.length > 120) stats.frameMs.shift();
   }
+
+  /** True while a wheel/pinch zoom is in progress (scale changed within ZOOM_SETTLE_MS). */
+  const isZooming = () => performance.now() - lastScaleChange < ZOOM_SETTLE_MS;
 
   function schedule() {
     if (!frame) frame = requestAnimationFrame(render);
@@ -297,11 +304,12 @@ export function createBoard(container, bus) {
   // --------------------------------------------------------------- images
   // Big images (maps) get a mip chain of halved copies, built off the main
   // thread with createImageBitmap once the image loads, and any level wider
-  // or taller than TILE_LIMIT is split into tiles. board.drawImage() then
+  // or taller than TILE_LIMIT is split into tiles (so 10k+ maps never need
+  // one texture bigger than the GPU allows). board.drawImage() then
   // draws only the visible part of the level that matches the on-screen size:
   // a zoomed-out 8k map samples a ~1k copy instead of 64 M pixels.
   const LOD_MIN = 2048; // images with a longer side get a mip chain
-  const TILE_LIMIT = 4096; // levels with a longer side are tiled
+  const TILE_LIMIT = 8192; // levels with a longer side are tiled (a common GPU texture limit)
   const TILE = 2048;
   const lods = new Map(); // url -> { levels: [{ w, h, src, tiles }], img }
 
@@ -644,6 +652,13 @@ export function createBoard(container, bus) {
       closeLod(url);
     },
     requestRender,
+    /**
+     * True while the user is zooming. Layers that cache per-size sprites can
+     * draw directly instead, as every frame has a new size (F-040).
+     */
+    get zooming() {
+      return isZooming();
+    },
     /** Render statistics for the perf HUD (read-only; see the stats object above). */
     stats,
     /** Time each layer's draw (stats.layerMs). Off by default: it costs a little. */

@@ -173,7 +173,7 @@ export function init(ctx) {
     // Disk: shadow blur 10 + offset 3 device px, plus the selection ring.
     const pad = 16 + (4 + 2) * (dev / b.view.scale);
     const side = 2 * r * 0.95 * dev + 2 * pad;
-    if (side > SPRITE_MAX || !board.sprite) paintDisk(g, b, t, x, y, r, selected, mine, img);
+    if (side > SPRITE_MAX || !board.sprite || b.zooming) paintDisk(g, b, t, x, y, r, selected, mine, img);
     else {
       const key = `tokens:d|${t.color}|${img ? t.image : ''}|${t.name}|${selected ? 's' : mine ? 'm' : 'o'}|${Math.round(r * dev * 4)}|${Math.round(dev / b.view.scale * 4)}`;
       const c = sprite(key, side, side, (sg) => {
@@ -189,7 +189,7 @@ export function init(ctx) {
     const lw = labelWidth(g, font, t.name) + 10 * px;
     const lh = fsDev * 1.45;
     const ly = y + r * 0.92 + 3 / b.view.scale;
-    if (!board.sprite) {
+    if (!board.sprite || b.zooming) {
       paintLabel(g, b, t, x, ly);
       return;
     }

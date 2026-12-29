@@ -1,0 +1,74 @@
+/* Combat log & replay (F-050): side-panel section, log window, replay bar, summary card. */
+.cl-picker { width: 100%; margin-bottom: 6px; }
+.cl-info { margin: 0 0 8px; }
+.cl-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cl-share { display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; color: var(--text-dim); }
+.cl-share input { width: 14px; height: 14px; margin: 0; }
+
+.cl-win {
+  position: fixed; top: 72px; right: 360px; z-index: 60; width: min(560px, calc(100vw - 24px)); height: min(640px, calc(100vh - 96px));
+  min-width: 300px; min-height: 240px; display: flex; flex-direction: column; resize: both; overflow: hidden;
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line-gold); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.cl-win-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: move; user-select: none; touch-action: none;
+  border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(212, 169, 55, 0.08), transparent);
+}
+.cl-win-title { flex: 1; min-width: 0; font-family: var(--font-display); color: var(--gold-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-icon-btn {
+  flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent; background: transparent;
+  color: var(--text-dim); font-size: 1.05rem; line-height: 1; cursor: pointer;
+}
+.cl-icon-btn:hover, .cl-icon-btn:focus-visible { color: var(--gold-hi); border-color: var(--line); background: var(--panel-3); }
+.cl-win-body { flex: 1; overflow: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+
+.cl-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.cl-stat { display: flex; flex-direction: column; align-items: center; min-width: 64px; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
+.cl-stat-v { font-weight: 700; color: var(--text); }
+.cl-stat-l { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-faint); }
+.cl-stat.is-mvp { border-color: var(--gold-lo); }
+.cl-stat.is-mvp .cl-stat-v { color: var(--gold-hi); }
+.cl-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.cl-table th, .cl-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.cl-table th[scope='row'], .cl-table thead th:first-child { text-align: left; font-weight: 600; }
+.cl-table thead th { color: var(--text-faint); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.cl-table tr.is-mvp th { color: var(--gold-hi); }
+
+.cl-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.cl-filters select { flex: 1; min-width: 110px; }
+.cl-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.85rem; }
+.cl-round { margin-top: 6px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--gold); border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.cl-ev { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; border-radius: 4px; }
+.cl-ev:hover { background: var(--panel-3); }
+.cl-ev-icon { flex: none; width: 1.1em; text-align: center; color: var(--text-faint); }
+.cl-ev-text { flex: 1; min-width: 0; color: var(--text-dim); }
+.cl-ev-time { flex: none; font-size: 0.7rem; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.cl-ev.k-attack .cl-ev-icon, .cl-ev.k-down .cl-ev-icon { color: var(--crimson-hi); }
+.cl-ev.k-hp .cl-ev-icon { color: var(--emerald); }
+.cl-ev.k-turn .cl-ev-text { color: var(--text); font-weight: 600; }
+.cl-ev.is-crit .cl-ev-text { color: var(--gold-hi); }
+.cl-ev.is-undone .cl-ev-text { text-decoration: line-through; opacity: 0.6; }
+.cl-jump { flex: none; border: 1px solid transparent; background: transparent; color: var(--text-faint); border-radius: 4px; cursor: pointer; padding: 0 4px; }
+.cl-jump:hover, .cl-jump:focus-visible { color: var(--gold-hi); border-color: var(--line); }
+.cl-empty { color: var(--text-faint); font-style: italic; }
+
+.cl-replay {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px; max-width: calc(100% - 24px);
+  background: rgba(28, 22, 17, 0.95); border: 1px solid var(--line-gold); border-radius: 999px; box-shadow: var(--shadow);
+}
+.cl-replay-badge { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--crimson-hi); font-weight: 700; }
+.cl-replay-slider { width: min(260px, 30vw); accent-color: var(--gold); }
+.cl-replay-label { font-size: 0.84rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.cl-replay-note { font-size: 0.75rem; color: var(--gold); }
+.cl-replay-note:empty { display: none; }
+
+.combatlog-card .cl-stats { margin: 6px 0; }
+.combatlog-card .cl-actions { margin-top: 6px; }
+
+@media (max-width: 640px) {
+  .cl-win { right: 12px; left: 12px; width: auto; }
+  .cl-replay { border-radius: var(--radius); flex-wrap: wrap; justify-content: center; }
+  .cl-replay-slider { width: 100%; order: 10; }
+}

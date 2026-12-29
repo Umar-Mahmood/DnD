@@ -97,7 +97,7 @@ export function init(ctx) {
   // once per on-screen size into a board sprite and copy it (F-040).
   const SPRITE_MAX = 512;
   function drawStatusCached(g, b, t, s) {
-    if (!b.sprite) return drawStatus(g, b, t, s);
+    if (!b.sprite || b.zooming) return drawStatus(g, b, t, s); // every zoom frame is a new size: no point caching
     const m = g.getTransform();
     const dev = Math.hypot(m.a, m.b) || 1; // device px per world unit
     const r = radius(t);

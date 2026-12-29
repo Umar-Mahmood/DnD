@@ -96,8 +96,15 @@ export function generateDungeon(raw) {
     room: new Int16Array(cols * rows).fill(-1),
     rooms: [], doors: [], stairs: [], props: [],
   };
-  if (THEMES[theme].built) buildRooms(L, rng);
-  else buildCave(L, rng);
+  if (THEMES[theme].built) {
+    // A crowded placement can leave too few rooms: retry (same RNG stream, so still deterministic).
+    const want = Math.max(3, Math.round(roomTarget(L) * 0.5));
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt) Object.assign(L, { cells: new Uint8Array(cols * rows), room: new Int16Array(cols * rows).fill(-1), rooms: [], doors: [] });
+      buildRooms(L, rng);
+      if (L.rooms.length >= want) break;
+    }
+  } else buildCave(L, rng);
   numberRooms(L, rng);
   placeStairs(L, rng);
   placeProps(L, rng);
@@ -157,19 +164,22 @@ function weighted(rng, weights) {
 
 // ------------------------------------------------------------------ built dungeons
 
+const roomTarget = (L) => Math.max(4, Math.min(MAX_ROOMS, Math.round((L.cols * L.rows) / DENSITIES[L.density].perRoom)));
+
 function buildRooms(L, rng) {
   const { cols, rows } = L;
   const T = THEMES[L.theme];
   const D = DENSITIES[L.density];
-  const target = Math.max(4, Math.min(MAX_ROOMS, Math.round((cols * rows) / D.perRoom)));
+  const target = roomTarget(L);
   const GAP = 3;
-  const [lo, hi] = T.room;
+  const lo = T.room[0];
+  const hi = Math.min(T.room[1], Math.max(lo + 1, Math.floor(Math.min(cols, rows) / 4)));
   const rects = [];
   for (let attempt = 0; attempt < target * 60 && rects.length < target; attempt++) {
     // Bias toward medium rooms; the keep gets the odd great hall.
     let w = rng.int(lo, hi);
     let h = rng.int(lo, hi);
-    if (L.theme === 'keep' && rng.chance(0.08)) { w = Math.min(hi + 4, w + 4); h = Math.min(hi + 2, h + 2); }
+    if (L.theme === 'keep' && cols >= 36 && rows >= 36 && rng.chance(0.08)) { w = Math.min(hi + 4, w + 4); h = Math.min(hi + 2, h + 2); }
     if (L.theme === 'crypt' && rng.chance(0.25)) { if (rng.chance(0.5)) w = Math.max(lo, w - 2); else h = Math.max(lo, h - 2); }
     if (w > cols - 6 || h > rows - 6) continue;
     const x = rng.int(3, cols - w - 3);
@@ -781,7 +791,7 @@ function placeProps(L, rng) {
         const k = rng.pick(P.center);
         const [sw, sh] = SIZE[k] ?? [1, 1];
         const rot = rng.chance(0.5);
-        const extra = { w: rot ? sh : sw, h: rot ? sw : sh, r: rot ? 1 : 0 };
+        const extra = { w: sw, h: sh, r: rot ? 1 : 0 };
         if (k === 'pool' || k === 'runes') Object.assign(extra, { w: 2.5, h: 2.5, r: 0 });
         else if (k === 'boulder' || k === 'stalagmite' || k === 'brazier' || k === 'statue') Object.assign(extra, { w: 1, h: 1, r: 0 });
         put(k, cx + 0.5, cy + 0.5, extra);
@@ -797,29 +807,29 @@ function placeProps(L, rng) {
       const side = DIRS.find(([dx, dy]) => rockAt(L, x + dx, y + dy));
       const along = side[0] === 0; // wall is N or S: piece runs horizontally
       const [sw, sh] = SIZE[k] ?? [1, 1];
-      let w = along ? sw : sh;
-      let h = along ? sh : sw;
+      // Size is canonical (w along the prop's own u axis, h along v); r = 1 is a quarter turn.
+      // Shelves, racks, crates... run along the wall (long axis u); sarcophagi and coffins
+      // (long axis v) sit head to the wall and reach into the room.
+      const headIn = k === 'sarcophagus' || k === 'coffin';
+      const r = headIn ? (along ? 0 : 1) : along ? 0 : 1;
+      const long = headIn ? sh : sw;
+      const depth = sh; // extent across the wall (v axis either way)
       let px = x + 0.5;
       let py = y + 0.5;
-      // Long pieces need the neighbour cell along the wall too.
-      if (Math.max(sw, sh) > 1.05) {
-        const nx = x + (along ? 1 : 0);
-        const ny = y + (along ? 0 : 1);
-        if (!free(nx, ny) || L.room[idx(L, nx, ny)] !== i || !rockAt(L, nx + side[0], ny + side[1])) continue;
-        px += along ? 0.5 : 0;
-        py += along ? 0 : 0.5;
+      if (long > 1.05) {
+        // Needs a second cell: along the wall, or straight into the room for head-in pieces.
+        const nx = headIn ? x - side[0] : x + (along ? 1 : 0);
+        const ny = headIn ? y - side[1] : y + (along ? 0 : 1);
+        if (!free(nx, ny) || L.room[idx(L, nx, ny)] !== i) continue;
+        if (!headIn && !rockAt(L, nx + side[0], ny + side[1])) continue;
+        if (!headIn) { px += along ? 0.5 : 0; py += along ? 0 : 0.5; }
         used[idx(L, nx, ny)] = 1;
       }
-      // Hug the wall.
-      const slack = 0.5 - (along ? h : w) / 2 - 0.04;
+      // Push it against the wall (negative slack = centre moves into the room).
+      const slack = 0.5 - depth / 2 - 0.04;
       px += side[0] * slack;
       py += side[1] * slack;
-      if (k === 'sarcophagus' || k === 'coffin') { // these sit head-to-wall
-        w = along ? sh : sw;
-        h = along ? sw : sh;
-        if (Math.max(w, h) > 1.05) { px = x + 0.5; py = y + 0.5; w = Math.min(w, 0.9); h = Math.min(h, 0.9); }
-      }
-      put(k, px, py, { w: round3(w), h: round3(h), r: along ? 0 : 1, side: 'ESWN'[DIRS.indexOf(side)] });
+      put(k, px, py, { w: sw, h: sh, r, side: 'ESWN'[DIRS.indexOf(side)] });
       used[idx(L, x, y)] = 1;
     }
     // Small scattered things (do not block a cell).
