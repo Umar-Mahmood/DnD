@@ -175,6 +175,18 @@ export function init(ctx) {
       case 'system':
         li.append(el('div', { class: 'chat-text', text: msg.text }));
         break;
+      case 'card': {
+        // Rich cards (F-031 combat): the module owning the type renders them.
+        const render = ctx.state.chatCards?.[msg.card?.type];
+        let body = null;
+        try {
+          body = render ? render(msg) : null;
+        } catch (err) {
+          console.warn('[chat] card render failed', err);
+        }
+        li.append(el('div', { class: 'chat-meta' }, renderAuthor(msg), time), body ?? el('div', { class: 'chat-text', text: msg.text }));
+        break;
+      }
       default:
         li.append(el('div', { class: 'chat-meta' }, renderAuthor(msg), time), el('div', { class: 'chat-text', text: msg.text }));
     }
@@ -226,6 +238,12 @@ export function init(ctx) {
   socket.on('chat:history', renderHistory);
   socket.on('chat:message', (msg) => append(msg));
   socket.on('chat:revealed', onRevealed);
+  // A card changed (e.g. damage applied, a save rolled): replace it in place.
+  socket.on('chat:card', (msg) => {
+    const existing = log.querySelector(`li[data-id="${CSS.escape(String(msg.id))}"]`);
+    if (existing) existing.replaceWith(renderMessage(msg));
+    bus.emit('chat:card', msg);
+  });
   socket.on('chat:cleared', () => renderHistory([]));
 
   // ----- input

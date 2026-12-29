@@ -684,6 +684,7 @@ function main() {
     sources: {
       arbiter: 'SRD 5.1 (CC-BY-4.0 edition), Wizards of the Coast, SRD_CC_v5.1.pdf',
       structured: ['Open5e API document wotc-srd', ...(opt.secondary ? ['5e-bits/5e-database src/2014'] : [])],
+      license: 'SRD 5.1 content: CC-BY-4.0, Wizards of the Coast LLC (https://creativecommons.org/licenses/by/4.0/legalcode)',
     },
     referenceCount: list.length,
     bundledBefore: ours.length,

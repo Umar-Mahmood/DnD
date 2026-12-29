@@ -49,6 +49,7 @@ export function init(ctx) {
     z: 10,
     draw(g, b) {
       const { grid } = ctx.state.map;
+      if (ctx.state.gridPreview) return; // the gridcal tool draws its proposal instead (F-026)
       if (!grid.enabled || grid.size * b.view.scale < 6) return;
       const img = mapImage();
       const area = img ? { x: 0, y: 0, ...mapSize(img) } : b.visibleRect();
@@ -145,11 +146,12 @@ export function init(ctx) {
   const enabled = el('input', { type: 'checkbox' });
   const snap = el('input', { type: 'checkbox' });
   const sizeRange = el('input', { type: 'range', min: 10, max: 400, step: 1 });
-  const sizeNum = el('input', { type: 'number', min: 10, max: 400, step: 1, class: 'grid-num' });
+  const sizeNum = el('input', { type: 'number', min: 10, max: 400, step: 0.01, class: 'grid-num' });
   const opacity = el('input', { type: 'range', min: 0, max: 1, step: 0.05 });
   const color = el('input', { type: 'color' });
-  const offX = el('input', { type: 'number', min: -400, max: 400, step: 1, class: 'grid-num' });
-  const offY = el('input', { type: 'number', min: -400, max: 400, step: 1, class: 'grid-num' });
+  const offX = el('input', { type: 'number', min: -400, max: 400, step: 0.01, class: 'grid-num' });
+  const offY = el('input', { type: 'number', min: -400, max: 400, step: 0.01, class: 'grid-num' });
+  const r2 = (v) => Math.round(v * 100) / 100; // sizes/offsets keep 2 decimals (F-026 calibration)
 
   // Debounced so dragging a slider does not flood the server.
   let pending = {};
@@ -174,15 +176,15 @@ export function init(ctx) {
     sendGrid({ size: Number(sizeRange.value) });
   });
   sizeNum.addEventListener('change', () => {
-    const v = Math.min(400, Math.max(10, Math.round(Number(sizeNum.value) || 70)));
+    const v = Math.min(400, Math.max(10, r2(Number(sizeNum.value) || 70)));
     sizeNum.value = v;
     sizeRange.value = v;
     sendGrid({ size: v });
   });
   opacity.addEventListener('input', () => sendGrid({ opacity: Number(opacity.value) }));
   color.addEventListener('input', () => sendGrid({ color: color.value }));
-  offX.addEventListener('change', () => sendGrid({ offsetX: Math.round(Number(offX.value) || 0) }));
-  offY.addEventListener('change', () => sendGrid({ offsetY: Math.round(Number(offY.value) || 0) }));
+  offX.addEventListener('change', () => sendGrid({ offsetX: r2(Number(offX.value) || 0) }));
+  offY.addEventListener('change', () => sendGrid({ offsetY: r2(Number(offY.value) || 0) }));
 
   gridBody.append(
     el('div', {}, el('label', { class: 'check' }, enabled, 'Show grid'), el('label', { class: 'check' }, snap, 'Snap tokens')),

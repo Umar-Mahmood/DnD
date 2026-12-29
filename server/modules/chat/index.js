@@ -13,6 +13,14 @@
 //   services.chat.ROLL_VISIBILITIES                  -> Set of visibilities a client may pick for a roll
 //   services.chat.prune(roomCode, keep?)             -> rows deleted (history is also pruned
 //                                                       automatically to CHAT_HISTORY_KEEP, default 2000)
+//
+// Cards (F-031): kind 'card' messages carry `card: { type, ... }` (any JSON).
+// What each viewer receives is decided by the module that owns the type:
+//   services.chat.registerCard(type, (message, viewer) => message view | null)
+// (viewer may be null: the public view). Without a registered view a card is
+// sent to nobody (fail closed). services.chat.getCard(roomCode, id) returns the
+// stored message (full card), services.chat.updateCard(roomCode, id, card)
+// stores a new card and sends 'chat:card' (each viewer's own view) to the room.
 
 import { viewFor, canReveal, parseWhisper, VISIBILITIES, ROLL_VISIBILITIES } from './visibility.js';
 
@@ -30,7 +38,7 @@ export function historyKeep(env = process.env) {
   const n = Number.parseInt(env.CHAT_HISTORY_KEEP ?? '', 10);
   return Number.isFinite(n) && n > 0 ? Math.max(HISTORY_SCAN, n) : DEFAULT_KEEP;
 }
-const KINDS = new Set(['text', 'roll', 'emote', 'system']);
+const KINDS = new Set(['text', 'roll', 'emote', 'system', 'card']);
 
 const HELP = [
   'Commands:',
@@ -80,9 +88,10 @@ export function register({ db, rooms, services, events, validate, UserError }) {
 
   // Visibility, recipients and reveal info live in the `data` JSON column next
   // to the roll, so no schema change is needed. Old rows have no `vis`: public.
-  const encode = ({ roll, visibility, to, revealed }) => {
+  const encode = ({ roll, visibility, to, revealed, card }) => {
     const data = {
       ...(roll ? { roll } : {}),
+      ...(card ? { card } : {}),
       ...(visibility && visibility !== 'public' ? { vis: visibility } : {}),
       ...(to?.length ? { to } : {}),
       ...(revealed ? { revealed } : {}),
@@ -99,6 +108,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
       author: row.author_id ? { id: row.author_id, name: row.author_name, role: row.author_role } : null,
       text: row.text,
       ...(data.roll ? { roll: data.roll } : {}),
+      ...(data.card ? { card: data.card } : {}),
       ...(data.vis ? { visibility: data.vis } : {}),
       ...(data.to ? { to: data.to } : {}),
       ...(data.revealed ? { revealed: data.revealed } : {}),
@@ -109,24 +119,40 @@ export function register({ db, rooms, services, events, validate, UserError }) {
    * Send a message to everyone allowed to see it, each getting their own view
    * (full, redacted or nothing). Public messages are a single broadcast.
    */
+  const cardViews = new Map(); // card type -> (message, viewer) => view | null
+
+  /** viewFor() plus the owning module's per-viewer view for cards. */
+  function viewOf(message, viewer) {
+    const base = viewFor(message, viewer);
+    if (!base || message.kind !== 'card') return base;
+    const fn = cardViews.get(message.card?.type);
+    if (!fn) return null;
+    try {
+      return fn(base, viewer ?? null) ?? null;
+    } catch {
+      return null; // a broken view must not leak the full card
+    }
+  }
+
   function deliver(roomCode, event, message) {
-    if ((message.visibility ?? 'public') === 'public') return rooms.emit(roomCode, event, message);
+    if ((message.visibility ?? 'public') === 'public' && message.kind !== 'card') return rooms.emit(roomCode, event, message);
     const room = rooms.getRoom(roomCode);
     if (!room) return;
     for (const player of room.players.values()) {
-      const view = viewFor(message, player);
+      const view = viewOf(message, player);
       if (view) rooms.emitToPlayer(roomCode, player.id, event, view);
     }
   }
 
-  function post(roomCode, { kind = 'text', author = null, text = '', roll = null, visibility = 'public', to = null }) {
+  function post(roomCode, { kind = 'text', author = null, text = '', roll = null, visibility = 'public', to = null, card = null }) {
     if (!KINDS.has(kind)) throw new Error(`Unknown chat message kind "${kind}"`);
     if (!VISIBILITIES.includes(visibility)) throw new Error(`Unknown chat visibility "${visibility}"`);
     if (visibility !== 'public' && !author) throw new Error('A private chat message needs an author');
     if (visibility === 'whisper' && !to?.length) throw new Error('A whisper needs recipients');
+    if ((kind === 'card') !== !!card?.type) throw new Error('A card message needs a card { type } (and only cards have one)');
     const recipients = visibility === 'whisper' ? to.map((p) => ({ id: p.id, name: p.name, role: p.role })) : null;
     const ts = Date.now();
-    const data = encode({ roll, visibility, to: recipients });
+    const data = encode({ roll, visibility, to: recipients, card });
     const { lastInsertRowid } = insert.run(roomCode, ts, kind, author?.id ?? null, author?.name ?? null, author?.role ?? null, text, data);
     const message = {
       id: Number(lastInsertRowid),
@@ -135,6 +161,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
       author: author ? { id: author.id, name: author.name, role: author.role } : null,
       text,
       ...(roll ? { roll } : {}),
+      ...(card ? { card } : {}),
       ...(visibility !== 'public' ? { visibility } : {}),
       ...(recipients ? { to: recipients } : {}),
     };
@@ -149,7 +176,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
     const rows = recent.all(roomCode, Math.max(limit, HISTORY_SCAN));
     const out = [];
     for (const row of rows) {
-      const view = viewFor(toMessage(row), viewer);
+      const view = viewOf(toMessage(row), viewer);
       if (view) out.push(view);
       if (out.length >= limit) break;
     }
@@ -178,7 +205,23 @@ export function register({ db, rooms, services, events, validate, UserError }) {
     history,
     ROLL_VISIBILITIES,
     /** Message as `viewer` may see it (or null), e.g. for acks. */
-    viewFor,
+    viewFor: viewOf,
+    registerCard: (type, fn) => cardViews.set(String(type), fn),
+    getCard(roomCode, id) {
+      const row = byId.get(roomCode, id);
+      const msg = row ? toMessage(row) : null;
+      return msg?.kind === 'card' ? msg : null;
+    },
+    /** Replace a card's data and send everyone their new view of it ('chat:card'). */
+    updateCard(roomCode, id, card) {
+      const row = byId.get(roomCode, id);
+      const msg = row ? toMessage(row) : null;
+      if (msg?.kind !== 'card' || card?.type !== msg.card?.type) return null;
+      setData.run(encode({ visibility: msg.visibility, to: msg.to, revealed: msg.revealed, card }), roomCode, id);
+      const next = { ...msg, card };
+      deliver(roomCode, 'chat:card', next);
+      return next;
+    },
     /** Trim a room's history to the newest `keep` messages (default: CHAT_HISTORY_KEEP). */
     prune: (roomCode, keep) => prune(roomCode, keep === undefined ? KEEP : Math.max(1, Math.floor(keep))),
     historyKeep: KEEP,

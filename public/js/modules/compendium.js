@@ -206,7 +206,7 @@ export function init(ctx) {
 
   // "Monster of the moment": a random stat block from the current results (filters apply).
   const randomBtn = el('button', {
-    class: 'btn btn-ghost btn-sm', type: 'button', text: 'Random', title: 'Monster of the moment: open a random monster from the current results',
+    class: 'btn btn-ghost btn-sm', type: 'button', text: '⚄', 'aria-label': 'Random monster', title: 'Monster of the moment: open a random monster from the current results',
     onclick: () => {
       const m = pickRandom(filterMonsters(allMonsters(), filters));
       if (m) openMonster(m.id);
@@ -263,9 +263,9 @@ export function init(ctx) {
 
   body.append(
     el('div', { class: 'cmp-toolbar' },
-      el('div', { class: 'cmp-search-row' }, searchInput, el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: '+ New', title: 'Create a homebrew monster', onclick: () => openEditor() })),
+      el('div', { class: 'cmp-search-row' }, searchInput, randomBtn, el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: '+ New', title: 'Create a homebrew monster', onclick: () => openEditor() })),
       el('div', { class: 'cmp-filters' }, typeSel, sizeSel, crMinSel, crMaxSel),
-      el('div', { class: 'cmp-filter-row' }, el('div', { class: 'cmp-srcs', role: 'group', 'aria-label': 'Source' }, sourceButtons), countNode, randomBtn, resetBtn)),
+      el('div', { class: 'cmp-filter-row' }, el('div', { class: 'cmp-srcs', role: 'group', 'aria-label': 'Source' }, sourceButtons), countNode, resetBtn)),
     listNode,
     el('div', { class: 'cmp-place' },
       el('div', { class: 'cmp-place-title', text: 'Placing monsters' }),

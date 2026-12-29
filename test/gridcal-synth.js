@@ -19,19 +19,24 @@ function valueNoise(w, h, rand, { cell = 64, octaves = 4 } = {}) {
   const out = new Float32Array(w * h);
   let amp = 1;
   let total = 0;
+  // Rotated, non-integer lattices: value noise on an axis-aligned integer
+  // lattice would itself be a faint grid.
+  const ang = 0.3 + rand();
+  const cos = Math.cos(ang);
+  const sin = Math.sin(ang);
   for (let o = 0; o < octaves; o++) {
-    const c = Math.max(2, cell >> o);
-    const gw = Math.ceil(w / c) + 2;
-    const gh = Math.ceil(h / c) + 2;
-    const lattice = new Float32Array(gw * gh);
+    const c = Math.max(2.37, (cell / 2 ** o) * 1.013);
+    const pad = Math.ceil((w + h) / c) + 4;
+    const gw = 2 * pad;
+    const lattice = new Float32Array(gw * gw);
     for (let i = 0; i < lattice.length; i++) lattice[i] = rand();
     for (let y = 0; y < h; y++) {
-      const fy = y / c;
-      const iy = Math.floor(fy);
-      const ty = fy - iy;
-      const sy = ty * ty * (3 - 2 * ty);
       for (let x = 0; x < w; x++) {
-        const fx = x / c;
+        const fx = (x * cos - y * sin) / c + pad;
+        const fy = (x * sin + y * cos) / c + pad;
+        const iy = Math.floor(fy);
+        const ty = fy - iy;
+        const sy = ty * ty * (3 - 2 * ty);
         const ix = Math.floor(fx);
         const tx = fx - ix;
         const sx = tx * tx * (3 - 2 * tx);

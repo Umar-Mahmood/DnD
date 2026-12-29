@@ -1,0 +1,159 @@
+/* Mobile & touch (F-015). Body classes set by js/modules/mobile.js:
+ *   mob-touch      a touch screen is present (tool dock, no hover-only controls)
+ *   mob-coarse     the primary pointer is a finger (44 px tap targets)
+ *   mob-sheet      narrow portrait layout: the side panel is a bottom sheet
+ *   mob-phone      phone size: floating windows become full-screen sheets
+ *   mob-landscape  phone in landscape: the panel stays a side drawer
+ *   mob-kb         the on-screen keyboard is open
+ *   mob-window-open a full-screen window covers the table (phone)
+ */
+
+/* ---------- page height follows the visual viewport (iOS keyboard) ---------- */
+.table-page { height: var(--app-h, 100dvh); }
+.board-canvas { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+
+/* ---------- safe areas (notches, home indicator) ---------- */
+.table-page .topbar {
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
+  height: calc(54px + env(safe-area-inset-top));
+}
+.table-page .side-panel { padding-bottom: env(safe-area-inset-bottom); }
+.table-page .toasts { top: calc(64px + env(safe-area-inset-top)); }
+
+/* ---------- bottom sheet ---------- */
+.mob-handle { display: none; }
+.mob-sheet .table-layout { position: relative; display: block; background: #0c0a08; }
+.mob-sheet .board { position: absolute; left: 0; right: 0; top: 0; bottom: var(--mob-board-inset, 46%); }
+.mob-sheet .side-panel {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; width: auto; height: 46%;
+  border-top: 1px solid var(--line-gold); border-radius: 16px 16px 0 0;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55);
+  transition: height 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow: hidden;
+}
+.mob-sheet .side-panel.mob-dragging { transition: none; }
+.mob-sheet .mob-handle {
+  flex: none; display: flex; align-items: center; justify-content: center; height: 24px;
+  touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent;
+}
+.mob-sheet .mob-handle:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; border-radius: 12px; }
+.mob-grip { width: 46px; height: 5px; border-radius: 3px; background: rgba(212, 169, 55, 0.45); }
+.mob-sheet .side-panel.mob-dragging .mob-grip { background: var(--gold); }
+.mob-sheet .tabs { padding-top: 0; touch-action: pan-x; scrollbar-width: none; overscroll-behavior-x: contain; }
+.mob-sheet .tabs::-webkit-scrollbar { display: none; }
+.mob-sheet .tab { flex: none; }
+.mob-sheet .side-panel[data-snap='peek'] .tab-panels { visibility: hidden; }
+.mob-sheet .tab-panel { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.mob-sheet.panel-collapsed .side-panel { display: flex; }
+
+/* ---------- phone in landscape: side drawer, slim top bar ---------- */
+@media (max-width: 900px) {
+  .mob-landscape .table-layout { flex-direction: row; }
+  .mob-landscape .side-panel { width: min(360px, 46vw); height: auto; border-top: 0; border-left: 1px solid var(--line); }
+  .mob-landscape .topbar { height: calc(44px + env(safe-area-inset-top)); }
+}
+
+/* ---------- full-screen windows on phones ---------- */
+.mob-phone .shw,
+.mob-phone .jr-win,
+.mob-phone .cmp-window {
+  position: fixed !important; left: 0 !important; top: 0 !important; right: 0 !important; bottom: auto !important;
+  width: 100vw !important; height: var(--app-h, 100dvh) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+  border: 0 !important; border-radius: 0 !important; resize: none !important;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  animation: mob-sheet-in 0.18s ease-out;
+}
+@keyframes mob-sheet-in { from { transform: translateY(24px); opacity: 0.6; } }
+.mob-phone .shw [aria-label='Maximise'] { display: none; }
+.mob-phone .shw-head, .mob-phone .jr-win-head, .mob-phone .cmp-win-bar { cursor: default; touch-action: auto; }
+/* Tablets: windows still float, but always fit and can be dragged by touch. */
+.mob-touch .shw-head, .mob-touch .jr-win-head, .mob-touch .cmp-win-bar { touch-action: none; }
+.mob-phone .shw-head, .mob-phone .jr-win-head, .mob-phone .cmp-win-bar { touch-action: manipulation; }
+@media (max-width: 900px) {
+  .jr-win { right: 12px; }
+}
+
+/* ---------- token menus become bottom action sheets on phones ---------- */
+.mob-phone .ts-popover,
+.mob-phone .sl-menu {
+  position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+  width: auto !important; max-height: 72dvh; z-index: 900;
+  border-radius: 16px 16px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+
+/* ---------- thumb tool dock + tool action bar ---------- */
+.mob-tooldock { display: none; }
+.mob-touch .mob-tooldock {
+  position: absolute; z-index: 3; left: max(10px, env(safe-area-inset-left)); bottom: 12px;
+  display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; pointer-events: none;
+}
+.mob-touch .mob-tooldock > * { pointer-events: auto; }
+.mob-touch .mob-tooldock .measure-dock,
+.mob-touch .mob-tooldock .draw-dock { position: static; left: auto; top: auto; }
+.mob-touch .measure-dock { align-items: flex-end; }
+.mob-touch .draw-dock { align-items: flex-end; }
+.mob-touch .measure-tool-btn kbd, .mob-touch .draw-toggle kbd, .mob-touch .draw-btn kbd { display: none; }
+.mob-touch .board-controls { top: auto; bottom: 12px; right: max(10px, env(safe-area-inset-right)); }
+.mob-touch .measure-hint, .mob-touch .draw-hint { bottom: 70px; }
+
+.mob-toolbar {
+  position: absolute; z-index: 4; left: 50%; bottom: 12px; transform: translateX(-50%);
+  display: flex; gap: 6px; padding: 5px; border-radius: 999px;
+  background: rgba(20, 16, 12, 0.94); border: 1px solid var(--line-gold); box-shadow: var(--shadow);
+}
+.mob-toolbar[hidden], .mob-tool-btn[hidden] { display: none; }
+.mob-tool-btn {
+  min-height: 44px; min-width: 64px; padding: 0 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+  font: 600 0.88rem var(--font-body); white-space: nowrap; touch-action: manipulation;
+}
+.mob-tool-btn.is-primary { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: #1b1308; border-color: var(--gold-hi); }
+.mob-tool-btn:active { transform: scale(0.96); }
+
+/* ---------- large tap targets for fingers ---------- */
+.mob-coarse .btn,
+.mob-coarse .tab,
+.mob-coarse select,
+.mob-coarse .mob-handle + .tabs .tab,
+.mob-coarse input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']) { min-height: 44px; }
+.mob-coarse .btn-icon, .mob-coarse .jr-icon-btn { min-width: 44px; min-height: 44px; }
+.mob-coarse .jr-icon-btn { width: 44px; height: 44px; }
+.mob-coarse .topbar .btn { min-width: 44px; }
+.mob-coarse .code-chip { min-height: 40px; }
+.mob-coarse .tab { padding: 10px 12px; }
+.mob-coarse .board-controls .btn,
+.mob-coarse .measure-tool-btn,
+.mob-coarse .measure-shape-btn,
+.mob-coarse .draw-toggle,
+.mob-coarse .draw-btn { width: 44px; height: 44px; min-height: 44px; }
+.mob-coarse input[type='checkbox'], .mob-coarse input[type='radio'] { width: 22px; height: 22px; min-height: 22px; }
+.mob-coarse input[type='range'] { min-height: 44px; }
+.mob-coarse .check { min-height: 44px; }
+.mob-coarse summary { min-height: 44px; display: flex; align-items: center; }
+.mob-coarse .mode-btn { min-height: 44px; padding: 0 12px; }
+.mob-coarse .dice-mod { min-height: 44px; }
+/* iOS zooms into fields with text under 16 px when they get focus. */
+.mob-coarse input, .mob-coarse select, .mob-coarse textarea { font-size: max(16px, 1em); }
+/* Dice tray: big enough to hit, not giant on tablets. */
+.mob-sheet .dice-tray { grid-template-columns: repeat(7, minmax(0, 64px)); justify-content: space-between; }
+
+/* ---------- no hover-only controls on touch ---------- */
+@media (hover: none) {
+  .whisper-reply { opacity: 1; }
+  .cmp-row-add { opacity: 1; }
+}
+.mob-touch .whisper-reply { opacity: 1; }
+
+/* ---------- keyboard open: keep the input in view, drop map chrome ---------- */
+.mob-kb .board-controls, .mob-kb .mob-tooldock, .mob-kb .mob-toolbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mob-sheet .side-panel { transition: none; }
+  .mob-phone .shw, .mob-phone .jr-win, .mob-phone .cmp-window { animation: none; }
+}

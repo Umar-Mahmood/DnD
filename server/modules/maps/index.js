@@ -44,6 +44,7 @@ export const MAX_MAPS = 50;
 const MAX_MAP_BYTES = 20 * 1024 * 1024;
 
 export const DEFAULT_GRID = Object.freeze({ enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 });
+const round2 = (v) => Math.round(v * 100) / 100;
 const INITIAL = { maps: [], activeId: null, views: {}, gmViews: {}, grid: { ...DEFAULT_GRID } };
 
 export function register({ app, rooms, uploads, events, services, validate, UserError, log }) {
@@ -245,11 +246,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
       const g = gridOf(s, map);
       if ('enabled' in data) g.enabled = validate.bool(data.enabled);
       if ('snap' in data) g.snap = validate.bool(data.snap);
-      if ('size' in data) g.size = validate.clampInt(data.size, 10, 400, { field: 'grid size' });
+      // Size and offsets keep 2 decimals: calibrated cells are rarely whole pixels (F-026).
+      if ('size' in data) g.size = round2(validate.clampNumber(data.size, 10, 400, { field: 'grid size' }));
       if ('color' in data) g.color = validate.cleanColor(data.color, g.color);
       if ('opacity' in data) g.opacity = validate.clampNumber(data.opacity, 0, 1, { field: 'grid opacity' });
-      if ('offsetX' in data) g.offsetX = validate.clampInt(data.offsetX, -400, 400, { field: 'grid offset' });
-      if ('offsetY' in data) g.offsetY = validate.clampInt(data.offsetY, -400, 400, { field: 'grid offset' });
+      if ('offsetX' in data) g.offsetX = round2(validate.clampNumber(data.offsetX, -400, 400, { field: 'grid offset' }));
+      if ('offsetY' in data) g.offsetY = round2(validate.clampNumber(data.offsetY, -400, 400, { field: 'grid offset' }));
       if (map) map.grid = g;
       else s.grid = g;
     });

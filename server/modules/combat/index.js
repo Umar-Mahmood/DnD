@@ -1,0 +1,752 @@
+// Combat automation (F-031): target -> attack roll vs AC -> one-click damage,
+// saving-throw effects from AoE templates, concentration checks and undo.
+//
+// Targeting is session state (memory only): each player has a set of targeted
+// tokens and, optionally, the token they target from (their attacker).
+//
+// Results are rich chat cards (chat kind 'card', type 'combat'). The stored
+// card holds everything; each viewer gets their own view of it (cardView):
+//   - a target appears only to players who could see that token when the card
+//     was made (services.tokens.canSee, snapshot in `seen`), the attacker's name
+//     likewise ("An unseen creature" otherwise). A card with no target the
+//     viewer may see is not sent to them at all (unless they made it).
+//   - a target's AC goes only to players who know it (the sheetlink rule: own
+//     token, or a viewable linked sheet whose HP bar they see); everyone else
+//     gets "Hit" / "Miss" only.
+//   - NPC saving throws and concentration checks (rolled by the GM) show only
+//     success / failure to players. HP never appears on a card.
+//   - GM "secret" cards go to GMs only. Defence suggestions (resist/vuln/immune
+//     parsed from NPC sheets) are GM-only.
+//
+// State (rooms ns "combat"):
+//   { settings: { enabled, playersApply, concentration },
+//     concentration: { [tokenId]: { spell, at } },
+//     undo: [{ id, msgId, tokenId, hpLost, tempLost, conc?, by, at }] }   (newest last, bounded)
+//
+// Socket events (client -> server):
+//   combat:settings   { enabled?, playersApply?, concentration? }            GM
+//   combat:target     { tokenIds, sourceId? }        replace my targets (visible tokens on my scene)
+//   combat:options    { tokenId }                    attacks / spells / save bonuses of a token I control
+//   combat:attack     { attackerId, targetIds?, attackId? | custom: { name, toHit, damage, damageType },
+//                       mode?, secret? (GM) }
+//   combat:save       { sourceId?, targetIds? | templateId, ability, dc, damage?, damageType?, half?,
+//                       label?, concentration?, secret? (GM) }
+//   combat:roll       { messageId, tokenId? | npcs: true, mode? }   save / concentration roll for a target
+//   combat:resolve    { messageId, tokenId, hit? | success? }       GM: mark an unknown hit / a save by hand
+//   combat:apply      { messageId, tokenId, mult? }                 apply damage to one target
+//   combat:applyAll   { messageId, mult? }                          every target not applied yet
+//   combat:undo       {}                                             undo my (GM: anyone's) last application
+//   combat:concentrate { tokenId, spell? | null }                    start / end concentration
+// Server -> client: combat:state { settings, concentration, targets, undo } (per player),
+//   combat:prompt { messageId, kind, tokenId, name, ability, dc, title } (to the player who must roll).
+//
+// services.combat: { settings(code), concentration(code), targetsOf(code, playerId) }
+
+import crypto from 'node:crypto';
+import {
+  ABILITY_KEYS,
+  MODES,
+  MULTIPLIERS,
+  LIMITS,
+  DAMAGE_RE,
+  abilityShort,
+  attackOutcome,
+  concentrationDC,
+  critExpression,
+  d20For,
+  finalDamage,
+  parseDefenses,
+  suggestMultiplier,
+  tokenInTemplate,
+  withMod,
+} from '../../../public/js/modules/combat-rules.js';
+
+export const order = 160; // after tokens, tokenstatus, sheets, sheetlink (130), lighting (150)
+
+const NS = 'combat';
+const CARD = 'combat';
+export const DEFAULT_SETTINGS = Object.freeze({ enabled: true, playersApply: true, concentration: true });
+const ACTIVE_LAYERS = new Set(['tokens', 'gm']); // map/object layer tokens are scenery
+
+export function register({ rooms, services, events, validate, UserError }) {
+  const isGM = (p) => rooms.isGM(p);
+  const tokensState = (code) => rooms.getState(code, 'tokens', null) ?? {};
+  const canSee = (code, token, player) => services.tokens?.canSee?.(code, token, player) ?? true;
+  const mapOf = (code, player) => services.maps?.viewOf?.(code, player) ?? rooms.getState(code, 'maps', null)?.activeId ?? null;
+
+  const state = (code) => {
+    const s = rooms.getState(code, NS, null) ?? {};
+    return {
+      settings: { ...DEFAULT_SETTINGS, ...s.settings },
+      concentration: s.concentration ?? {},
+      undo: Array.isArray(s.undo) ? s.undo : [],
+    };
+  };
+  const mutate = (code, fn) =>
+    rooms.mutate(code, NS, {}, (s) => {
+      s.settings ??= {};
+      s.concentration ??= {};
+      s.undo ??= [];
+      fn(s);
+    });
+  const settings = (code) => state(code).settings;
+  const requireEnabled = (code) => {
+    if (!settings(code).enabled) throw new UserError('Combat automation is turned off for this campaign');
+  };
+
+  const isNpc = (code, token) => !token.ownerId || isGM(rooms.getRoom(code)?.players.get(token.ownerId));
+  const controls = (code, player, token) => isGM(player) || (!!token.ownerId && token.ownerId === player.id);
+
+  function findToken(code, id, player, field = 'token') {
+    const token = tokensState(code)[validate.cleanId(id, field)];
+    if (!token || (player && !canSee(code, token, player))) throw new UserError('Token not found', 404);
+    return token;
+  }
+
+  // ------------------------------------------------------------- sheets
+  const sheetData = (code, tokenId) => {
+    const sheetId = services.sheetlink?.sheetOf?.(code, tokenId);
+    return sheetId ? (services.sheets?.get(code, sheetId)?.data ?? null) : null;
+  };
+  const derived = (data) => (data && services.sheets?.derive ? services.sheets.derive(data) : null);
+
+  /** Who knows this token's AC (the sheetlink rule): its owner, or a viewer of its sheet who sees its HP bar. */
+  function knowsAc(code, token, player) {
+    if (isGM(player)) return true;
+    if (token.ownerId && token.ownerId === player.id) return true;
+    const sheetId = services.sheetlink?.sheetOf?.(code, token.id);
+    if (!sheetId || !services.sheets?.canView(code, sheetId, player)) return false;
+    const show = services.tokenstatus?.get?.(code, token.id)?.show ?? 'owner';
+    return show === 'all';
+  }
+
+  /** Non-GM players who may see a token (snapshot for the card). */
+  function seenBy(code, token) {
+    const room = rooms.getRoom(code);
+    if (!room) return [];
+    return [...room.players.values()].filter((p) => !isGM(p) && canSee(code, token, p)).map((p) => p.id);
+  }
+
+  function targetEntry(code, token, { ac = undefined } = {}) {
+    const room = rooms.getRoom(code);
+    const players = [...(room?.players.values() ?? [])].filter((p) => !isGM(p));
+    const seen = seenBy(code, token);
+    const data = sheetData(code, token.id);
+    return {
+      tokenId: token.id,
+      name: token.name,
+      seen,
+      acSeen: ac === undefined ? undefined : players.filter((p) => seen.includes(p.id) && knowsAc(code, token, p)).map((p) => p.id),
+      ac: ac === undefined ? undefined : (services.sheetlink?.acOf?.(code, token.id) ?? null),
+      npc: isNpc(code, token),
+      ownerId: token.ownerId ?? null,
+      defenses: data ? parseDefenses(data.features) : null,
+      applied: null,
+    };
+  }
+
+  // ------------------------------------------------------------- targets (memory)
+  const targets = new Map(); // code -> Map(playerId -> { sourceId, ids: [] })
+  const roomTargets = (code) => {
+    let m = targets.get(code);
+    if (!m) targets.set(code, (m = new Map()));
+    return m;
+  };
+
+  /** What one player may know about everyone's targets: both ends must be visible to them. */
+  function targetsView(code, player) {
+    const tokens = tokensState(code);
+    const room = rooms.getRoom(code);
+    const out = [];
+    for (const [pid, t] of roomTargets(code)) {
+      const mine = pid === player.id;
+      const source = t.sourceId ? tokens[t.sourceId] : null;
+      if (t.sourceId && (!source || (!mine && !canSee(code, source, player)))) {
+        if (!mine) continue;
+      }
+      const ids = t.ids.filter((id) => tokens[id] && canSee(code, tokens[id], player));
+      if (!ids.length) continue;
+      out.push({ by: pid, name: room?.players.get(pid)?.name ?? '', sourceId: source ? source.id : null, ids });
+    }
+    return out;
+  }
+
+  function concentrationView(code, player) {
+    const tokens = tokensState(code);
+    const out = {};
+    for (const [tokenId, c] of Object.entries(state(code).concentration)) {
+      const token = tokens[tokenId];
+      if (!token || !canSee(code, token, player)) continue;
+      out[tokenId] = controls(code, player, token) ? { spell: c.spell } : {};
+    }
+    return out;
+  }
+
+  function undoCount(code, player) {
+    return state(code).undo.filter((u) => isGM(player) || u.by === player.id).length;
+  }
+
+  const viewState = (code, player) => ({
+    settings: settings(code),
+    concentration: concentrationView(code, player),
+    targets: targetsView(code, player),
+    undo: undoCount(code, player),
+  });
+
+  function broadcast(code) {
+    const room = rooms.getRoom(code);
+    if (!room) return;
+    for (const pid of new Set(room.members.values())) {
+      const player = room.players.get(pid);
+      if (player) rooms.emitToPlayer(code, pid, 'combat:state', viewState(code, player));
+    }
+  }
+  const pending = new Set();
+  function scheduleBroadcast(code) {
+    if (pending.has(code)) return;
+    pending.add(code);
+    queueMicrotask(() => {
+      pending.delete(code);
+      broadcast(code);
+    });
+  }
+
+  // ------------------------------------------------------------- cards
+  function permsFor(card, viewer) {
+    const vid = viewer?.id ?? null;
+    const gm = !!viewer && isGM(viewer);
+    const code = card.room;
+    const s = code ? settings(code) : DEFAULT_SETTINGS;
+    const apply = card.kind !== 'concentration' && (gm || (s.playersApply && card.by === vid && !!vid));
+    const roll = [];
+    if (card.kind === 'save' || card.kind === 'concentration') {
+      for (const t of card.targets) {
+        if (t.save) continue;
+        if (gm ? true : !t.npc && t.ownerId === vid && !!vid) roll.push(t.tokenId);
+      }
+    }
+    return { apply, roll, resolve: gm };
+  }
+
+  function redactTarget(t, card, vid) {
+    const out = { tokenId: t.tokenId, name: t.name, applied: t.applied };
+    if (card.kind === 'attack') {
+      Object.assign(out, { attack: t.attack, hit: t.hit, crit: t.crit, fumble: t.fumble, damage: t.damage ?? null });
+      if (t.acSeen?.includes(vid)) out.ac = t.ac;
+    }
+    if (card.kind === 'save' || card.kind === 'concentration') {
+      if (t.save) out.save = t.npc ? { success: t.save.success } : t.save;
+      if (card.kind === 'concentration') Object.assign(out, { dc: t.dc, damage: t.damage, dropped: t.dropped });
+    }
+    return out;
+  }
+
+  /** A card as `viewer` may see it (see the header). */
+  function cardView(msg, viewer) {
+    const c = msg.card;
+    if (!c || c.type !== CARD || !Array.isArray(c.targets)) return null;
+    const { room: _room, ...stored } = c;
+    if (viewer && isGM(viewer)) {
+      const targetsOut = c.targets.map(({ seen: _s, acSeen: _a, defenses, ...t }) => ({
+        ...t,
+        suggest: c.kind === 'concentration' ? null : suggestMultiplier(defenses, c.damageType),
+      }));
+      return { ...msg, card: { ...stored, targets: targetsOut, perm: permsFor(c, viewer) } };
+    }
+    if (c.secret) return null;
+    const vid = viewer?.id ?? null;
+    const visible = c.targets.filter((t) => vid && t.seen.includes(vid)).map((t) => redactTarget(t, c, vid));
+    if (!visible.length && (c.by !== vid || !vid)) return null;
+    const sourceSeen = !!c.source && (c.source.ownerId === vid || c.source.seen.includes(vid));
+    const card = {
+      type: CARD,
+      v: c.v,
+      kind: c.kind,
+      by: c.by,
+      title: c.title,
+      mode: c.mode,
+      ability: c.ability,
+      dc: c.dc,
+      half: c.half,
+      damageType: c.damageType,
+      damageRoll: c.damageRoll ?? null,
+      source: c.source ? (sourceSeen ? { tokenId: c.source.tokenId, name: c.source.name } : { name: 'An unseen creature' }) : null,
+      targets: visible,
+      perm: permsFor(c, viewer),
+    };
+    return { ...msg, card };
+  }
+  services.chat?.registerCard?.(CARD, cardView);
+
+  function postCard(code, player, card, text) {
+    if (!services.chat?.post) throw new UserError('Chat is not available', 503);
+    const full = { type: CARD, v: 1, room: code, by: player.id, ...card };
+    const message = services.chat.post(code, { kind: 'card', author: player, text, card: full });
+    return { messageId: message.id, message: services.chat.viewFor(message, player) };
+  }
+
+  function loadCard(code, messageId, kinds) {
+    const id = validate.clampInt(messageId, 1, Number.MAX_SAFE_INTEGER, { field: 'message' });
+    const msg = services.chat?.getCard?.(code, id);
+    if (!msg || msg.card?.type !== CARD || (kinds && !kinds.includes(msg.card.kind))) throw new UserError('That combat card no longer exists', 404);
+    return msg;
+  }
+  /** Would `player` see this card (and the target)? Unknown cards and targets are 404s. */
+  function cardTarget(msg, player, tokenId) {
+    const view = cardView(msg, player);
+    if (!view) throw new UserError('That combat card no longer exists', 404);
+    const id = validate.cleanId(tokenId, 'token');
+    const t = msg.card.targets.find((x) => x.tokenId === id);
+    if (!t || !view.card.targets.some((x) => x.tokenId === id)) throw new UserError('Token not found', 404);
+    return t;
+  }
+  const saveCard = (code, msg) => services.chat.updateCard(code, msg.id, msg.card);
+  const ackView = (code, msg, player) => services.chat.viewFor({ ...msg }, player);
+
+  const roll = (expr) => {
+    if (!services.dice) throw new UserError('Dice are not available', 503);
+    return services.dice.roll(expr);
+  };
+  const cleanMode = (m) => (MODES.includes(m) ? m : 'normal');
+  const cleanDamage = (v, field = 'damage') => {
+    if (v === undefined || v === null || v === '') return '';
+    const s = validate.cleanString(v, { max: LIMITS.damageExpr, allowEmpty: true, field }).replace(/\s+/g, '');
+    if (!DAMAGE_RE.test(s)) throw new UserError(`Invalid ${field} dice`);
+    if (s) roll(s); // throws a readable error for a bad expression
+    return s;
+  };
+  const cleanType = (v) => validate.cleanString(v ?? '', { max: 20, allowEmpty: true, field: 'damage type' });
+
+  /** Tokens for an action: explicit ids, or my current targets. Visible, active-layer tokens on my scene. */
+  function resolveTargets(code, player, ids, { mapId }) {
+    const list = Array.isArray(ids) ? ids : (roomTargets(code).get(player.id)?.ids ?? []);
+    if (list.length > LIMITS.targets) throw new UserError(`At most ${LIMITS.targets} targets`);
+    const tokens = tokensState(code);
+    const out = [];
+    for (const raw of list) {
+      const token = tokens[validate.cleanId(raw, 'target')];
+      if (!token || !canSee(code, token, player)) throw new UserError('Target not found', 404);
+      if (mapId !== undefined && token.mapId !== mapId) throw new UserError('Targets must be on the same scene');
+      if (!out.includes(token)) out.push(token);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------- options
+  function optionsOf(code, token) {
+    const data = sheetData(code, token.id);
+    const x = derived(data);
+    if (!data || !x) return { linked: false, attacks: [], spells: [], saves: null, spellDC: null };
+    const attacks = data.attacks.map((a) => ({
+      id: a.id,
+      name: a.name,
+      kind: 'weapon',
+      toHit: x.attacks[a.id]?.toHit ?? 0,
+      damage: x.attacks[a.id]?.damage ?? '',
+      damageType: a.damageType,
+      range: a.range,
+    }));
+    const spells = [];
+    for (const s of data.spells) {
+      if (s.attack && x.spellAttack !== null) {
+        attacks.push({ id: s.id, name: s.name, kind: 'spell', toHit: x.spellAttack, damage: s.roll, damageType: '', concentration: s.concentration });
+      } else if (s.roll) spells.push({ id: s.id, name: s.name, level: s.level, roll: s.roll, concentration: s.concentration });
+    }
+    return { linked: true, attacks, spells, saves: x.saves, spellDC: x.spellDC };
+  }
+
+  const saveBonus = (code, tokenId, ability) => derived(sheetData(code, tokenId))?.saves?.[ability] ?? 0;
+
+  function setConcentration(code, tokenId, spell) {
+    mutate(code, (s) => {
+      if (spell === null) delete s.concentration[tokenId];
+      else s.concentration[tokenId] = { spell: String(spell).slice(0, LIMITS.label), at: Date.now() };
+    });
+    scheduleBroadcast(code);
+  }
+
+  // ------------------------------------------------------------- handlers
+  rooms.on('combat:settings', { gm: true, rate: 5 }, ({ room, data }) => {
+    mutate(room.code, (s) => {
+      for (const k of Object.keys(DEFAULT_SETTINGS)) if (data[k] !== undefined) s.settings[k] = validate.bool(data[k]);
+    });
+    broadcast(room.code);
+    return { settings: settings(room.code) };
+  });
+
+  rooms.on('combat:target', { rate: 15 }, ({ room, player, data }) => {
+    const code = room.code;
+    if (!Array.isArray(data.tokenIds)) throw new UserError('tokenIds must be a list');
+    const tokens = resolveTargets(code, player, data.tokenIds, { mapId: mapOf(code, player) });
+    let sourceId = null;
+    if (data.sourceId) {
+      const src = findToken(code, data.sourceId, player, 'source');
+      if (controls(code, player, src)) sourceId = src.id;
+    }
+    if (tokens.length) roomTargets(code).set(player.id, { sourceId, ids: tokens.map((t) => t.id) });
+    else roomTargets(code).delete(player.id);
+    scheduleBroadcast(code);
+    return { tokenIds: tokens.map((t) => t.id), sourceId };
+  });
+
+  rooms.on('combat:options', { rate: 10 }, ({ room, player, data }) => {
+    const token = findToken(room.code, data.tokenId, player);
+    if (!controls(room.code, player, token)) throw new UserError('You do not control that token', 403);
+    return optionsOf(room.code, token);
+  });
+
+  rooms.on('combat:attack', { rate: 4 }, ({ room, player, data }) => {
+    const code = room.code;
+    requireEnabled(code);
+    const attacker = findToken(code, data.attackerId, player, 'attacker');
+    if (!controls(code, player, attacker)) throw new UserError('You do not control that token', 403);
+    const targetsList = resolveTargets(code, player, data.targetIds, { mapId: attacker.mapId });
+    if (!targetsList.length) throw new UserError('Target a token first');
+    const mode = cleanMode(data.mode);
+
+    let attack;
+    if (data.attackId) {
+      const id = validate.cleanId(data.attackId, 'attack');
+      attack = optionsOf(code, attacker).attacks.find((a) => a.id === id);
+      if (!attack) throw new UserError('That attack is not on the linked sheet', 404);
+    } else {
+      const c = validate.asObject(data.custom, 'custom attack');
+      attack = {
+        name: validate.cleanString(c.name ?? 'Attack', { max: LIMITS.label, allowEmpty: true }) || 'Attack',
+        toHit: validate.clampInt(c.toHit ?? 0, -20, 30, { field: 'to hit' }),
+        damage: cleanDamage(c.damage),
+        damageType: cleanType(c.damageType),
+      };
+    }
+    const damageExpr = attack.damage ? cleanDamage(attack.damage) : '';
+    const attackExpr = withMod(d20For(mode), attack.toHit);
+
+    const rows = targetsList.map((token) => {
+      const t = targetEntry(code, token, { ac: null });
+      t.attack = roll(attackExpr);
+      Object.assign(t, attackOutcome(t.attack, t.ac));
+      t.damage = damageExpr && t.hit !== false ? roll(t.crit ? critExpression(damageExpr) : damageExpr) : null;
+      return t;
+    });
+    if (attack.concentration) setConcentration(code, attacker.id, attack.name);
+    const card = {
+      kind: 'attack',
+      title: attack.name,
+      mode,
+      toHit: attack.toHit,
+      damageExpr,
+      damageType: attack.damageType || '',
+      secret: isGM(player) && validate.bool(data.secret ?? false),
+      source: { tokenId: attacker.id, name: attacker.name, ownerId: attacker.ownerId ?? null, seen: seenBy(code, attacker) },
+      targets: rows,
+    };
+    return postCard(code, player, card, `Attack: ${attack.name}`);
+  });
+
+  rooms.on('combat:save', { rate: 4 }, ({ room, player, data }) => {
+    const code = room.code;
+    requireEnabled(code);
+    let source = null;
+    if (data.sourceId) {
+      source = findToken(code, data.sourceId, player, 'source');
+      if (!controls(code, player, source)) throw new UserError('You do not control that token', 403);
+    }
+    const mapId = source ? source.mapId : mapOf(code, player);
+    let list;
+    if (data.templateId) {
+      const tpl = rooms.getState(code, 'measure', null)?.templates?.[validate.cleanId(data.templateId, 'template')];
+      if (!tpl || (!isGM(player) && tpl.ownerId !== player.id) || tpl.mapId !== mapId) throw new UserError('Template not found', 404);
+      const grid = services.maps?.gridOf?.(code, tpl.mapId);
+      const fps = services.measure?.settings?.(code, tpl.mapId)?.feetPerSquare ?? 5;
+      list = Object.values(tokensState(code)).filter(
+        (t) => t.mapId === tpl.mapId && ACTIVE_LAYERS.has(t.layer ?? 'tokens') && canSee(code, t, player) && tokenInTemplate(tpl, t, grid, fps)
+      );
+      if (list.length > LIMITS.targets) list = list.slice(0, LIMITS.targets);
+    } else list = resolveTargets(code, player, data.targetIds, { mapId });
+    if (!list.length) throw new UserError('No creatures to affect');
+
+    if (!ABILITY_KEYS.includes(data.ability)) throw new UserError('Pick a saving throw ability');
+    const dc = validate.clampInt(data.dc, 1, 40, { field: 'DC' });
+    const damageExpr = cleanDamage(data.damage);
+    const title = validate.cleanString(data.label ?? '', { max: LIMITS.label, allowEmpty: true }) || `${abilityShort(data.ability)} save`;
+    const card = {
+      kind: 'save',
+      title,
+      ability: data.ability,
+      dc,
+      half: data.half === undefined ? true : validate.bool(data.half),
+      damageExpr,
+      damageType: cleanType(data.damageType),
+      damageRoll: damageExpr ? roll(damageExpr) : null,
+      secret: isGM(player) && validate.bool(data.secret ?? false),
+      source: source ? { tokenId: source.id, name: source.name, ownerId: source.ownerId ?? null, seen: seenBy(code, source) } : null,
+      targets: list.map((token) => ({ ...targetEntry(code, token), save: null })),
+    };
+    if (source && validate.bool(data.concentration ?? false)) setConcentration(code, source.id, title);
+    const res = postCard(code, player, card, `${title} (DC ${dc})`);
+    if (!card.secret) promptOwners(code, res.messageId, card);
+    return res;
+  });
+
+  /** Tell the players who own targets of a save / concentration card to roll. */
+  function promptOwners(code, messageId, card) {
+    for (const t of card.targets) {
+      if (t.npc || !t.ownerId || t.save) continue;
+      rooms.emitToPlayer(code, t.ownerId, 'combat:prompt', {
+        messageId,
+        kind: card.kind,
+        tokenId: t.tokenId,
+        name: t.name,
+        ability: card.kind === 'concentration' ? 'con' : card.ability,
+        dc: card.kind === 'concentration' ? t.dc : card.dc,
+        title: card.title,
+      });
+    }
+  }
+
+  function rollSave(code, card, t, mode) {
+    const ability = card.kind === 'concentration' ? 'con' : card.ability;
+    const dc = card.kind === 'concentration' ? t.dc : card.dc;
+    const r = roll(withMod(d20For(mode), saveBonus(code, t.tokenId, ability)));
+    t.save = { roll: r, total: r.total, success: r.total >= dc, mode };
+    if (card.kind === 'concentration' && !t.save.success) {
+      t.dropped = true;
+      if (state(code).concentration[t.tokenId]) setConcentration(code, t.tokenId, null);
+    }
+  }
+
+  rooms.on('combat:roll', { rate: 6 }, ({ room, player, data }) => {
+    const code = room.code;
+    const msg = loadCard(code, data.messageId, ['save', 'concentration']);
+    const mode = cleanMode(data.mode);
+    const rolled = [];
+    if (data.npcs) {
+      if (!isGM(player)) throw new UserError('Only the GM rolls for NPCs', 403);
+      for (const t of msg.card.targets) {
+        if (!t.npc || t.save) continue;
+        rollSave(code, msg.card, t, mode);
+        rolled.push(t.tokenId);
+      }
+    } else {
+      const t = cardTarget(msg, player, data.tokenId);
+      if (!permsFor(msg.card, player).roll.includes(t.tokenId)) throw new UserError(t.save ? 'Already rolled' : 'You cannot roll for that creature', t.save ? 409 : 403);
+      rollSave(code, msg.card, t, mode);
+      rolled.push(t.tokenId);
+    }
+    if (rolled.length) saveCard(code, msg);
+    return { rolled, message: ackView(code, msg, player) };
+  });
+
+  rooms.on('combat:resolve', { gm: true, rate: 10 }, ({ room, player, data }) => {
+    const code = room.code;
+    const msg = loadCard(code, data.messageId, ['attack', 'save', 'concentration']);
+    const t = cardTarget(msg, player, data.tokenId);
+    if (msg.card.kind === 'attack') {
+      t.hit = validate.bool(data.hit);
+      if (t.hit && !t.damage && msg.card.damageExpr) t.damage = roll(t.crit ? critExpression(msg.card.damageExpr) : msg.card.damageExpr);
+    } else {
+      const success = validate.bool(data.success);
+      t.save = { success, manual: true };
+      if (msg.card.kind === 'concentration' && !success) {
+        t.dropped = true;
+        if (state(code).concentration[t.tokenId]) setConcentration(code, t.tokenId, null);
+      }
+    }
+    saveCard(code, msg);
+    return { message: ackView(code, msg, player) };
+  });
+
+  /** Damage one target of a card would take (before applying). */
+  function baseDamage(card, t) {
+    if (card.kind === 'attack') return t.hit ? (t.damage?.total ?? 0) : 0;
+    if (card.kind === 'save') return finalDamage(card.damageRoll?.total ?? 0, { saved: !!t.save?.success, half: card.half });
+    return 0;
+  }
+
+  function applyTo(code, msg, t, mult, player) {
+    if (t.applied && !t.applied.undone) throw new UserError(`Damage was already applied to ${t.name}`, 409);
+    const token = tokensState(code)[t.tokenId];
+    if (!token) throw new UserError(`${t.name} is no longer on the map`, 404);
+    if (msg.card.kind === 'attack' && t.hit === null) throw new UserError('Mark the attack as a hit or a miss first');
+    const amount = finalDamage(baseDamage(msg.card, t), { mult });
+    const before = services.tokenstatus.get(code, t.tokenId) ?? { hp: 0, temp: 0 };
+    const after = amount > 0 ? services.tokenstatus.adjust(code, t.tokenId, -amount) : before;
+    const entry = {
+      id: crypto.randomUUID(),
+      msgId: msg.id,
+      tokenId: t.tokenId,
+      hpLost: Math.max(0, (before.hp ?? 0) - (after.hp ?? 0)),
+      tempLost: Math.max(0, (before.temp ?? 0) - (after.temp ?? 0)),
+      by: player.id,
+      at: Date.now(),
+    };
+    t.applied = { amount, mult, by: player.name, undone: false };
+    const conc = state(code).concentration[t.tokenId];
+    if (amount > 0 && conc) {
+      if (after.max > 0 && after.hp <= 0) {
+        entry.conc = conc;
+        setConcentration(code, t.tokenId, null);
+        t.applied.droppedConcentration = true;
+      } else if (settings(code).concentration) {
+        entry.check = true;
+      }
+    }
+    mutate(code, (s) => {
+      s.undo.push(entry);
+      if (s.undo.length > LIMITS.undo) s.undo.splice(0, s.undo.length - LIMITS.undo);
+    });
+    return entry;
+  }
+
+  /** Concentration check card for a damaged concentrating creature. */
+  function concentrationCheck(code, player, msg, t) {
+    const token = tokensState(code)[t.tokenId];
+    if (!token) return;
+    const conc = state(code).concentration[t.tokenId];
+    const amount = t.applied.amount;
+    const card = {
+      kind: 'concentration',
+      title: conc?.spell ? `Concentration: ${conc.spell}` : 'Concentration',
+      ability: 'con',
+      secret: !!msg.card.secret,
+      source: null,
+      targets: [{ ...targetEntry(code, token), dc: concentrationDC(amount), damage: amount, save: null }],
+    };
+    // Spell names of NPCs are the GM's business: players only see "Concentration".
+    if (card.targets[0].npc) card.title = 'Concentration';
+    const gmName = conc?.spell ? `Concentration: ${conc.spell}` : 'Concentration';
+    const res = postCard(code, player, { ...card, gmTitle: gmName }, 'Concentration check');
+    if (!card.secret) promptOwners(code, res.messageId, card);
+  }
+
+  function damageHandler({ room, player, data }, all) {
+    const code = room.code;
+    requireEnabled(code);
+    if (!services.tokenstatus?.adjust) throw new UserError('Hit points are not available', 503);
+    const msg = loadCard(code, data.messageId, ['attack', 'save']);
+    if (!permsFor(msg.card, player).apply) throw new UserError('Only the GM can apply this damage', 403);
+    const mult = data.mult === undefined ? 1 : Number(data.mult);
+    if (!MULTIPLIERS.includes(mult)) throw new UserError('Unknown damage multiplier');
+    let list;
+    if (all) {
+      const visible = new Set(cardView(msg, player)?.card.targets.map((t) => t.tokenId) ?? []);
+      list = msg.card.targets.filter(
+        (t) => visible.has(t.tokenId) && !(t.applied && !t.applied.undone) && tokensState(code)[t.tokenId] && !(msg.card.kind === 'attack' && t.hit === null)
+      );
+      if (!list.length) throw new UserError('Nothing left to apply');
+    } else list = [cardTarget(msg, player, data.tokenId)];
+    const entries = list.map((t) => applyTo(code, msg, t, mult, player));
+    saveCard(code, msg);
+    list.forEach((t, i) => entries[i].check && concentrationCheck(code, player, msg, t));
+    scheduleBroadcast(code);
+    return { applied: list.map((t) => ({ tokenId: t.tokenId, amount: t.applied.amount })), message: ackView(code, msg, player) };
+  }
+  rooms.on('combat:apply', { rate: 10 }, (args) => damageHandler(args, false));
+  rooms.on('combat:applyAll', { rate: 4 }, (args) => damageHandler(args, true));
+
+  rooms.on('combat:undo', { rate: 4 }, ({ room, player }) => {
+    const code = room.code;
+    const list = state(code).undo;
+    let idx = -1;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (isGM(player) || list[i].by === player.id) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx < 0) throw new UserError('Nothing to undo');
+    const entry = list[idx];
+    mutate(code, (s) => {
+      s.undo = s.undo.filter((u) => u.id !== entry.id);
+    });
+    const token = tokensState(code)[entry.tokenId];
+    if (token && services.tokenstatus) {
+      const cur = services.tokenstatus.get(code, entry.tokenId) ?? { hp: 0, temp: 0, max: 0 };
+      services.tokenstatus.set(code, entry.tokenId, { hp: (cur.hp ?? 0) + entry.hpLost, temp: (cur.temp ?? 0) + entry.tempLost });
+      if (entry.conc && !state(code).concentration[entry.tokenId]) setConcentration(code, entry.tokenId, entry.conc.spell);
+    }
+    const msg = services.chat?.getCard?.(code, entry.msgId);
+    let name = 'a creature';
+    const t = msg?.card?.targets?.find((x) => x.tokenId === entry.tokenId);
+    if (t?.applied) {
+      t.applied.undone = true;
+      name = t.name;
+      saveCard(code, msg);
+    }
+    scheduleBroadcast(code);
+    const amount = entry.hpLost + entry.tempLost;
+    return { undone: { tokenId: entry.tokenId, amount, name: token && canSee(code, token, player) ? name : 'a creature' } };
+  });
+
+  rooms.on('combat:concentrate', { rate: 6 }, ({ room, player, data }) => {
+    const token = findToken(room.code, data.tokenId, player);
+    if (!controls(room.code, player, token)) throw new UserError('You do not control that token', 403);
+    const spell = data.spell === null || data.spell === undefined || data.spell === '' ? null : validate.cleanString(data.spell, { max: LIMITS.label, field: 'spell' });
+    setConcentration(room.code, token.id, spell === null ? null : spell);
+    return { tokenId: token.id, spell };
+  });
+
+  rooms.onSync(({ socket, room, player }) => socket.emit('combat:state', viewState(room.code, player)));
+  rooms.onLeave(({ room, player }) => {
+    if (roomTargets(room.code).delete(player.id)) scheduleBroadcast(room.code);
+  });
+
+  // ------------------------------------------------------------- domain events
+  events.on('room:deleted', ({ roomCode }) => {
+    targets.delete(roomCode);
+    pending.delete(roomCode);
+  });
+  events.on('token:removed', ({ roomCode, tokenId }) => {
+    let changed = false;
+    for (const [pid, t] of roomTargets(roomCode)) {
+      if (t.sourceId === tokenId) t.sourceId = null;
+      const before = t.ids.length;
+      t.ids = t.ids.filter((id) => id !== tokenId);
+      if (t.ids.length !== before) changed = true;
+      if (!t.ids.length) roomTargets(roomCode).delete(pid);
+    }
+    if (state(roomCode).concentration[tokenId]) {
+      mutate(roomCode, (s) => delete s.concentration[tokenId]);
+      changed = true;
+    }
+    if (changed) scheduleBroadcast(roomCode);
+  });
+  events.on('token:visibility', ({ roomCode }) => scheduleBroadcast(roomCode));
+  events.on('fog:changed', ({ roomCode } = {}) => roomCode && scheduleBroadcast(roomCode));
+
+  services.combat = {
+    settings,
+    concentration: (code) => structuredClone(state(code).concentration),
+    targetsOf: (code, playerId) => structuredClone(roomTargets(code).get(playerId) ?? null),
+  };
+
+  // ------------------------------------------------------------- backup
+  services.backup?.register?.(NS, {
+    version: 1,
+    order: 72, // after tokens (20) and initiative (70)
+    export({ code, rooms: r }) {
+      const s = r.getState(code, NS, null);
+      if (!s) return null;
+      const conc = Object.entries(s.concentration ?? {}).map(([tokenId, c]) => ({ tokenId, spell: c?.spell ?? '' }));
+      return { settings: { ...DEFAULT_SETTINGS, ...s.settings }, concentration: conc };
+    },
+    import({ code, rooms: r, warn }, data, ids) {
+      if (!data || typeof data !== 'object') return;
+      const out = { settings: { ...DEFAULT_SETTINGS }, concentration: {}, undo: [] };
+      const st = data.settings && typeof data.settings === 'object' ? data.settings : {};
+      for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof st[k] === 'boolean') out.settings[k] = st[k];
+      const list = Array.isArray(data.concentration) ? data.concentration.slice(0, 500) : [];
+      let skipped = 0;
+      for (const c of list) {
+        const tokenId = c && typeof c.tokenId === 'string' ? ids.get('token', c.tokenId) : null;
+        if (!tokenId) {
+          skipped++;
+          continue;
+        }
+        out.concentration[tokenId] = { spell: typeof c.spell === 'string' ? c.spell.slice(0, LIMITS.label) : '', at: Date.now() };
+      }
+      if (skipped) warn(`combat: skipped ${skipped} concentration record(s) for missing tokens`);
+      r.setState(code, NS, out);
+    },
+  });
+}

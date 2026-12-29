@@ -1,8 +1,10 @@
 // Monster compendium (F-011): the bundled SRD 5.1 monsters plus per-room GM
 // homebrew monsters, and "add to map" (spawn tokens with HP from the stat block).
 //
-// Data: data/srd-monsters.json (SRD 5.1, CC-BY-4.0; the attribution string is
-// shipped with it and shown in the UI). Homebrew monsters live in the
+// Data: data/srd-monsters.json (all 322 SRD 5.1 stat blocks, CC-BY-4.0; the
+// attribution string is shipped with it and shown in the UI). It is checked
+// field by field against the official SRD 5.1 text by scripts/srd-audit.js
+// (F-043); data/srd-audit-report.json is the committed result. Homebrew monsters live in the
 // `compendium_homebrew` table (they are GM secrets: only GMs receive them).
 //
 // HTTP:

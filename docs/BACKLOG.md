@@ -53,7 +53,7 @@ In-progress items first, then todo by rank, then shipped.
 | 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
 | 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | done |
 | 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
-| 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | todo |
+| 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | done |
 | 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | todo |
 | 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | todo |
 | 13 | F-013 | Simple accounts | M | `accounts` | foundation | todo |
@@ -331,10 +331,11 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** A shared `httpRateLimit({ windowMs, max, key })` middleware in core (IP + room key), applied to every POST route: room create ≤10/h/IP, uploads ≤30/min/player, fog view ≤10/min, thumbs ≤10/min; 429 with `Retry-After` and a JSON error; tests. A `housekeeping` server module: modules register reference finders (`services.uploads.addRefSource((code) => urls[])`); a daily sweep (and a GM "Clean up storage" button) deletes files in `/uploads` older than 1 h that no room references; dry-run mode logs what it would delete; rooms untouched for N days (configurable, default 180) are flagged, never auto-deleted without a backup export (F-036). Per-room storage usage is reported (feeds F-020). Tests cover: file referenced by a token, map, fog view, handout, sheet portrait is never deleted.
 **Deps:** foundation. Every module that stores URLs registers a ref source (one line each; list them in the changelog).
 
-### F-043 Compendium completeness & SRD accuracy audit — M — `compendium` — todo
+### F-043 Compendium completeness & SRD accuracy audit — M — `compendium` — done
 **Why:** F-011 shipped 237 creatures against an AC of ≥300, and builders flagged that stat blocks need a line-by-line SRD accuracy review. GMs trust a bestiary only if it is complete and correct, and F-016 encounters and F-031 combat both read it.
 **AC:** ≥300 SRD 5.1 creatures (fill the missing metallic dragon ages, remaining beasts, NPCs, undead, monstrosities, lycanthrope forms, swarms); a scripted audit diffs every block against the SRD 5.1 text (name, size, type, alignment, AC, HP/hit dice, speeds, abilities, saves, skills, resist/immune/vuln, senses, languages, CR, every action's to-hit and damage) and the report is committed with zero unresolved mismatches; variant forms (shapechangers) handled; the existing arithmetic tests still pass; an `srd-monsters.json` schema version bump with a migration for homebrew copies. No non-SRD names (test).
 **Deps:** F-011. Coordinate with F-016 builder (read-only use of `services.compendium`).
+**Shipped:** all 322 SRD 5.1 stat blocks. `scripts/srd-audit.js` checks every field against the official SRD 5.1 PDF (CC-BY-4.0), with the Open5e and 5e-database transcriptions as candidates: 0 unresolved, and the report is committed at `compendium/data/srd-audit-report.json`. Fixed 102 field mismatches in the old data, removed the non-SRD Banshee and the Monster Manual sidebars, added `schemaVersion` 2 with a homebrew read migration, and a Random monster button. See CHANGELOG.
 
 ### F-044 Sheet ↔ token link v2: AC & conditions sync — S — `sheetlink` — done
 **Why:** F-019's AC promised "HP/AC/conditions sync both ways" but only HP shipped ("token conditions never touch the sheet", no AC on the token). F-031 combat needs target AC on the token, and players expect a condition set on the map to show on their sheet.

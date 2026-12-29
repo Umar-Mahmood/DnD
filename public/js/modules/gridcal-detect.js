@@ -1,20 +1,23 @@
 // Grid detection for uploaded maps (F-056). Pure functions, no DOM: shared by
 // the browser (run in a Web Worker, see the bottom of this file) and the tests.
 //
-// Method, per axis:
-//   1. Edge projection: sum |dI/dx| down every column (|dI/dy| along rows),
-//      clipped per pixel so a few strong content edges cannot dominate. A grid
-//      line spans the whole map, so it piles up into a sharp peak while
-//      content edges average out into a smooth baseline.
+// Method, per axis (x: vertical lines, y: horizontal lines):
+//   1. Edge projections: the image is summed over 4 px along the line
+//      direction (averages pixel noise, keeps axis-aligned lines sharp), then
+//      a thin-line "ridge" response (and, as a fallback, a clipped gradient)
+//      is summed down every column / along every row. A grid line spans the
+//      whole map, so it piles up into a sharp peak while content averages out.
 //   2. High-pass (subtract a local mean) and keep the positive part.
 //   3. Autocorrelation gives period candidates (plus 1/2 and 1/3 of each, so
 //      a fundamental hidden behind a strong harmonic is still tried).
-//   4. For each candidate: phase by folding the signal modulo the period, then
-//      every expected line is looked up, scored against the off-line noise
-//      (z-score), and the line positions are fitted by weighted least squares,
-//      which gives the period and offset to a fraction of a pixel.
-//   5. The axes are paired (the app's grid is square), and a confidence in
-//      0..1 comes from line coverage, contrast and agreement of both axes.
+//   4. For each candidate: period and phase by folding the signal modulo the
+//      period, then every expected line is looked up, scored against the
+//      off-line noise (z-score), and the line positions are fitted by weighted
+//      least squares, which gives the period and offset to a fraction of a pixel.
+//   5. The axes are paired (the app's grid is square), smaller harmonics are
+//      preferred when they still hit their lines, and a confidence in 0..1
+//      comes from line coverage, contrast, fit residual, number of lines and
+//      agreement of both axes.
 //
 // Coordinates: the analysed image may be a downscaled copy. Results are in
 // world (original image) pixels; the grid draws lines at offset + k * size.
@@ -70,47 +73,68 @@ export function analysisSize(w, h, maxDim = MAX_ANALYSIS_DIM) {
 
 /**
  * Edge projections of the analysed image, two kinds per axis:
- *   ridge: thin lines (a pixel darker or brighter than both pixels 2 away),
- *          which ignores the step edges of walls, rooms and furniture;
+ *   ridge: thin lines (a pixel darker or brighter than both pixels 2 px away,
+ *          or 4 px away), which ignores the step edges of walls, rooms and
+ *          furniture;
  *   grad:  clipped |gradient|, for thick lines and cell borders without lines.
+ * Before the (non-linear) edge maths the image is summed over BIN pixels
+ * *along* the line direction: lines are axis-aligned, so this averages pixel
+ * noise away without blurring them (and makes the passes 4x cheaper).
  * `shift` maps a signal index i to the world position (i + shift) * scale.
  */
+const BIN = 4;
 export function edgeProjections(gray, w, h) {
-  const gradX = new Float64Array(Math.max(0, w - 1));
-  const gradY = new Float64Array(Math.max(0, h - 1));
-  const ridgeX = new Float64Array(w);
-  const ridgeY = new Float64Array(h);
-  const C = EDGE_CLIP;
-  const clip = (d) => (d < 0 ? (d < -C ? C : -d) : d > C ? C : d);
-  const ridge = (c, a, b) => {
-    const p = c - a;
-    const q = c - b;
-    if (p > 0 && q > 0) return p < q ? (p > C ? C : p) : q > C ? C : q;
-    if (p < 0 && q < 0) return p > q ? (p < -C ? C : -p) : q < -C ? C : -q;
-    return 0;
-  };
-  for (let y = 0; y < h; y++) {
-    const o = y * w;
-    for (let x = 0; x < w - 1; x++) gradX[x] += clip(gray[o + x + 1] - gray[o + x]);
-    for (let x = 2; x < w - 2; x++) ridgeX[x] += ridge(gray[o + x], gray[o + x - 2], gray[o + x + 2]);
-    if (y < h - 1) {
-      const o2 = o + w;
-      let gs = 0;
-      for (let x = 0; x < w; x++) gs += clip(gray[o2 + x] - gray[o + x]);
-      gradY[y] = gs;
-    }
-    if (y >= 2 && y < h - 2) {
-      const a = o - 2 * w;
-      const b = o + 2 * w;
-      let rs = 0;
-      for (let x = 0; x < w; x++) rs += ridge(gray[o + x], gray[a + x], gray[b + x]);
-      ridgeY[y] = rs;
-    }
+  const C = EDGE_CLIP * BIN;
+  // Integer accumulators keep the hot loops in int maths.
+  const gradX = new Int32Array(Math.max(0, w - 1));
+  const gradY = new Int32Array(Math.max(0, h - 1));
+  const ridgeX = new Int32Array(w);
+  const ridgeY = new Int32Array(h);
+  // Vertical lines: sum BIN rows into one, then scan it.
+  const band = new Int32Array(w);
+  for (let y0 = 0; y0 + BIN <= h; y0 += BIN) {
+    band.fill(0);
+    for (let dy = 0; dy < BIN; dy++) addRow(gray, (y0 + dy) * w, w, band);
+    gradLine(band, 0, w, gradX, C);
+    ridgeLine(band, 0, w, ridgeX, C);
+  }
+  // Horizontal lines: sum BIN columns into one (a w/BIN x h image, stored
+  // column-major so each output column is a contiguous line), then scan.
+  const cols = Math.floor(w / BIN);
+  const strip = new Int32Array(cols * h);
+  for (let y = 0; y < h; y++) binRow(gray, y * w, cols, strip, y, h);
+  for (let c = 0; c < cols; c++) {
+    gradLine(strip, c * h, h, gradY, C);
+    ridgeLine(strip, c * h, h, ridgeY, C);
   }
   return {
-    grad: { x: gradX, y: gradY, shift: 1 },
-    ridge: { x: ridgeX, y: ridgeY, shift: 0.5 },
+    grad: { x: Float64Array.from(gradX), y: Float64Array.from(gradY), shift: 1 },
+    ridge: { x: Float64Array.from(ridgeX), y: Float64Array.from(ridgeY), shift: 0.5 },
   };
+}
+
+function addRow(g, o, w, out) {
+  for (let x = 0; x < w; x++) out[x] += g[o + x];
+}
+function binRow(g, o, cols, out, y, h) {
+  for (let c = 0, i = o; c < cols; c++, i += BIN) out[c * h + y] = g[i] + g[i + 1] + g[i + 2] + g[i + 3];
+}
+function gradLine(a, o, n, out, C) {
+  for (let x = 0; x < n - 1; x++) out[x] += Math.min(C, Math.abs(a[o + x + 1] - a[o + x]));
+}
+// A ridge is the smaller of two same-signed differences to the neighbours
+// 2 px away, or 4 px away (lines up to ~7 px wide after downscaling):
+// max(0, min(p, q), -max(p, q)), without branches.
+function ridgeLine(a, o, n, out, C) {
+  for (let x = 4; x < n - 4; x++) {
+    const i = o + x;
+    const c = a[i];
+    const p = c - a[i - 2];
+    const q = c - a[i + 2];
+    const p4 = c - a[i - 4];
+    const q4 = c - a[i + 4];
+    out[x] += Math.min(C, Math.max(0, Math.min(p, q), -Math.max(p, q), Math.min(p4, q4), -Math.max(p4, q4)));
+  }
 }
 
 /** Positive part of signal minus its local mean (radius r), scaled to max 1. */
@@ -343,8 +367,8 @@ function pairAxes(cs, rs, sx, sy, minX, maxX, minY, maxY) {
     const px = x.P * sx;
     const py = y.P * sy;
     if (!near(px, py, 0.03)) return null;
-    const wx = x.hits / Math.max(0.05, x.resid ?? 1);
-    const wy = y.hits / Math.max(0.05, y.resid ?? 1);
+    const wx = (x.hits + 0.01) / Math.max(0.05, x.resid ?? 1);
+    const wy = (y.hits + 0.01) / Math.max(0.05, y.resid ?? 1);
     // Few lines can line up by chance: weak contrast needs more of them.
     const zMean = (Math.min(x.z, 40) + Math.min(y.z, 40)) / 2;
     const need = Math.max(6, Math.min(30, 160 / Math.max(1, zMean)));
@@ -412,8 +436,12 @@ export function detectGrid(gray, w, h, opts = {}) {
   const ms = Math.round(now() - t0);
   if (!best) return { found: false, confidence: 0, size: suggestion.size, offsetX: 0, offsetY: 0, axes: null, ms, suggestion };
 
-  const size = best.size;
-  const mod = (v) => ((v % size) + size) % size;
+  const size = round2(best.size);
+  // Offset in [0, size) after rounding (69.999 must not become 70 for a 70 px cell).
+  const mod = (v) => {
+    const m = round2(((v % size) + size) % size);
+    return m >= size ? 0 : m;
+  };
   const offsetX = mod((best.x.o + best.shift) * sx);
   const offsetY = mod((best.y.o + best.shift) * sy);
   const agree = 1 - Math.min(1, Math.abs(best.x.P * sx - best.y.P * sy) / (0.03 * size));
@@ -421,9 +449,9 @@ export function detectGrid(gray, w, h, opts = {}) {
   const axis = (a, scale) => ({ size: round2(a.P * scale), coverage: round2(a.coverage), z: round2(a.z), lines: a.lines, resid: a.resid == null ? null : round2(a.resid) });
   return {
     found: confidence >= NO_GRID_CONFIDENCE,
-    size: round2(size),
-    offsetX: round2(offsetX),
-    offsetY: round2(offsetY),
+    size,
+    offsetX,
+    offsetY,
     confidence: round2(confidence),
     kind: best.kind,
     axes: { x: axis(best.x, sx), y: axis(best.y, sy) },

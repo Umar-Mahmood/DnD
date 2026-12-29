@@ -36,11 +36,12 @@ export function registerBoardContributors(register) {
     const out = { ...DEFAULT_GRID };
     if ('enabled' in src) out.enabled = validate.bool(src.enabled);
     if ('snap' in src) out.snap = validate.bool(src.snap);
-    out.size = validate.clampInt(src.size ?? out.size, 10, 400, { fallback: out.size });
+    const r2 = (v) => Math.round(v * 100) / 100; // maps keeps 2 decimals (F-026 calibration)
+    out.size = r2(validate.clampNumber(src.size ?? out.size, 10, 400, { fallback: out.size }));
     out.color = validate.cleanColor(src.color, out.color);
     out.opacity = validate.clampNumber(src.opacity ?? out.opacity, 0, 1, { fallback: out.opacity });
-    out.offsetX = validate.clampInt(src.offsetX ?? 0, -400, 400, { fallback: 0 });
-    out.offsetY = validate.clampInt(src.offsetY ?? 0, -400, 400, { fallback: 0 });
+    out.offsetX = r2(validate.clampNumber(src.offsetX ?? 0, -400, 400, { fallback: 0 }));
+    out.offsetY = r2(validate.clampNumber(src.offsetY ?? 0, -400, 400, { fallback: 0 }));
     return out;
   };
 
