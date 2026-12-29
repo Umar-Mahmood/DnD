@@ -72,6 +72,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
 
   // ------------------------------------------------------------ storage
   const cache = new Map(); // roomCode -> Map(id -> sheet)
+  events.on('room:deleted', ({ roomCode }) => cache.delete(roomCode));
 
   function roomSheets(code) {
     let m = cache.get(code);

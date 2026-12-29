@@ -19,6 +19,20 @@ export function sniffImage(buffer) {
 const URL_RE = /^\/uploads\/([A-Za-z0-9_-]{8,64}\.(png|jpg|webp))$/;
 
 /**
+ * Anything that looks like a stored file name (random base64url + extension),
+ * found inside arbitrary text: `/uploads/<name>`, handout and audio file
+ * names, ... Used to find which files a room's data mentions. A false match
+ * only ever keeps a file, never deletes one.
+ */
+export const FILE_TOKEN_RE = /[A-Za-z0-9_-]{8,64}\.(?:png|jpe?g|webp|gif|mp3|ogg|oga|wav|m4a|webm|opus|flac)(?![A-Za-z0-9])/g;
+
+/** Basename of an upload URL (`/uploads/x.png` -> `x.png`), or null. */
+export function uploadName(url) {
+  const m = typeof url === 'string' && URL_RE.exec(url);
+  return m ? m[1] : null;
+}
+
+/**
  * Upload helper available to modules as `ctx.uploads`.
  *
  *   app.post('/api/rooms/:code/thing', rooms.httpAuth(), uploads.single({ maxBytes }), async (req, res) => {

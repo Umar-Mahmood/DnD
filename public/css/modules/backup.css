@@ -1,0 +1,14 @@
+/* Campaign backup (F-036): GM section in the Players tab. */
+.backup .backup-hint { font-size: 0.8rem; margin: 0 0 8px; }
+.backup .backup-sub { margin: 14px 0 4px; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-hi); }
+.backup .backup-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.backup .backup-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer; flex: 1; }
+.backup .backup-check input { width: 16px; height: 16px; margin: 0; }
+.backup .backup-file { flex: 1; min-width: 0; font-size: 0.8rem; }
+.backup .backup-result { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--gold-lo); border-radius: 6px; background: rgba(212, 169, 55, 0.06); }
+.backup .backup-result > * + * { margin-top: 6px; }
+.backup .backup-ok { margin: 0; font-weight: 600; }
+.backup .backup-warnings { font-size: 0.8rem; }
+.backup .backup-warnings ul { margin: 4px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
+.backup .backup-seat-list .row, .backup .backup-snaps .row { gap: 8px; }
+.backup .backup-snaps { margin-bottom: 6px; }

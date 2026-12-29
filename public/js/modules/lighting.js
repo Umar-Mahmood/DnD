@@ -84,11 +84,15 @@ export function init(ctx) {
     reindex(out);
     return out;
   }
+  let viewSeq = 0;
   function reindex(v) {
+    v.wallRev = ++viewSeq; // also distinguishes view objects in the mask cache key
     v.index = buildWallIndex([...v.walls.values()]);
     v.polys.clear();
   }
   const boundsOf = (v) => v?.bounds ?? board.bounds ?? null;
+  // Element.append(null) would print "null": drop empty children.
+  const appendAll = (node, ...children) => node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
 
   // ------------------------------------------------------------ vision
   /** Live position of a source: the token as drawn (smooth), else where the server says it is. */
@@ -125,7 +129,11 @@ export function init(ctx) {
 
   /** Canvas of explored cells (1 px per cell), rebuilt when the memory changes. */
   function exploredCanvas(v) {
-    if (!v.explored || !v.explored.tiles.size) return null;
+    if (!v.explored || !v.explored.tiles.size) {
+      v.exDirty = false;
+      v.exCanvas = null;
+      return null;
+    }
     if (!v.exDirty && v.exCanvas) return v.exCanvas;
     let minI = Infinity;
     let minJ = Infinity;
@@ -157,63 +165,89 @@ export function init(ctx) {
       }
     }
     g.putImageData(img, 0, 0);
+    // Soften the cell steps once per rebuild (not per frame).
+    const soft = v.exCanvas?.soft ?? document.createElement('canvas');
+    soft.width = w;
+    soft.height = h;
+    const sg = soft.getContext('2d');
+    sg.filter = 'blur(0.7px)';
+    sg.drawImage(canvas, 0, 0);
+    sg.filter = 'none';
     const c = v.explored.cell;
-    v.exCanvas = { canvas, x: minI * TILE * c, y: minJ * TILE * c, w: w * c, h: h * c };
+    v.exCanvas = { canvas, soft, x: minI * TILE * c, y: minJ * TILE * c, w: w * c, h: h * c };
     v.exDirty = false;
     return v.exCanvas;
   }
 
   // ------------------------------------------------------------ darkness
+  // The mask is rendered at half the device resolution (its edges are soft
+  // anyway) and only rebuilt when the view, a vision polygon or the explored
+  // memory changes; other board redraws just blit the cached mask.
+  const MASK_SCALE = 0.5;
   const off = document.createElement('canvas');
   const offG = off.getContext('2d');
+  let maskKey = '';
+  let exVersion = 0;
 
   function drawDarkness(g, b) {
     const v = view;
     if (!v?.enabled || v.mapId !== activeMapId()) return;
-    if (off.width !== g.canvas.width || off.height !== g.canvas.height) {
-      off.width = g.canvas.width;
-      off.height = g.canvas.height;
+    const w = Math.max(1, Math.round(g.canvas.width * MASK_SCALE));
+    const h = Math.max(1, Math.round(g.canvas.height * MASK_SCALE));
+    if (off.width !== w || off.height !== h) {
+      off.width = w;
+      off.height = h;
+      maskKey = '';
     }
-    offG.setTransform(1, 0, 0, 1, 0, 0);
-    offG.globalCompositeOperation = 'source-over';
-    offG.globalAlpha = 1;
-    offG.clearRect(0, 0, off.width, off.height);
-    offG.fillStyle = DARK;
-    offG.fillRect(0, 0, off.width, off.height);
-    offG.setTransform(g.getTransform());
-    offG.globalCompositeOperation = 'destination-out';
-
-    const ex = exploredCanvas(v);
-    if (ex) {
-      offG.globalAlpha = EXPLORED_CLEAR;
-      offG.imageSmoothingEnabled = true;
-      offG.drawImage(ex.canvas, ex.x, ex.y, ex.w, ex.h);
-    }
-    offG.globalAlpha = 1;
     let moving = false;
+    const shapes = [];
     for (const s of v.sources ?? []) {
       const pos = sourcePos(s);
       if (pos.x !== s.x || pos.y !== s.y) moving = true;
-      const { poly, r } = polygonFor(v, s, pos);
-      if (poly.pts.length < 6) continue;
-      offG.beginPath();
-      offG.moveTo(poly.pts[0], poly.pts[1]);
-      for (let i = 2; i < poly.pts.length; i += 2) offG.lineTo(poly.pts[i], poly.pts[i + 1]);
-      offG.closePath();
-      if (Number.isFinite(r)) {
-        // Soft falloff towards the edge of the vision range.
-        const grad = offG.createRadialGradient(pos.x, pos.y, 0, pos.x, pos.y, r);
-        grad.addColorStop(0, 'rgba(0,0,0,1)');
-        grad.addColorStop(0.78, 'rgba(0,0,0,1)');
-        grad.addColorStop(1, `rgba(0,0,0,${EXPLORED_CLEAR + 0.1})`);
-        offG.fillStyle = grad;
-      } else offG.fillStyle = '#000';
-      offG.fill();
+      const entry = polygonFor(v, s, pos);
+      if (entry.poly.pts.length >= 6) shapes.push(entry);
+    }
+    if (v.exDirty) exVersion++;
+    const ex = exploredCanvas(v);
+    const t = g.getTransform();
+    const key = `${t.a},${t.e},${t.f},${w}x${h}|${v.wallRev}|${exVersion}|${shapes.map((e) => `${e.key}`).join(';')}`;
+    if (key !== maskKey) {
+      maskKey = key;
+      offG.setTransform(1, 0, 0, 1, 0, 0);
+      offG.globalCompositeOperation = 'source-over';
+      offG.globalAlpha = 1;
+      offG.clearRect(0, 0, w, h);
+      offG.fillStyle = DARK;
+      offG.fillRect(0, 0, w, h);
+      offG.setTransform(t.a * MASK_SCALE, t.b * MASK_SCALE, t.c * MASK_SCALE, t.d * MASK_SCALE, t.e * MASK_SCALE, t.f * MASK_SCALE);
+      offG.globalCompositeOperation = 'destination-out';
+      if (ex) {
+        offG.globalAlpha = EXPLORED_CLEAR;
+        offG.imageSmoothingEnabled = true;
+        offG.drawImage(ex.soft, ex.x, ex.y, ex.w, ex.h);
+      }
+      offG.globalAlpha = 1;
+      for (const { poly, r, x, y } of shapes) {
+        offG.beginPath();
+        offG.moveTo(poly.pts[0], poly.pts[1]);
+        for (let i = 2; i < poly.pts.length; i += 2) offG.lineTo(poly.pts[i], poly.pts[i + 1]);
+        offG.closePath();
+        if (Number.isFinite(r)) {
+          // Soft falloff towards the edge of the vision range.
+          const grad = offG.createRadialGradient(x, y, 0, x, y, r);
+          grad.addColorStop(0, 'rgba(0,0,0,1)');
+          grad.addColorStop(0.78, 'rgba(0,0,0,1)');
+          grad.addColorStop(1, `rgba(0,0,0,${EXPLORED_CLEAR + 0.1})`);
+          offG.fillStyle = grad;
+        } else offG.fillStyle = '#000';
+        offG.fill();
+      }
     }
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = isGM ? 0.92 : 1; // the GM keeps a hint of the map while viewing as someone
-    g.drawImage(off, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(off, 0, 0, g.canvas.width, g.canvas.height);
     g.restore();
     if (moving) b.requestRender();
   }
@@ -425,7 +459,7 @@ export function init(ctx) {
       );
     }
     if (!view.sources?.length) lines.push(el('p', { class: 'hint lighting-warn', text: 'None of your tokens can see right now (no token, blinded, or darkness without darkvision).' }));
-    playerBody.append(...lines);
+    appendAll(playerBody, ...lines);
   }
   if (!isGM) {
     renderPlayerPanel();
@@ -806,7 +840,8 @@ export function init(ctx) {
       return;
     }
     const s = gm.settings;
-    sceneBody.append(
+    appendAll(
+      sceneBody,
       check('Token vision on this scene', s.enabled, (v) => setting({ enabled: v }), 'Players only see what their tokens can see'),
       el(
         'div',
@@ -835,6 +870,7 @@ export function init(ctx) {
     for (const w of gm.walls) counts[w.t] = (counts[w.t] ?? 0) + 1;
     const summary = gm.walls.length
       ? Object.entries(counts).map(([t, n]) => `${n} ${TYPE_LABEL[t].toLowerCase()}${n === 1 ? '' : 's'}`).join(', ')
+        + '.'
       : 'No walls yet.';
     const toolBtn = el('button', {
       class: `btn btn-sm ${tool.active ? 'btn-primary' : ''}`,
@@ -877,7 +913,8 @@ export function init(ctx) {
         )
       )
     );
-    wallBody.append(
+    appendAll(
+      wallBody,
       el('div', { class: 'lighting-actions' }, toolBtn, check('Show walls', showWalls, (v) => {
         showWalls = v;
         save('showWalls', v);
@@ -963,7 +1000,8 @@ export function init(ctx) {
       el('option', { value: 'on', text: 'Has vision', selected: cfg.enabled === true }),
       el('option', { value: 'off', text: 'No vision', selected: cfg.enabled === false })
     );
-    tokenBody.append(
+    appendAll(
+      tokenBody,
       el('p', { class: 'lighting-token-name', text: t.name }),
       ui.field('Vision', enabledSel),
       el('div', { class: 'inline lighting-row' }, num('range', 'Range (ft)', '0 = unlimited in bright light'), num('darkvision', 'Darkvision (ft)', 'Empty = from the linked sheet’s species', true)),

@@ -211,6 +211,9 @@ export function register({ rooms, events, services, validate, UserError }) {
   // Coalesced per player: a fog reveal can bring many tokens into view at once,
   // which then costs one tokenstatus:many packet instead of one per token.
   const cameIntoView = new Map(); // `${roomCode}\u0000${playerId}` -> Set(tokenId)
+  events.on('room:deleted', ({ roomCode }) => {
+    for (const k of cameIntoView.keys()) if (k.startsWith(`${roomCode}\u0000`)) cameIntoView.delete(k);
+  });
   events.on('token:visibility', ({ roomCode, playerId, tokenId, visible }) => {
     if (!visible || !all(roomCode)[tokenId]) return;
     const key = `${roomCode}\u0000${playerId}`;

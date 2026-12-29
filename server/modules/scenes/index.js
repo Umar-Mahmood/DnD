@@ -40,7 +40,7 @@ const UPLOAD_URL = /^\/uploads\/([A-Za-z0-9_-]{8,64})\.(png|jpg|webp)$/;
 
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(6).toString('base64url')}`;
 
-export function register({ app, rooms, uploads, events, services, validate, UserError, log }) {
+export function register({ app, rooms, uploads, events, services, validate, UserError, log, httpRateLimit }) {
   const maps = () => {
     if (!services.maps?.update) throw new UserError('Scenes are unavailable', 503);
     return services.maps;
@@ -226,23 +226,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
   });
 
   // --------------------------------------------------------- thumbnails
-  const thumbBuckets = new Map(); // room code -> { tokens, at }
-  const allowThumb = (code) => {
-    const now = Date.now();
-    const rate = THUMB_RATE.perMinute / 60000;
-    const b = thumbBuckets.get(code) ?? { tokens: THUMB_RATE.perMinute, at: now };
-    b.tokens = Math.min(THUMB_RATE.perMinute, b.tokens + (now - b.at) * rate);
-    b.at = now;
-    thumbBuckets.set(code, b);
-    if (b.tokens < 1) return false;
-    b.tokens -= 1;
-    return true;
-  };
+  const thumbLimit = httpRateLimit({ name: 'scene-thumb', key: 'room', windowMs: 60_000, max: THUMB_RATE.perMinute });
 
   app.post(
     '/api/rooms/:code/scenes/:id/thumb',
     rooms.httpAuth({ gm: true }),
-    (req, _res, next) => next(allowThumb(req.room.code) ? undefined : new UserError('You are doing that too fast', 429)),
+    thumbLimit,
     uploads.single({ field: 'file', maxBytes: MAX_THUMB_BYTES }),
     async (req, res) => {
       const code = req.room.code;

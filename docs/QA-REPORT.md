@@ -47,20 +47,24 @@ Regression tests for 1, 2, 3 and 6, plus the cross-module leak sweep, are in `te
 
 Core files touched (minimal): `server/core/rooms.js` (unique names, player cap), `public/js/core/ui.js` (`raise`).
 
-## Open (not fixed, with recommendations)
+## Open issues: fixed in the polish pass (2026-12-29)
 
-| # | Severity | Area | Issue / recommendation |
-|---|----------|------|------------------------|
-| O1 | Medium | sheets | **GM-created NPC sheets are visible to all players by default.** Players get a read-only view unless the GM ticks Private, so a GM who makes "Lich (boss)" before the session spoils it. Recommendation: default to private when the GM creates an owner-less sheet. Not changed, because it is a product decision and existing encounter/sheetlink tests depend on it. |
-| O2 | Medium | fog / maps (perf) | With very large maps (7000×7000 px), every fog change that refreshes the player view makes each player decode a new full-size image: about 600 ms of `drawImage` in headless Chrome. The GM also renders and uploads a full-size PNG each time. Recommendation: cap the player view at about 4096 px on its long side and upscale it on the client. |
-| O3 | Low | tokens (perf) | Fog and scene changes send one socket packet per token per player (`token:added`/`removed`, plus `tokenstatus:updated`), about 40 packets per player per op in the 200-token test. That is acceptable, but a batched `tokens:diff` would help with many players. Server handlers stay well below 30 ms per fog op with 200 tokens. |
-| O4 | Low | initiative / scenes | Combat is room-wide. Players moved to another scene still see the round banner ("Rolling initiative…") with no combatants visible. Consider hiding the banner when none of the player's visible entries are on their scene. |
-| O5 | Low | dice3d / initiative | The dice result plate is drawn at the top-centre of the board, over the initiative banner (including its *End turn* button). This is visual only; clicks pass through. The plate could be offset below the banner. |
-| O6 | Low | measure / ping | Templates and pings are not fog-filtered. A GM template or ping placed inside fog shows players the position. This is the GM's own action, so it is acceptable, but worth a note in the GM docs. |
-| O7 | Low | journal / tokens | Journal pins (z 30) sit above tokens (z 20) and claim plain clicks, so a pin dropped exactly on a token makes that token hard to grab. |
-| O8 | Low | handouts | The `H` hotkey (open Handouts tab) does not call `ctx.keys.isBoardShortcutAllowed`, so it fires while focus is on a non-text control inside a sheet or journal window. Recommendation: use the shared check. |
-| O9 | Low | tokens | Uploaded token portraits are never deleted (not when the token is removed, nor for uploads never used). Disk use only grows; with fix 3 it is rate-limited. |
-| O10 | Info | chat | Chat history is never pruned (only `chat:clear`). The table grows without limit per room. |
+All ten open issues are fixed. Regression tests are in `test/polish.test.js` (O5, O7 and O8 are client-only: layout, hit-testing and key handling).
+
+| # | Severity | Area | Issue | Status / fix |
+|---|----------|------|-------|--------------|
+| O1 | Medium | sheets | GM-created NPC sheets were visible to all players by default. | **Fixed.** Owner-less sheets created by the GM (socket) and by `services.sheets.create` (compendium/encounter NPC sheets) default to private. An explicit `private: false` still makes a public NPC; player sheets stay public by default. |
+| O2 | Medium | fog / maps (perf) | Huge fogged maps: every refresh made players decode a full-size image, and the GM encoded/uploaded one. | **Fixed.** The GM renders the player view at most 4096 px on the long side and sends the real size; players get `active.w/h` and stretch it back. The previous view stays on screen while the next loads (no blank flash) and superseded views are dropped from the image cache. |
+| O3 | Low | tokens (perf) | One packet per token per player on fog/scene changes. | **Fixed.** A refresh that changes several tokens for a player sends one `tokens:diff { added, removed }`, fanned out client-side to the existing per-token listeners; tokenstatus follow-ups are coalesced into one `tokenstatus:many`. Single changes keep the old events. |
+| O4 | Low | initiative / scenes | Players on another scene saw the round banner. | **Fixed.** Player views carry `elsewhere: true` when no combatant is on their scene (re-sent on `map:views`); the banner is hidden. |
+| O5 | Low | dice3d / initiative | Dice result plate over the initiative banner. | **Fixed.** The plate's top limit is the banner's bottom edge when they overlap horizontally. |
+| O6 | Low | measure / ping | GM templates and pings visible inside fog. | **Fixed.** GM templates whose origin is fogged are not sent to players (re-checked on `fog:changed`; moving one into fog removes it for players). GM pings in fog stay with GMs (focus pings still pan everyone on purpose); a GM laser batch touching fog only ends the players' trail. Players' own templates and pings are unaffected. |
+| O7 | Low | journal / tokens | A pin on a token made the token hard to grab. | **Fixed.** Over a grabbable token only the pin's inner seal claims the click; the rest of the head passes through to the token (`ctx.state.tokenAt`). |
+| O8 | Low | handouts | `H` ignored `isBoardShortcutAllowed`. | **Fixed.** Uses `ctx.keys.isBoardShortcutAllowed`. |
+| O9 | Low | tokens | Token portraits were never deleted. | **Fixed.** Uploads are recorded per room; an unreferenced portrait is deleted on token removal, image change or map removal, and never-used uploads are swept after 1 h. Map images and imported files are never touched. Portraits uploaded before this change are not tracked. |
+| O10 | Info | chat | Chat history never pruned. | **Fixed.** Kept to the newest `CHAT_HISTORY_KEEP` (env, default 2000, min 500) messages per room, checked every 25 posts. |
+
+Follow-up notes: the onboarding demo creates its demo sheet as an owner-less GM sheet without `private`, so it is now private (onboarding builder: pass `private: false` if players should see it). Laser batches mixing fogged and revealed points are dropped whole for players, so a GM's laser leaving fog appears from the next batch.
 
 ## Checked and fine
 

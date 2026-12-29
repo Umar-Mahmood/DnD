@@ -305,6 +305,12 @@ export function register({ db, rooms, events, services, validate, UserError }) {
   }
 
   const pending = new Map(); // code -> timer (fog ops arrive in bursts while brushing)
+  events.on('room:deleted', ({ roomCode }) => {
+    for (const k of cache.keys()) if (k.startsWith(`${roomCode}\n`)) cache.delete(k);
+    seen.delete(roomCode);
+    clearTimeout(pending.get(roomCode));
+    pending.delete(roomCode);
+  });
   function scheduleRefresh(code) {
     if (pending.has(code)) return;
     const t = setTimeout(() => {

@@ -217,6 +217,8 @@ test('the ruler stream is rate limited', async () => {
 test('templates: place, move, rotate, delete — with permissions and persistence', async () => {
   const { room, gm, player, playerMe, gmKey } = await table();
   const map = await uploadMap(room.code, gmKey);
+  // New maps start fogged, and GM templates inside fog are kept from players (QA O6).
+  assert.equal((await request(gm, 'fog:enable', { mapId: map.id, enabled: false })).ok, true);
 
   const added = nextEvent(gm, 'measure:template:added');
   const ack = await request(player, 'measure:template:add', {

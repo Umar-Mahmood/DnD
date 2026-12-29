@@ -11,6 +11,8 @@
 //   services.chat.history(roomCode, limit, viewer?)  -> message[] (only what `viewer` may see;
 //                                                       without a viewer: public messages only)
 //   services.chat.ROLL_VISIBILITIES                  -> Set of visibilities a client may pick for a roll
+//   services.chat.prune(roomCode, keep?)             -> rows deleted (history is also pruned
+//                                                       automatically to CHAT_HISTORY_KEEP, default 2000)
 
 import { viewFor, canReveal, parseWhisper, VISIBILITIES, ROLL_VISIBILITIES } from './visibility.js';
 
@@ -19,6 +21,15 @@ const HISTORY_LIMIT = 100;
 // are skipped, so look further back than HISTORY_LIMIT.
 const HISTORY_SCAN = 500;
 const MAX_TEXT = 1000;
+// History pruning (QA O10): keep the newest CHAT_HISTORY_KEEP messages per room
+// (env, default 2000, at least HISTORY_SCAN so player history is unaffected).
+// Checked every PRUNE_EVERY posts per room (and on a room's first post).
+const DEFAULT_KEEP = 2000;
+const PRUNE_EVERY = 25;
+export function historyKeep(env = process.env) {
+  const n = Number.parseInt(env.CHAT_HISTORY_KEEP ?? '', 10);
+  return Number.isFinite(n) && n > 0 ? Math.max(HISTORY_SCAN, n) : DEFAULT_KEEP;
+}
 const KINDS = new Set(['text', 'roll', 'emote', 'system']);
 
 const HELP = [
@@ -32,7 +43,7 @@ const HELP = [
   'Dice: NdS, kh/kl/k (keep), dh/dl (drop), ! (explode), d% (d100).',
 ].join('\n');
 
-export function register({ db, rooms, services, validate, UserError }) {
+export function register({ db, rooms, services, events, validate, UserError }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS chat_messages (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,6 +64,16 @@ export function register({ db, rooms, services, validate, UserError }) {
   );
   const recent = db.prepare('SELECT * FROM chat_messages WHERE room_code = ? ORDER BY id DESC LIMIT ?');
   const clear = db.prepare('DELETE FROM chat_messages WHERE room_code = ?');
+  const KEEP = historyKeep();
+  const pruneOld = db.prepare(
+    `DELETE FROM chat_messages WHERE room_code = ? AND id <= (
+       SELECT id FROM chat_messages WHERE room_code = ? ORDER BY id DESC LIMIT 1 OFFSET ?
+     )`
+  );
+  const postsSincePrune = new Map(); // roomCode -> count
+  events.on('room:deleted', ({ roomCode }) => postsSincePrune.delete(roomCode));
+  /** Drop all but the newest `keep` messages of a room. Returns the number deleted. */
+  const prune = (roomCode, keep = KEEP) => Number(pruneOld.run(roomCode, roomCode, keep).changes);
 
   const byId = db.prepare('SELECT * FROM chat_messages WHERE room_code = ? AND id = ?');
   const setData = db.prepare('UPDATE chat_messages SET data = ? WHERE room_code = ? AND id = ?');
@@ -118,6 +139,9 @@ export function register({ db, rooms, services, validate, UserError }) {
       ...(recipients ? { to: recipients } : {}),
     };
     deliver(roomCode, 'chat:message', message);
+    const n = postsSincePrune.get(roomCode) ?? 0;
+    postsSincePrune.set(roomCode, (n + 1) % PRUNE_EVERY);
+    if (n === 0) prune(roomCode);
     return message;
   }
 
@@ -155,6 +179,9 @@ export function register({ db, rooms, services, validate, UserError }) {
     ROLL_VISIBILITIES,
     /** Message as `viewer` may see it (or null), e.g. for acks. */
     viewFor,
+    /** Trim a room's history to the newest `keep` messages (default: CHAT_HISTORY_KEEP). */
+    prune: (roomCode, keep) => prune(roomCode, keep === undefined ? KEEP : Math.max(1, Math.floor(keep))),
+    historyKeep: KEEP,
   };
 
   rooms.on('chat:send', { rate: 4 }, ({ socket, room, player, data }) => {

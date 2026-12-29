@@ -319,6 +319,9 @@ export function register({ rooms, services, events, validate, UserError, log }) 
 
   // Last known HP-bar visibility per linked token: AC follows it, so re-send on change.
   const lastShow = new Map(); // `${code}:${tokenId}` -> show
+  events.on('room:deleted', ({ roomCode }) => {
+    for (const k of lastShow.keys()) if (k.startsWith(`${roomCode}:`)) lastShow.delete(k);
+  });
   events.on('tokenstatus:changed', ({ roomCode, tokenId, status }) => {
     if (!linksOf(roomCode)[tokenId]) return;
     const key = `${roomCode}:${tokenId}`;

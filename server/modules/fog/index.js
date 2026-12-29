@@ -47,7 +47,7 @@ const MAX_POLY_POINTS = 300;
 const MAX_BRUSH_POINTS = 1500;
 const MAX_VIEW_BYTES = 30 * 1024 * 1024;
 
-export function register({ app, rooms, uploads, events, services, validate, UserError, log }) {
+export function register({ app, rooms, uploads, events, services, validate, UserError, log, httpRateLimit }) {
   // ------------------------------------------------------------------ state
   const room = (code) => rooms.getState(code, NS, null) ?? INITIAL;
   // The scene a player is looking at (F-009 scenes); without a player: the players' main scene.
@@ -278,9 +278,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
   });
 
   // ------------------------------------------------------ player view image
+  // Per room. The GM client debounces renders (600 ms) and retries after a 429.
+  const viewLimit = httpRateLimit({ name: 'fog-view', key: 'room', windowMs: 60_000, max: 30, message: 'Fog view updates are too frequent, retrying shortly' });
   app.post(
     '/api/rooms/:code/fog/view',
     rooms.httpAuth({ gm: true }),
+    viewLimit,
     uploads.single({ field: 'file', maxBytes: MAX_VIEW_BYTES }),
     async (req, res) => {
       const code = req.room.code;

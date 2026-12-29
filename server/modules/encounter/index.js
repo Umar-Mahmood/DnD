@@ -254,6 +254,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
   // ----------------------------------------------------------------- deploy
   // Monster initiative = DEX modifier, for tokens placed by an encounter.
   const tokenIndex = new Map(); // code -> Map(tokenId -> { dex })
+  events.on('room:deleted', ({ roomCode }) => tokenIndex.delete(roomCode));
   function indexOf(code) {
     let idx = tokenIndex.get(code);
     if (!idx) {

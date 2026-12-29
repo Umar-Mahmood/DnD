@@ -4,7 +4,7 @@ description: DnD VTT QA integration sweep (2026-12-29) — reusable e2e harness,
 metadata:
   type: project
 ---
-I ran the QA integration sweep on 2026-12-29; findings live in docs/QA-REPORT.md (fixed + open table O1–O10).
+I ran the QA integration sweep on 2026-12-29; findings live in docs/QA-REPORT.md. O1–O10 were all fixed in the polish pass the same day (test/polish.test.js).
 
 **Why:** features were built by parallel agents; integration bugs came from differing assumptions (e.g. GM-owned vs owner-less NPC tokens; per-module z-index schemes).
 
@@ -15,3 +15,4 @@ I ran the QA integration sweep on 2026-12-29; findings live in docs/QA-REPORT.md
 - Browser e2e: seed `rollhaven:onboarding:{gmTour,playerTips,ownTokenTip}` in localStorage or the tour overlay intercepts clicks/elementFromPoint. `window.__table` exposes ctx (socket.request, state) for driving sessions.
 - test/qa-integration.test.js has a cross-module leak sweep (secret scene prep, reload, restart); extend it when adding hidden-info features (lighting, backup).
 - Hands-off list at the time: onboarding, sheetlink, lighting, backup (builders active).
+- Polish-pass contracts: owner-less GM/NPC sheets default PRIVATE (tests wanting a public NPC must pass private:false); bulk token visibility arrives as `tokens:diff` (client tokens.js fans out to per-token listeners, so other modules keep listening to token:added/removed); GM templates/pings in fog are withheld; new maps start fogged, so tests about non-fog features may need `fog:enable false`.

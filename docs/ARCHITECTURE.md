@@ -114,7 +114,7 @@ Tabs are sorted by their `order` option, not by load order.
 | `socket` | `request(event, data)` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget. `on(event, fn)` returns an unsubscribe function. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
 | `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
-| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20. |
+| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end} \| null })`, `requestRender()`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `view`, `bounds`. Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, wall tool 88). |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
 | `room`, `me`, `players`, `isGM()` | Session info (read-only). |
@@ -188,6 +188,8 @@ and `socket.io-client` setup from `test/integration.test.js`.
   for interactive streams such as `token:move`.
 - **Tests.** Each module adds node:test coverage, and `npm test` must stay
   green.
+- **Backups.** A module that keeps per-room data registers a backup
+  contributor (see *Campaign backup* below), so export/import keeps it.
 - **Core changes** should be minimal. Mention them in your report and in
   `docs/CHANGELOG.md`.
 
@@ -208,10 +210,104 @@ Per-map data must therefore never be scoped with `maps.activeId`:
 - Listen for `map:removed` and `map:duplicated` on `events` to delete or copy
   your per-map data.
 
+## Token vision, walls & doors (F-045 / F-060)
+
+The `lighting` module (server order 150) adds per-scene walls and token vision
+on top of the token visibility pipeline:
+
+- **Filtering.** It registers a *plain* `services.tokens.addVisibilityFilter`,
+  so on a scene with vision on, a player receives a token only if it is inside
+  the visibility polygon of one of their vision sources (own tokens, tokens
+  sharing vision, the party with "party vision"). Owners always keep their own
+  tokens, and fog, layers and scenes filters still apply, so whichever hides
+  wins. `services.lighting.canSee(code, token, player)` is the same check on
+  its own. Modules keep using `services.tokens.canSee` as the single check.
+- **Walls are GM data.** A player only receives the walls their vision has hit
+  ("known" walls, persisted with the explored memory). That is enough for the
+  client to compute the same polygons as the server (the polygon from the
+  visible walls equals the full one). Secret doors read as walls and locked
+  doors as closed.
+- **Movement.** A move guard refuses player moves whose straight path crosses
+  a movement-blocking wall or closed door. Move guards now receive the target:
+  `addMoveGuard((code, token, player, { x, y }) => reason | null)`. On refusal,
+  the tokens module sends the sender `token:moved` with the server position.
+- **Recompute triggers.** The tokens module emits the domain events
+  `token:added` and `token:moved` (plus `token:updated`/`token:removed`), and
+  lighting also follows `tokenstatus:changed` (blinded / invisible) and
+  `sheet:updated` (darkvision from the linked sheet's species). Polygons are
+  cached per token by position, radius and wall revision.
+- **Geometry** (ray casting over a uniform grid, point-in-polygon, movement
+  blocking, explored rasters) is the pure module
+  `public/js/modules/lighting-geometry.js`, shared by server, client and tests.
+
+## Campaign backup: the contributor contract (F-036)
+
+The `backup` module (order 1, so it loads before every feature module)
+exports a room as one versioned ZIP (`manifest.json`, `data/<module>.json`,
+`files/<sha256>.<ext>`) and restores it into a **new** room. Each module's data
+comes from a **contributor**. Built-in contributors for every module that
+existed when F-036 shipped live in `server/modules/backup/contributors/`. **A
+module that stores per-room data must have a contributor**, or a restored
+campaign silently loses that data. Register it in your own `register()`:
+
+```js
+services.backup?.register('mymodule', {
+  version: 1,          // bump when the data shape changes; a newer archive version is skipped
+  order: 100,          // import order: maps 10, tokens 20, status/fog/layers/measure 30,
+                       // draw/sheets 40, sheetlink/handouts/audio 50, compendium 60,
+                       // initiative 70, encounter 75, journal 80, lighting 85, chat 95
+  async export(ctx) {  // -> JSON-serialisable data, or null when there is nothing to save
+    const s = ctx.rooms.getState(ctx.code, 'mymodule', null);
+    return s && { items: await Promise.all(s.items.map(async (i) => ({ ...i, image: await ctx.uploadRef(i.image) }))) };
+  },
+  async import(ctx, data, ids) {  // data is UNTRUSTED: validate every field like user input
+    const items = [];
+    for (const i of Array.isArray(data?.items) ? data.items.slice(0, MAX) : []) {
+      const mapId = ids.get('map', i.mapId);
+      if (!mapId) continue;                               // its scene was not restored
+      const item = { id: newId(), mapId, ownerId: ids.player(i.ownerId), image: await ctx.upload(i.image, { maxBytes }) };
+      ids.set('mything', i.id, item.id);                  // so later contributors can follow references
+      items.push(item);
+    }
+    ctx.rooms.setState(ctx.code, 'mymodule', { items });
+  },
+});
+```
+
+- **Export ctx:** `code`, `room`, `options` (`{ chat }`), `players`,
+  `uploadRef(url)` (an `/uploads/...` image becomes an archive ref),
+  `fileRef(absPath)` (a private file, e.g. `<dataDir>/handouts/x.png`),
+  `bufferRef(buffer, ext)`, `warn(msg)`, `rooms`, `db`, `services`, `config`.
+- **Import ctx:** `code` (the new room), `room`, `gm` (the importing GM),
+  `version` (the archive's version of your module), `ids`, `warn(msg)` (shown to
+  the GM in the import report), `invoke(event, data)` (runs another module's
+  socket handler as the GM, with its validation), `upload(ref, { maxBytes, share })`
+  (magic-byte check, saved to `/uploads`; refs with the same `share` key are saved
+  once), `privateFile(ref, { dir, sniff, maxBytes })` (returns `{ file, ext, mime, bytes }`),
+  `rooms`, `db`, `services`, `validate`, `UserError`, `config`, `log`.
+- **`ids`** (`IdMap`): `set/get/has(kind, oldId)`, `player(oldId)` (the GM for
+  archive GMs, a restored seat for players, null for unknown ids) and
+  `links(text)` (rewrites journal-style `(entry|sheet|scene|handout|token:ID)`
+  links). Kinds the built-ins fill: `player`, `map`, `token`, `sheet`, `entry`,
+  `pin`, `handout`, `track`, `playlist`, `monster`, `encounter`, `deployment`,
+  `drawing`, `template`, `initiative`.
+- **Always:** new ids, never the archive's ids. Never trust a URL or file name
+  from the archive; files come only through `upload` / `privateFile`. Apply your
+  module's limits (counts, sizes, ranges). Skip a bad record with `ctx.warn`
+  rather than failing the whole module. A contributor that throws is reported
+  as failed, and the other modules are still restored. Do not export secrets
+  (keys, stream tokens) or session state (playback, live rulers).
+- A name that is already registered is replaced, so a module can take over
+  its built-in contributor. Archive modules without a contributor are skipped
+  with a warning. Player identities: GMs map to the importer, and other players
+  become unclaimed seats that the GM hands out as one-time links
+  (`/table.html?room=CODE#key=...`).
+
 ## Board keyboard shortcuts
 
 Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `D`/`1`–`7`
-for draw, fog's Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they
+for draw, `L`/`1`–`6`/`S`/Del/Esc/Enter for the GM wall tool, fog's
+Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they
 would also fire while the user works in a sheet window or the side panel.
 Every window-level key handler for a board shortcut must start with:
 

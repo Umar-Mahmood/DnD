@@ -51,8 +51,8 @@ In-progress items first, then todo by rank, then shipped.
 | 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | done |
 | 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | done |
 | 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
-| 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | todo |
-| 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | todo |
+| 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | done |
+| 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
 | 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | todo |
 | 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | todo |
 | 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | todo |
@@ -77,7 +77,7 @@ In-progress items first, then todo by rank, then shipped.
 | 31 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | todo |
 | 32 | F-033 | Rests & resource tracking | S | `resources` | F-008 | todo |
 | 33 | F-021 | Dynamic lighting phase b: lights & darkvision | L | `lighting` | F-045 | todo |
-| 34 | F-060 | Party vision sharing & "view as" | S | `lighting` | F-045, F-001 | todo |
+| 34 | F-060 | Party vision sharing & "view as" | S | `lighting` | F-045, F-001 | done |
 | 35 | F-050 | Combat log & encounter replay | M | `combatlog` | F-002, F-001 | todo |
 | 36 | F-034 | Session log export & recap | S | `logexport` | foundation | todo |
 | 37 | F-039 | Focus/theater mode & themes | S | `theme` | foundation | todo |
@@ -293,7 +293,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Scene grid type: square, hex (flat/pointy), none; snapping and ruler work in each.
 **Deps:** foundation grid (coordinate with Architect).
 
-### F-036 Campaign backup export/import — M — `backup` — todo
+### F-036 Campaign backup export/import — M — `backup` — done
 **Why:** Trust: users never lose their campaign; no lock-in (a Roll20 complaint).
 **AC:** GM downloads a zip/JSON of the campaign (scenes, tokens, sheets, journal, uploads); import creates a new campaign; versioned format.
 **Deps:** F-009.
@@ -342,7 +342,7 @@ In-progress items first, then todo by rank, then shipped.
 **Deps:** F-019, F-008, F-001. Small edits to `sheets-rules.js` schema (conditions field) — list them.
 **Shipped:** AC via `services.sheetlink.acOf` + `sheetlink:state.ac` (popover chip); sheet `conditions`/`exhaustion` fields mirrored both ways; plus optional auto-created private NPC sheets for compendium/encounter spawns (rollable attacks). See CHANGELOG.
 
-### F-045 Token vision & line of sight (dynamic lighting, phase a) — L — `lighting` — todo
+### F-045 Token vision & line of sight (dynamic lighting, phase a) — L — `lighting` — done
 **Why:** This is the first slice of F-021, pulled forward. Walls and per-token vision are the main reason GMs pay for Foundry or Roll20 Pro. Fog, layers and `services.tokens.canSee` now exist, so the hard filtering plumbing is done and walls can plug into the same visibility check.
 **AC:** GM wall tool (segments, polylines, snapping to grid corners; walls are GM-only data); doors as wall segments with open/closed/locked (players can open unlocked doors next to their tokens); each token has vision (on/off, range ft, darkvision ft); players see the union of their owned tokens' visibility polygons (raycast, computed client-side for drawing, **server-side for filtering**: tokens outside every owned token's vision are not sent, via a strict `addVisibilityFilter`); explored areas stay dimmed (memory per player per scene, persisted); GM sees everything and can "view as token"; works together with manual fog (both must allow); ≥55 fps with 100 wall segments and 20 vision sources on a mid laptop. Phase b (F-021 remainder) adds lights, colours and darkness.
 **Deps:** F-004, F-007. Supersedes F-021 part (a)+(c); F-021 keeps lights.
@@ -417,7 +417,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** GM pastes a Discord (or generic) webhook URL (validated, stored server-side, never sent to players); choose events: session reminders (F-047), public rolls, session start/end, recap posts; rate limited and batched; SSRF-safe (https only, Discord host allow-list for the Discord preset, no private IPs). No bot hosting.
 **Deps:** foundation; better with F-047, F-034.
 
-### F-060 Token vision sharing & "view as" (party vision UX) — S — `lighting` — todo
+### F-060 Token vision sharing & "view as" (party vision UX) — S — `lighting` — done
 **Why:** Once F-045 exists, the table needs the small things that make vision playable: share vision with the party, GM "view as player", and blindness/darkness conditions that affect vision.
 **AC:** Per token "share vision with party"; GM "view as <player>" toggle that shows exactly what that player receives; the blinded condition (F-001) removes a token's vision; invisible tokens are excluded from others' vision unless they have truesight/blindsight ranges set; all server-filtered with leak tests.
 **Deps:** F-045, F-001.

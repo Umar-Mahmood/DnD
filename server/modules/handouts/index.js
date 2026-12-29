@@ -40,6 +40,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sniffImage } from '../../core/uploads.js';
 import { STYLES, LIMITS } from '../../../public/js/modules/handouts-format.js';
+import { createRateLimiter } from '../../core/ratelimit.js';
 
 const MAX_HANDOUTS = 100; // per room
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -53,20 +54,11 @@ const newId = () => `h_${crypto.randomBytes(9).toString('base64url')}`;
 
 /** Fixed-window counters for HTTP routes (sockets use the core limiter). */
 function createLimiter(perMinute) {
-  const hits = new Map();
-  return (key) => {
-    const now = Date.now();
-    let h = hits.get(key);
-    if (!h || now - h.start >= 60_000) {
-      h = { start: now, n: 0 };
-      hits.set(key, h);
-      if (hits.size > 5000) for (const [k, v] of hits) if (now - v.start >= 60_000) hits.delete(k);
-    }
-    return ++h.n <= perMinute;
-  };
+  const limiter = createRateLimiter({ windowMs: 60_000, max: perMinute }); // shared core limiter
+  return (key) => limiter.hit(key).allowed;
 }
 
-export function register({ app, db, rooms, uploads, services, validate, UserError, log, config }) {
+export function register({ app, db, rooms, uploads, services, events, validate, UserError, log, config }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS handouts (
       id          TEXT PRIMARY KEY,
@@ -95,12 +87,31 @@ export function register({ app, db, rooms, uploads, services, validate, UserErro
     if (p) fs.promises.unlink(p).catch(() => {});
   };
 
+  // Housekeeping: image files the handouts table still points at are in use.
+  const allImages = db.prepare('SELECT room_code, data FROM handouts');
+  services.housekeeping?.registerRefs(
+    'handouts',
+    () => {
+      const out = [];
+      for (const row of allImages.iterate()) {
+        const file = /"file"\s*:\s*"([^"]+)"/.exec(row.data)?.[1];
+        if (file) out.push({ file, room: row.room_code });
+      }
+      return out;
+    },
+    { dir: imageDir }
+  );
+
   const uploadLimit = createLimiter(IMAGE_UPLOADS_PER_MIN);
   const getLimit = createLimiter(IMAGE_GETS_PER_MIN);
 
   // ------------------------------------------------------------- storage
   const cache = new Map(); // room code -> Map(id -> handout)
   const presenting = new Map(); // room code -> { id, by } (not persisted)
+  events.on('room:deleted', ({ roomCode }) => {
+    cache.delete(roomCode);
+    presenting.delete(roomCode);
+  });
 
   function all(code) {
     let map = cache.get(code);

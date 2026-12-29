@@ -12,15 +12,15 @@
 //   onboarding:info { demo: boolean, expiresAt: number | null }
 //
 // Lifecycle: demo rooms are deleted 24 h after creation (sweep every 15 min;
-// a room with someone connected is kept until it is empty). Deletion removes
-// the room's rows from every table that has a `room_code` column, its room
-// state, and the upload files its data references, then emits the server
-// event 'room:deleted' { roomCode } for modules that cache rooms in memory.
+// a room with someone connected is kept until it is empty) with core
+// rooms.deleteRoom: rows in every `room_code` table, room state, players; the
+// housekeeping module then deletes the files only that room used. Core emits
+// 'room:deleted' { roomCode, files } for modules that cache rooms in memory.
 //
 // services.onboarding: { isDemo(code), expiresAt(code), createDemo(name), sweep(now?), deleteRoom(code) }
 //
 // Seeding goes through the other modules' services, and through their own
-// socket handlers where no service exists (sheets:create, journal:create,
+// socket handlers (core rooms.invoke) where no service exists (sheets:create, journal:create,
 // journal:pin:add, fog:op), so all demo data passes the same validation as
 // user input.
 
@@ -40,9 +40,8 @@ const SWEEP_EVERY_MS = 15 * 60 * 1000;
 const MAX_ACTIVE_DEMOS = 300;
 const DEMOS_PER_IP = 6; // per window
 const IP_WINDOW_MS = 10 * 60 * 1000;
-const UPLOAD_RE = /\/uploads\/[A-Za-z0-9_-]{8,64}\.(?:png|jpg|webp)/g;
 
-export function register({ app, db, rooms, uploads, services, events, validate, UserError, log, config }) {
+export function register({ app, db, rooms, uploads, services, events, validate, UserError, log, config, httpRateLimit }) {
   db.exec(`CREATE TABLE IF NOT EXISTS onboarding_demos (
     code       TEXT PRIMARY KEY,
     created_at INTEGER NOT NULL,
@@ -87,11 +86,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
 
   // ------------------------------------------------------- seeding helpers
   /** Run another module's socket handler as `player` (same validation as a client). */
-  async function invoke(event, room, player, data) {
-    const h = rooms.handlers.get(event);
-    if (!h) throw new Error(`handler ${event} is not registered`);
-    return (await h.fn({ socket: null, io: rooms.io, room, player, data })) ?? {};
-  }
+  const invoke = (event, room, player, data) => rooms.invoke(event, room, player, data);
 
   /** Each step is optional: a missing module (or a failing step) leaves the rest of the demo intact. */
   async function step(name, fn) {
@@ -124,7 +119,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
       for (const op of DEMO_FOG_OPS) await invoke('fog:op', room, gm, { mapId: map.id, op });
     });
 
-    const sheet = await step('sheet', async () => (await invoke('sheets:create', room, gm, { name: DEMO_SHEET.name, data: DEMO_SHEET, ownerId: null })).sheet);
+    const sheet = await step('sheet', async () => (await invoke('sheets:create', room, gm, { name: DEMO_SHEET.name, data: DEMO_SHEET, ownerId: null, private: false })).sheet);
 
     const tokenIds = [];
     for (const p of DEMO_PARTY) {
@@ -173,48 +168,17 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
   }
 
   // ------------------------------------------------------------- deletion
-  let roomTables = null;
-  /** Tables (other than core `rooms`) that hold per-room rows in a `room_code` column. */
-  function tablesWithRoomCode() {
-    if (roomTables) return roomTables;
-    const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
-    roomTables = names.filter((n) => /^[A-Za-z0-9_]+$/.test(n) && db.prepare(`PRAGMA table_info(${n})`).all().some((col) => col.name === 'room_code'));
-    return roomTables;
-  }
-
-  /** Delete a room and everything it owns. Returns false if someone is connected (unless force). */
+  /**
+   * Delete a room and everything it owns (core rooms.deleteRoom: every
+   * room_code table, state, players; files via housekeeping). Returns false if
+   * someone is connected (unless force). The demo row goes on 'room:deleted'.
+   */
   function deleteRoom(code, { force = false } = {}) {
-    const room = rooms.getRoom(code);
-    if (room && room.members.size && !force) return false;
-    roomTables = null; // modules may create tables lazily
-    const urls = new Set();
-    const scan = (value) => {
-      if (typeof value === 'string') for (const m of value.matchAll(UPLOAD_RE)) urls.add(m[0]);
-    };
-    if (room) for (const value of room.state.values()) scan(JSON.stringify(value));
-    db.exec('BEGIN');
-    try {
-      for (const table of tablesWithRoomCode()) {
-        for (const row of db.prepare(`SELECT * FROM ${table} WHERE room_code = ?`).iterate(code)) for (const v of Object.values(row)) scan(v);
-        db.prepare(`DELETE FROM ${table} WHERE room_code = ?`).run(code);
-      }
-      db.prepare('DELETE FROM rooms WHERE code = ?').run(code);
-      q.remove.run(code);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
-    if (room) {
-      for (const socketId of room.members.keys()) rooms.io.sockets.sockets.get(socketId)?.disconnect(true);
-      clearTimeout(room.evictTimer);
-      room.dirty.clear(); // nothing may be flushed back
-      rooms.cache.delete(code);
-    }
-    for (const url of urls) uploads.remove(url).catch(() => {});
-    events.emit('room:deleted', { roomCode: code });
+    if (!rooms.deleteRoom(code, { force })) return false;
+    q.remove.run(code); // also when the room itself was already gone
     return true;
   }
+  events.on('room:deleted', ({ roomCode }) => q.remove.run(roomCode));
 
   async function sweep(now = Date.now()) {
     let removed = 0;
@@ -236,26 +200,13 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
   setTimeout(() => demoMap().catch(() => {}), 20000).unref();
 
   // ----------------------------------------------------------------- http
-  const hits = new Map(); // ip -> [timestamps]
-  function rateLimit(ip) {
-    const now = Date.now();
-    const list = (hits.get(ip) ?? []).filter((t) => now - t < IP_WINDOW_MS);
-    if (list.length >= DEMOS_PER_IP) {
-      const retry = Math.ceil((IP_WINDOW_MS - (now - list[0])) / 1000);
-      throw Object.assign(new UserError('You have started several demo tables already. Please wait a few minutes.', 429), { retryAfter: retry });
-    }
-    list.push(now);
-    hits.set(ip, list);
-    if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < IP_WINDOW_MS)) hits.delete(k);
-  }
+  // Per client address, local requests included (a demo is expensive to seed).
+  const demoLimit = httpRateLimit({
+    name: 'demo-create', key: 'ip', windowMs: IP_WINDOW_MS, max: DEMOS_PER_IP, exemptLoopback: false,
+    message: 'You have started several demo tables already. Please wait a few minutes.',
+  });
 
-  app.post('/api/onboarding/demo', async (req, res) => {
-    try {
-      rateLimit(req.ip ?? 'unknown');
-    } catch (err) {
-      if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
-      throw err;
-    }
+  app.post('/api/onboarding/demo', demoLimit, async (req, res) => {
     const body = validate.asObject(req.body ?? {});
     res.status(201).json({ ok: true, ...(await createDemo(body.playerName)) });
   });

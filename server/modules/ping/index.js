@@ -28,9 +28,12 @@ export function defaultColor(id) {
   return PALETTE[h % PALETTE.length];
 }
 
-export function register({ rooms, services, validate, UserError }) {
+export function register({ rooms, services, events, validate, UserError }) {
   const NS = 'ping';
   const buckets = new Map(); // `${code}:${playerId}` -> { tokens, at }
+  events.on('room:deleted', ({ roomCode }) => {
+    for (const k of buckets.keys()) if (k.startsWith(`${roomCode}:`)) buckets.delete(k);
+  });
 
   /** Token bucket per player (not per socket), so extra tabs don't multiply the limit. */
   function allowPing(code, playerId) {

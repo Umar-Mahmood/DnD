@@ -75,6 +75,14 @@ async function main() {
     return;
   }
 
+  // Seat link (F-036 backup restore): /table.html?room=CODE#key=... resumes an imported
+  // player's identity. The key lives in the fragment, so it is never sent in a request.
+  const seatKey = new URLSearchParams(location.hash.slice(1)).get('key');
+  if (seatKey !== null) {
+    if (/^[A-Za-z0-9_-]{16,128}$/.test(seatKey)) store.setKey(code, seatKey);
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  }
+
   let name = store.getName();
   if (!name) {
     name = await askName();

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { UserError, forbidden, notFound } from './errors.js';
 import { asObject, cleanName, cleanRoomCode } from './validate.js';
+import { FILE_TOKEN_RE } from './uploads.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const CODE_LENGTH = 6;
@@ -30,9 +31,10 @@ function randomCode() {
  *    (re)joined; `rooms.onLeave(fn)` fires when a player's last socket leaves.
  */
 export class RoomManager {
-  constructor({ db, io, log = console, flushIntervalMs = 1000, evictAfterMs = 10 * 60 * 1000 }) {
+  constructor({ db, io, events = null, log = console, flushIntervalMs = 1000, evictAfterMs = 10 * 60 * 1000 }) {
     this.db = db;
     this.io = io;
+    this.events = events; // server-side domain events ('room:deleted')
     this.log = log;
     this.evictAfterMs = evictAfterMs;
     this.cache = new Map(); // code -> room
@@ -50,6 +52,7 @@ export class RoomManager {
       playersByRoom: db.prepare('SELECT id, name, role FROM room_players WHERE room_code = ? ORDER BY created_at'),
       playerByKey: db.prepare('SELECT id FROM room_players WHERE room_code = ? AND key_hash = ?'),
       touchPlayer: db.prepare('UPDATE room_players SET name = ?, last_seen = ? WHERE id = ?'),
+      setKeyHash: db.prepare('UPDATE room_players SET key_hash = ? WHERE id = ? AND room_code = ?'),
       stateByRoom: db.prepare('SELECT ns, json FROM room_state WHERE room_code = ?'),
       upsertState: db.prepare(
         `INSERT INTO room_state (room_code, ns, json, updated_at) VALUES (?, ?, ?, ?)
@@ -127,6 +130,104 @@ export class RoomManager {
     return { code: room.code, name: room.name, createdAt: room.createdAt };
   }
 
+  /** Rooms currently held in memory (someone is or was recently connected). Read-only use. */
+  loadedRooms() {
+    return [...this.cache.values()];
+  }
+
+  /**
+   * Delete a room and everything it owns: its rows in every table with a
+   * `room_code` column (core and module tables), its room state and players.
+   * Connected sockets are disconnected. Returns false (and does nothing) when
+   * someone is connected, unless `force`.
+   *
+   * Emits the domain event 'room:deleted' { roomCode, files } where `files`
+   * are the upload / private file names the room's data mentioned; the
+   * housekeeping module deletes those that nothing else references. Modules
+   * that keep per-room data in memory must drop it on this event.
+   */
+  deleteRoom(code, { force = false } = {}) {
+    if (typeof code !== 'string' || !/^[A-Z0-9]{4,12}$/.test(code)) return false;
+    const room = this.cache.get(code) ?? null;
+    if (room && room.members.size && !force) return false;
+
+    const files = new Set();
+    const scan = (value) => {
+      if (typeof value === 'string') for (const m of value.matchAll(FILE_TOKEN_RE)) files.add(m[0]);
+    };
+    if (room) for (const value of room.state.values()) scan(JSON.stringify(value));
+
+    // Leave memory first, so disconnect/leave hooks cannot flush state back.
+    if (room) {
+      clearTimeout(room.evictTimer);
+      room.dirty.clear();
+      this.cache.delete(code);
+      for (const socketId of room.members.keys()) {
+        const socket = this.io.sockets.sockets.get(socketId);
+        if (!socket) continue;
+        socket.data.roomCode = null;
+        socket.data.playerId = null;
+        socket.emit('room:deleted', { code });
+        socket.disconnect(true);
+      }
+      room.members.clear();
+    }
+
+    this.db.exec('BEGIN');
+    try {
+      for (const table of this.#roomTables()) {
+        for (const row of this.db.prepare(`SELECT * FROM "${table}" WHERE room_code = ?`).iterate(code)) for (const v of Object.values(row)) scan(v);
+        this.db.prepare(`DELETE FROM "${table}" WHERE room_code = ?`).run(code);
+      }
+      this.db.prepare('DELETE FROM rooms WHERE code = ?').run(code);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+    this.events?.emit('room:deleted', { roomCode: code, files: [...files] });
+    return true;
+  }
+
+  /** Tables (module tables included, created lazily) that hold per-room rows in `room_code`. */
+  #roomTables() {
+    const names = this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+    return names.filter((n) => /^[A-Za-z0-9_]+$/.test(n) && this.db.prepare(`PRAGMA table_info("${n}")`).all().some((c) => c.name === 'room_code'));
+  }
+
+  /**
+   * Run another module's socket handler as `player`, with the same payload,
+   * room and GM checks a client gets (no rate limit). Used by seeding and
+   * restore code (onboarding, backup) so their data passes normal validation.
+   * Returns the handler's result object; throws its UserError.
+   *
+   * The handler gets a virtual socket: `socket.emit` (a reply to the sender)
+   * goes nowhere, and `socket.to(room)` broadcasts to everyone in it.
+   */
+  async invoke(event, room, player, data = {}) {
+    const h = this.handlers.get(event);
+    if (!h) throw new Error(`Socket event "${event}" is not registered`);
+    if (typeof room === 'string') room = this.requireRoom(room);
+    if (h.opts.room) {
+      if (!room || !player || !room.players.has(player.id)) throw new UserError('Join a room first', 401);
+      player = room.players.get(player.id);
+      if (h.opts.gm && player.role !== 'gm') throw forbidden();
+    }
+    const io = this.io;
+    const socket = {
+      id: `virtual:${player?.id ?? 'server'}`,
+      virtual: true,
+      data: { roomCode: room?.code ?? null, playerId: player?.id ?? null },
+      rooms: new Set(),
+      emit() {},
+      to: (target) => io.to(target),
+      join() {},
+      leave() {},
+    };
+    const result = await h.fn({ socket, io, room: room ?? null, player: player ?? null, data: asObject(data) });
+    return result && typeof result === 'object' ? result : {};
+  }
+
   // -------------------------------------------------------------- players
 
   #addPlayer(room, name, role) {
@@ -153,6 +254,32 @@ export class RoomManager {
       if (!taken.has(candidate.toLowerCase())) return candidate;
     }
     return name;
+  }
+
+  /**
+   * Add a player identity nobody can log into yet (e.g. a restored player's
+   * seat): call `resetPlayerKey` to issue the key. The name is made unique.
+   */
+  addSeat(code, name, { role = 'player' } = {}) {
+    const room = this.requireRoom(code);
+    if (role !== 'player' && role !== 'gm') throw new Error('addSeat: invalid role');
+    if (room.players.size >= MAX_PLAYERS_PER_ROOM) throw new UserError('This table is full', 403);
+    let clean;
+    try {
+      clean = cleanName(name, 'player name');
+    } catch {
+      clean = role === 'gm' ? 'Game Master' : 'Player';
+    }
+    return this.#addPlayer(room, this.#uniqueName(room, clean), role).player;
+  }
+
+  /** Issue a fresh secret key for a player (the old one stops working). Returns the key. */
+  resetPlayerKey(code, playerId) {
+    const room = this.requireRoom(code);
+    if (!room.players.has(playerId)) throw notFound('Player not found');
+    const key = crypto.randomBytes(24).toString('base64url');
+    this.stmt.setKeyHash.run(hashKey(key), playerId, room.code);
+    return key;
   }
 
   /** Resolve a player from their secret key, or null. */
@@ -225,6 +352,7 @@ export class RoomManager {
   }
 
   close() {
+    this.closed = true;
     clearInterval(this.flushTimer);
     for (const room of this.cache.values()) clearTimeout(room.evictTimer);
     this.flush();
@@ -246,6 +374,11 @@ export class RoomManager {
     if (typeof opts === 'function') [fn, opts] = [opts, {}];
     if (this.handlers.has(event)) throw new Error(`Socket event "${event}" registered twice`);
     this.handlers.set(event, { opts: { room: true, gm: false, rate: 10, ...opts }, fn });
+  }
+
+  /** Is a socket event registered (by any module)? */
+  hasHandler(event) {
+    return this.handlers.has(event);
   }
 
   /** fn({ socket, room, player }) — push initial state to a client that just joined. */
@@ -375,6 +508,7 @@ export class RoomManager {
 
     if (room.members.size === 0) {
       this.flushRoom(room);
+      if (this.closed) return; // shutting down: the final flush follows
       room.evictTimer = setTimeout(() => {
         if (room.members.size === 0) {
           this.flushRoom(room);

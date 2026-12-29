@@ -27,7 +27,13 @@ export function createApi(getKey) {
     } catch {
       /* non-JSON response */
     }
-    if (!res.ok || data?.ok === false) throw new Error(data?.error || `Request failed (${res.status})`);
+    if (!res.ok || data?.ok === false) {
+      // err.status / err.retryAfter (seconds, on 429) let callers back off and retry.
+      throw Object.assign(new Error(data?.error || `Request failed (${res.status})`), {
+        status: res.status,
+        retryAfter: Number(res.headers.get('retry-after')) || 0,
+      });
+    }
     return data;
   }
   return {

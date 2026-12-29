@@ -170,6 +170,10 @@ export function register({ rooms, events, services, validate, UserError }) {
   // Fog moved: GM templates may have come into / gone out of view. Debounced
   // (fog ops arrive in bursts while brushing); only when such a template exists.
   const fogTimers = new Map();
+  events.on('room:deleted', ({ roomCode }) => {
+    clearTimeout(fogTimers.get(roomCode));
+    fogTimers.delete(roomCode);
+  });
   events.on('fog:changed', ({ roomCode, mapId }) => {
     const gmTemplate = Object.values(state(roomCode).templates).some((t) => t.mapId === mapId && rooms.isGM(rooms.getRoom(roomCode)?.players.get(t.ownerId) ?? {}));
     if (!gmTemplate || fogTimers.has(roomCode)) return;

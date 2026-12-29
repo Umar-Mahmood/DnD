@@ -98,7 +98,6 @@ const SNAP_RE = /^snap-\d{13}\.zip$/;
 const LINK_RE = /\((entry|sheet|scene|handout|token):([A-Za-z0-9_-]{1,64})\)/g;
 const LINK_KIND = { entry: 'entry', sheet: 'sheet', scene: 'map', handout: 'handout', token: 'token' };
 
-const hashKey = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /** Old id -> new id, per kind. */
@@ -226,38 +225,8 @@ export function register(ctx) {
   }
 
   // ------------------------------------------------------------------ import
-  const stmt = {
-    insertSeat: db.prepare('INSERT INTO room_players (id, room_code, key_hash, name, role, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)'),
-    setKey: db.prepare('UPDATE room_players SET key_hash = ? WHERE id = ? AND room_code = ?'),
-  };
-
-  function uniqueName(room, name) {
-    const taken = new Set([...room.players.values()].map((p) => p.name.toLowerCase()));
-    if (!taken.has(name.toLowerCase())) return name;
-    for (let n = 2; n < 1000; n++) {
-      const suffix = ` (${n})`;
-      const candidate = `${name.slice(0, 32 - suffix.length).trimEnd()}${suffix}`;
-      if (!taken.has(candidate.toLowerCase())) return candidate;
-    }
-    return `${name.slice(0, 20)} ${crypto.randomBytes(3).toString('hex')}`;
-  }
-
-  /** A player identity nobody can log into until the GM issues a seat link. */
-  function addSeat(room, rawName) {
-    let name;
-    try {
-      name = validate.cleanName(rawName, 'player name');
-    } catch {
-      name = 'Player';
-    }
-    name = uniqueName(room, name);
-    const id = `p_${crypto.randomBytes(9).toString('base64url')}`;
-    const now = Date.now();
-    stmt.insertSeat.run(id, room.code, hashKey(crypto.randomBytes(32).toString('base64url')), name, 'player', now, now);
-    const player = { id, name, role: 'player' };
-    room.players.set(id, player);
-    return player;
-  }
+  /** A player identity nobody can log into until the GM issues a seat link (core rooms.addSeat). */
+  const addSeat = (room, rawName) => rooms.addSeat(room.code, rawName);
 
   function parseJson(buf, what) {
     try {
@@ -281,23 +250,7 @@ export function register(ctx) {
   /** Delete a half-imported room and every file written for it. */
   function discardRoom(code, written) {
     try {
-      if (services.onboarding?.deleteRoom) services.onboarding.deleteRoom(code, { force: true });
-      else {
-        const tables = db
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-          .all()
-          .map((r) => r.name)
-          .filter((n) => /^[A-Za-z0-9_]+$/.test(n) && db.prepare(`PRAGMA table_info(${n})`).all().some((c) => c.name === 'room_code'));
-        for (const t of tables) db.prepare(`DELETE FROM ${t} WHERE room_code = ?`).run(code);
-        db.prepare('DELETE FROM rooms WHERE code = ?').run(code);
-        const room = rooms.cache?.get(code);
-        if (room) {
-          room.dirty.clear();
-          clearTimeout(room.evictTimer);
-          rooms.cache.delete(code);
-        }
-        events.emit('room:deleted', { roomCode: code });
-      }
+      rooms.deleteRoom(code, { force: true }); // emits 'room:deleted'
     } catch (err) {
       log.error?.(`[backup] could not discard room ${code}:`, err);
     }
@@ -342,7 +295,14 @@ export function register(ctx) {
         if (ids.has('player', raw.id)) continue;
         if (raw.role === 'gm') ids.set('player', raw.id, gm.id);
         else {
-          const seat = addSeat(room, raw.name);
+          let seat;
+          try {
+            seat = addSeat(room, raw.name);
+          } catch (err) {
+            if (!(err instanceof UserError)) throw err;
+            warn(`A player seat could not be restored (${err.message})`);
+            break;
+          }
           ids.set('player', raw.id, seat.id);
           seats[seat.id] = { name: seat.name, claimed: false };
           report.seats.push({ id: seat.id, name: seat.name });
@@ -397,9 +357,8 @@ export function register(ctx) {
         return { file, ext: kind.ext, mime: kind.mime, bytes: buf.length };
       }
       async function invoke(event, data) {
-        const h = rooms.handlers.get(event);
-        if (!h) throw new UserError(`${event} is not available`);
-        return (await h.fn({ socket: null, io: rooms.io, room, player: gm, data })) ?? {};
+        if (!rooms.hasHandler(event)) throw new UserError(`${event} is not available`);
+        return rooms.invoke(event, room, gm, data);
       }
 
       for (const modName of Object.keys(manifest.modules)) {
@@ -526,8 +485,7 @@ export function register(ctx) {
     const seat = seatState(room.code)?.seats?.[id];
     if (!seat || !room.players.has(id)) throw new UserError('Seat not found', 404);
     if (seat.claimed) throw new UserError('That player has already taken their seat');
-    const key = crypto.randomBytes(24).toString('base64url');
-    stmt.setKey.run(hashKey(key), id, room.code);
+    const key = rooms.resetPlayerKey(room.code, id);
     return { link: `/table.html?room=${room.code}#key=${key}`, name: room.players.get(id).name };
   });
 
@@ -602,7 +560,7 @@ export function register(ctx) {
       return Date.now() - lastSnapshot.get(code) >= SNAPSHOT_HOURS * 3600 * 1000;
     };
     const timer = setInterval(async () => {
-      for (const room of [...(rooms.cache?.values() ?? [])]) {
+      for (const room of rooms.loadedRooms()) {
         if (!room.members.size) continue;
         try {
           if (await due(room.code)) await snapshot(room.code);

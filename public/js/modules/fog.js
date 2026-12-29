@@ -310,6 +310,7 @@ export function init(ctx) {
     const k = Math.min(1, VIEW_MAX / Math.max(w, h));
     const sw = Math.max(1, Math.round(w * k));
     const sh = Math.max(1, Math.round(h * k));
+    let limited = false;
     viewBusy = true;
     renderPanel();
     const out = document.createElement('canvas');
@@ -336,13 +337,20 @@ export function init(ctx) {
       await api.post(`/api/rooms/${ctx.room.code}/fog/view`, { form });
       viewError = '';
     } catch (err) {
-      if (viewError !== err.message) ui.toast(`Fog: player view failed. ${err.message}`, { type: 'error' });
-      viewError = err.message;
+      if (err.status === 429) {
+        // Rate limited: quietly try again once the window allows (latest fog only).
+        limited = true;
+        clearTimeout(viewTimer);
+        viewTimer = setTimeout(renderView, Math.max(1, err.retryAfter || 5) * 1000);
+      } else {
+        if (viewError !== err.message) ui.toast(`Fog: player view failed. ${err.message}`, { type: 'error' });
+        viewError = err.message;
+      }
     } finally {
       out.width = out.height = m.width = m.height = 0; // free memory early
       viewBusy = false;
       renderPanel();
-      if (!viewError && viewStale() && fog.rev !== rev) scheduleView();
+      if (!limited && !viewError && viewStale() && fog.rev !== rev) scheduleView();
     }
   }
 

@@ -4,37 +4,26 @@
 
 export const order = 0; // load first: other modules assume rooms exist
 
-// Room creation is unauthenticated: limit it per client address (token bucket).
-// Local requests (dev, tests) are not limited; behind a reverse proxy on
-// loopback, req.ip is the real client address (trust proxy 'loopback').
-const CREATE_PER_MINUTE = 10;
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+// HTTP limits (core httpRateLimit, per client address; loopback is exempt and,
+// behind a reverse proxy on loopback, req.ip is the real client):
+//  - room creation is unauthenticated: 10 per hour
+//  - room lookup by code: 60 per minute (slows down code guessing)
+export const ROOM_CREATE_LIMIT = { windowMs: 60 * 60 * 1000, max: 10 };
+export const ROOM_LOOKUP_LIMIT = { windowMs: 60 * 1000, max: 60 };
 
-export function register({ app, rooms, validate, UserError }) {
-  const createBuckets = new Map(); // ip -> { tokens, at }
-  function allowCreate(ip) {
-    if (LOOPBACK.has(ip)) return true;
-    const now = Date.now();
-    if (createBuckets.size > 10000) createBuckets.clear(); // bounded memory
-    const b = createBuckets.get(ip) ?? { tokens: CREATE_PER_MINUTE, at: now };
-    b.tokens = Math.min(CREATE_PER_MINUTE, b.tokens + ((now - b.at) / 60000) * CREATE_PER_MINUTE);
-    b.at = now;
-    createBuckets.set(ip, b);
-    if (b.tokens < 1) return false;
-    b.tokens -= 1;
-    return true;
-  }
+export function register({ app, rooms, validate, httpRateLimit }) {
+  const createLimit = httpRateLimit({ name: 'room-create', key: 'ip', ...ROOM_CREATE_LIMIT, message: 'Too many new tables, try again later' });
+  const lookupLimit = httpRateLimit({ name: 'room-lookup', key: 'ip', ...ROOM_LOOKUP_LIMIT });
 
   // Create a room. Returns the code and the GM's secret player key.
-  app.post('/api/rooms', (req, res) => {
-    if (!allowCreate(req.ip ?? '')) throw new UserError('Too many new tables, try again in a minute', 429);
+  app.post('/api/rooms', createLimit, (req, res) => {
     const body = validate.asObject(req.body);
     const { room, player, key } = rooms.createRoom({ name: body.roomName, gmName: body.playerName });
     res.status(201).json({ ok: true, room: rooms.publicRoom(room), me: player, key });
   });
 
   // Public room lookup (used by the landing page to validate a code).
-  app.get('/api/rooms/:code', (req, res) => {
+  app.get('/api/rooms/:code', lookupLimit, (req, res) => {
     const room = rooms.requireRoom(req.params.code);
     res.json({ ok: true, room: rooms.publicRoom(room) });
   });

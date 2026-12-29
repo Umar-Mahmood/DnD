@@ -37,8 +37,55 @@ const MAX_TOKEN_IMAGE_BYTES = 5 * 1024 * 1024;
 const COORD_LIMIT = 100000;
 export const LAYERS = ['map', 'objects', 'tokens', 'gm'];
 
-export function register({ app, rooms, uploads, events, services, validate, UserError }) {
+export function register({ app, db, rooms, uploads, events, services, validate, UserError, httpRateLimit }) {
   const all = (code) => rooms.getState(code, NS, null) ?? {};
+
+  // ------------------------------------------------------ portrait cleanup
+  // Portraits uploaded through token-images are recorded per room. One that no
+  // token (or scene) of its room references any more is deleted: right away
+  // when its token is removed or given another image, and, for uploads never
+  // used, by a sweep (at most every SWEEP_MS per room, on sync) once older than
+  // UNUSED_GRACE_MS (QA O9). Other upload URLs (maps, imports) are never touched.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS token_images (
+      url        TEXT PRIMARY KEY,
+      room_code  TEXT NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_token_images_room ON token_images(room_code);
+  `);
+  const imgStmt = {
+    insert: db.prepare('INSERT OR IGNORE INTO token_images (url, room_code, created_at) VALUES (?, ?, ?)'),
+    get: db.prepare('SELECT url FROM token_images WHERE url = ? AND room_code = ?'),
+    older: db.prepare('SELECT url FROM token_images WHERE room_code = ? AND created_at < ?'),
+    remove: db.prepare('DELETE FROM token_images WHERE url = ?'),
+  };
+  const UNUSED_GRACE_MS = 60 * 60 * 1000;
+  const SWEEP_MS = 10 * 60 * 1000;
+  const lastSweep = new Map(); // code -> ms
+
+  function imageInUse(code, url) {
+    if (Object.values(all(code)).some((t) => t.image === url)) return true;
+    const maps = rooms.getState(code, 'maps', null)?.maps ?? [];
+    return maps.some((m) => m.url === url || m.thumb === url);
+  }
+
+  /** Delete `url` if it is a portrait uploaded to this room that nothing references. */
+  function releaseImage(code, url) {
+    if (!url || !imgStmt.get.get(url, code) || imageInUse(code, url)) return false;
+    imgStmt.remove.run(url);
+    uploads.remove(url).catch(() => {});
+    return true;
+  }
+
+  function sweepImages(code, { force = false, graceMs = UNUSED_GRACE_MS } = {}) {
+    const now = Date.now();
+    if (!force && now - (lastSweep.get(code) ?? 0) < SWEEP_MS) return 0;
+    lastSweep.set(code, now);
+    let n = 0;
+    for (const { url } of imgStmt.older.all(code, now - graceMs)) if (releaseImage(code, url)) n++;
+    return n;
+  }
 
   // ------------------------------------------------------------ visibility
   const filters = [];
@@ -46,6 +93,10 @@ export function register({ app, rooms, uploads, events, services, validate, User
   const secretFilters = []; // strict filters whose tokens' very existence is secret (see unpublish)
   const moveGuards = []; // (code, token, player, to = { x, y }) => error message | null
   const seenByRoom = new Map(); // code -> Map(playerId -> Set(tokenId)) tokens each online player has been sent
+  events.on('room:deleted', ({ roomCode }) => {
+    seenByRoom.delete(roomCode);
+    lastSweep.delete(roomCode);
+  });
   const seenSet = (code, playerId) => {
     let byPlayer = seenByRoom.get(code);
     if (!byPlayer) seenByRoom.set(code, (byPlayer = new Map()));
@@ -168,6 +219,8 @@ export function register({ app, rooms, uploads, events, services, validate, User
     },
     addMoveGuard: (fn) => moveGuards.push(fn),
     refresh,
+    /** Delete unreferenced token portraits of a room older than `graceMs` (default 1 h). Returns the count. */
+    sweepImages: (code, { graceMs } = {}) => sweepImages(code, { force: true, graceMs }),
     canSee: (code, token, player) => canSee(code, token, player),
     get: (code, id) => all(code)[id] ?? null,
     patch,
@@ -205,27 +258,17 @@ export function register({ app, rooms, uploads, events, services, validate, User
   };
 
   // Any member may upload portraits, so cap how fast one player fills the disk.
-  const IMAGE_UPLOADS_PER_MINUTE = 10;
-  const imageBuckets = new Map(); // playerId -> { tokens, at }
-  const allowImage = (playerId) => {
-    const now = Date.now();
-    const b = imageBuckets.get(playerId) ?? { tokens: IMAGE_UPLOADS_PER_MINUTE, at: now };
-    b.tokens = Math.min(IMAGE_UPLOADS_PER_MINUTE, b.tokens + ((now - b.at) / 60000) * IMAGE_UPLOADS_PER_MINUTE);
-    b.at = now;
-    imageBuckets.set(playerId, b);
-    if (b.tokens < 1) return false;
-    b.tokens -= 1;
-    return true;
-  };
+  const imageLimit = httpRateLimit({ name: 'token-image', key: 'player', windowMs: 60_000, max: 10, message: 'You are uploading too fast, try again in a minute' });
 
   // Token portrait upload (any member). multipart/form-data: file
   app.post(
     '/api/rooms/:code/token-images',
     rooms.httpAuth(),
-    (req, _res, next) => next(allowImage(req.player.id) ? undefined : new UserError('You are uploading too fast, try again in a minute', 429)),
+    imageLimit,
     uploads.single({ field: 'file', maxBytes: MAX_TOKEN_IMAGE_BYTES }),
     async (req, res) => {
       const { url } = await uploads.saveImage(req.file);
+      imgStmt.insert.run(url, req.room.code, Date.now());
       res.status(201).json({ ok: true, url });
     }
   );
@@ -286,6 +329,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
     if (!canControl(player, token)) throw new UserError('You do not control that token', 403);
     if ('name' in data) token.name = validate.cleanName(data.name, 'token name');
     if ('color' in data) token.color = validate.cleanColor(data.color, token.color);
+    const prevImage = token.image;
     if ('image' in data) token.image = validate.cleanUploadUrl(data.image);
     if ('size' in data) token.size = validate.clampNumber(data.size, 0.25, 10, { field: 'size' });
     const prevOwnerId = token.ownerId;
@@ -296,6 +340,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
     rooms.setState(room.code, NS, all(room.code));
     publish(room, token, 'updated');
     events.emit('token:updated', { roomCode: room.code, token, prevOwnerId });
+    if (prevImage && prevImage !== token.image) releaseImage(room.code, prevImage);
     return { token };
   });
 
@@ -307,6 +352,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
     });
     unpublish(room.code, token);
     events.emit('token:removed', { roomCode: room.code, tokenId: token.id });
+    if (token.image) releaseImage(room.code, token.image);
   });
 
   // Tokens on a deleted map go with it.
@@ -324,6 +370,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
       unpublish(roomCode, t);
       events.emit('token:removed', { roomCode, tokenId: t.id });
     }
+    for (const url of new Set(removed.map((t) => t.image).filter(Boolean))) releaseImage(roomCode, url);
   });
 
   rooms.onSync(({ socket, room, player }) => {
@@ -335,6 +382,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
       for (const t of tokens) seen.add(t.id);
     }
     socket.emit('tokens:state', { tokens });
+    sweepImages(room.code);
   });
 
   rooms.onLeave(({ room, player }) => {

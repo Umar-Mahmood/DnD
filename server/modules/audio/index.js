@@ -60,6 +60,7 @@ import {
   SYNTH_TRACKS, synthTrack, isSynthId, CATEGORIES, REPEAT_MODES, LIMITS,
   positionAt, musicLoops, musicHandoverAt, stepIndex, shuffleOrder,
 } from '../../../public/js/modules/audio-logic.js';
+import { createRateLimiter } from '../../core/ratelimit.js';
 
 export const order = 125; // after maps (scenes) so services.maps exists; looked up lazily anyway
 
@@ -90,25 +91,42 @@ function safeEqual(a, b) {
 }
 
 function createLimiter(perMinute) {
-  const hits = new Map();
-  return (key) => {
-    const now = Date.now();
-    let h = hits.get(key);
-    if (!h || now - h.start >= 60_000) {
-      h = { start: now, n: 0 };
-      hits.set(key, h);
-      if (hits.size > 5000) for (const [k, v] of hits) if (now - v.start >= 60_000) hits.delete(k);
-    }
-    return ++h.n <= perMinute;
-  };
+  const limiter = createRateLimiter({ windowMs: 60_000, max: perMinute }); // shared core limiter
+  return (key) => limiter.hit(key).allowed;
 }
 
-export function register({ app, rooms, uploads, services, events, validate, UserError, config }) {
+export function register({ app, db, rooms, uploads, services, events, validate, UserError, config }) {
   const audioDir = path.join(config.dataDir, 'audio');
   fs.mkdirSync(audioDir, { recursive: true });
+  // Housekeeping: track files listed in any room's audio state are in use
+  // (live state for loaded rooms, the stored copy for the rest).
+  services.housekeeping?.registerRefs(
+    'audio',
+    () => {
+      const out = [];
+      const add = (code, st) => {
+        for (const t of st?.tracks ?? []) if (typeof t?.file === 'string') out.push({ file: t.file, room: code });
+      };
+      for (const room of rooms.loadedRooms()) add(room.code, room.state.get(NS));
+      for (const row of db.prepare('SELECT room_code, json FROM room_state WHERE ns = ?').iterate(NS)) {
+        try {
+          add(row.room_code, JSON.parse(row.json));
+        } catch {
+          /* unreadable state: the generic data scan still sees its file names */
+        }
+      }
+      return out;
+    },
+    { dir: audioDir }
+  );
+
   const uploadLimit = createLimiter(UPLOADS_PER_MIN);
   const getLimit = createLimiter(FILE_GETS_PER_MIN);
   const timers = new Map(); // room code -> playlist hand-over timer
+  events.on('room:deleted', ({ roomCode }) => {
+    clearTimeout(timers.get(roomCode));
+    timers.delete(roomCode);
+  });
 
   // ------------------------------------------------------------------ state
 
