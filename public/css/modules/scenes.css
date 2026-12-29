@@ -34,7 +34,7 @@
 /* ---------- preview banner (GM) ---------- */
 .scene-banner {
   position: absolute; left: 12px; bottom: 12px; z-index: 3;
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: min(560px, calc(100% - 24px));
+  display: flex; align-items: center; gap: 8px; max-width: min(680px, calc(100% - 24px));
   padding: 8px 10px 8px 8px; border: 1px solid var(--gold-lo); border-radius: var(--radius);
   background: linear-gradient(180deg, rgba(36, 28, 21, 0.96), rgba(28, 22, 17, 0.96));
   box-shadow: var(--shadow), var(--glow);
@@ -44,7 +44,8 @@
   font: 700 0.68rem/1 var(--font-body); letter-spacing: 0.14em; text-transform: uppercase;
   color: #1b1308; background: linear-gradient(180deg, var(--gold-hi), var(--gold));
 }
-.scene-banner-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 140px; }
+.scene-banner-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; margin-right: 4px; }
+.scene-banner .btn { flex: none; white-space: nowrap; }
 .scene-banner-name { font-family: var(--font-display); color: var(--parchment); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-banner-sub { font-size: 0.78rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -67,7 +68,7 @@
 /* ---------- scene list ---------- */
 .scene-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .scene-card {
-  position: relative; display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 8px;
+  position: relative; display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 8px;
   border: 1px solid var(--line); border-radius: var(--radius);
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
   transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
@@ -85,7 +86,7 @@
 .scene-card.drop-after::after { bottom: -7px; }
 
 .scene-thumb {
-  position: relative; display: block; width: 112px; height: 70px; padding: 0; overflow: hidden; cursor: pointer;
+  position: relative; display: block; width: 96px; height: 64px; padding: 0; overflow: hidden; cursor: pointer;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: #000;
 }
 .scene-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s; }
@@ -109,12 +110,12 @@
 .scene-meta { font-size: 0.76rem; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-meta.has-players { color: var(--text-dim); }
 .scene-actions, .scene-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.scene-actions .btn { min-height: 28px; padding: 0 10px; font-size: 0.8rem; }
+.scene-actions .btn { min-height: 28px; padding: 0 9px; font-size: 0.78rem; }
 .scene-tools { margin-top: 2px; }
-.scene-tools .btn, .scene-actions .btn-icon { min-height: 26px; width: 28px; padding: 0; font-size: 0.85rem; }
+.scene-tools .btn { min-height: 26px; width: 28px; padding: 0; font-size: 0.85rem; }
 .scene-tools .btn.armed { width: auto; padding: 0 8px; font-size: 0.75rem; }
 .scene-tools .btn.invisible { visibility: hidden; }
-.scene-actions .btn-icon.on { color: var(--gold-hi); border-color: var(--gold-lo); background: rgba(212, 169, 55, 0.12); }
+.scene-tools .btn-icon.on { color: var(--gold-hi); border-color: var(--gold-lo); background: rgba(212, 169, 55, 0.12); }
 .scene-viewing-note { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); padding: 0 4px; }
 
 .scene-picker {
@@ -128,5 +129,5 @@
 .scene-picker-actions { display: flex; gap: 6px; margin-top: 4px; }
 
 @media (max-width: 900px) {
-  .scene-banner { left: 8px; right: 8px; bottom: 8px; max-width: none; }
+  .scene-banner { left: 8px; right: 8px; bottom: 8px; max-width: none; flex-wrap: wrap; }
 }

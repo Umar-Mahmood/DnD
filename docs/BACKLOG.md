@@ -42,7 +42,7 @@ Design principles for every feature:
 | 6 | F-006 | Whispers & private/GM rolls | S | `chat`, `dice` | foundation | done |
 | 7 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | done |
 | 8 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | todo |
-| 9 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | todo |
+| 9 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | done |
 | 10 | F-010 | Drawing & annotation | M | `draw` | foundation | todo |
 | 11 | F-011 | SRD monster compendium | M | `compendium` | foundation | todo |
 | 12 | F-012 | Handouts | S | `handouts` | foundation | todo |
@@ -119,7 +119,7 @@ Design principles for every feature:
 **AC:** Sheet with ability scores (auto mods), proficiency bonus by level, saves, the 18 skills with proficiency/expertise, AC, HP, speed, hit dice, death saves, attacks, spells by level with slots, inventory, features, notes; SRD-only dropdown data (classes, races/species, backgrounds in SRD); every number clickable to roll in chat; player edits own sheet, GM edits all; JSON import/export; live sync. Split: (a) core stats & rolls, (b) spells & inventory.
 **Deps:** foundation dice/chat.
 
-### F-009 Scenes & campaign persistence — M — `scenes` — todo
+### F-009 Scenes & campaign persistence — M — `scenes` — done
 **Why:** Real campaigns need multiple maps and nothing lost on refresh or restart.
 **AC:** A room = campaign with multiple scenes (map + tokens + fog + drawings); GM scene list, create/rename/duplicate/delete; "Move players here" pulls everyone; GM can preview a scene without moving players; all state survives server restart; reopening a room code restores last active scene.
 **Deps:** foundation rooms.

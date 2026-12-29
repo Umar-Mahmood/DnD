@@ -14,17 +14,17 @@
 // Visibility (decided on the server; hidden drawings are never sent):
 //   - the GM sees everything;
 //   - 'gm' layer drawings are GM-only;
-//   - players only receive drawings of the active map;
+//   - players only receive drawings of the map (scene) they are looking at;
 //   - drawings by players (the party) are always visible to players;
 //   - GM drawings on a fogged map are sent only when part of them is revealed
 //     (services.fog). Fog changes ('fog:changed') re-check this and send
 //     draw:added / draw:removed diffs to each player.
 //
 // Client -> server
-//   draw:get                      -> { mapId, drawings } for the active map
+//   draw:get                      -> { mapId, drawings } for the map you are looking at
 //   draw:add     { drawings: [...], mapId? }   1..100 (undo restores in batches)
 //   draw:remove  { ids: [...] }                owner or GM
-//   draw:clear   { mine? }                     player: own drawings; GM: all (or own) on the active map
+//   draw:clear   { mine? }                     player: own drawings; GM: all (or own) on the map in view
 //   draw:live    { phase: 'start'|'add'|'end', kind, color, width, fill, layer, pts }
 //                in-progress preview, relayed and never stored
 // Server -> client
@@ -119,8 +119,9 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     return entry;
   }
 
-  const activeMapId = (code) => rooms.getState(code, 'maps', null)?.activeId ?? null;
-  const mapExists = (code, mapId) => mapId === null || !!rooms.getState(code, 'maps', null)?.maps?.some((m) => m.id === mapId);
+  // With scenes (F-009) each player may look at a different map: always ask maps.
+  const mainMapId = (code) => rooms.getState(code, 'maps', null)?.activeId ?? null;
+  const viewOf = (code, player) => (services.maps?.viewOf ? services.maps.viewOf(code, player) : mainMapId(code)) ?? null;
 
   // ------------------------------------------------------------ validation
   const coord = (v) => Math.round(validate.clampNumber(v, -COORD, COORD, { field: 'coordinate' }) * 10) / 10;
@@ -222,7 +223,7 @@ export function register({ db, rooms, events, services, validate, UserError }) {
   function canSee(code, d, player) {
     if (rooms.isGM(player)) return true;
     if (d.layer === 'gm') return false;
-    if (d.mapId !== activeMapId(code)) return false;
+    if (d.mapId !== viewOf(code, player)) return false;
     if (d.ownerId === player.id) return true;
     const owner = rooms.getRoom(code)?.players.get(d.ownerId);
     if (owner && owner.role !== 'gm') return true; // the party's own sketches
@@ -257,7 +258,7 @@ export function register({ db, rooms, events, services, validate, UserError }) {
   }
 
   function snapshotFor(code, player) {
-    const mapId = activeMapId(code);
+    const mapId = viewOf(code, player);
     const drawings = [...load(code, mapId).items.values()].filter((d) => canSee(code, d, player));
     if (!rooms.isGM(player)) {
       const s = seenFor(code, player.id);
@@ -279,18 +280,18 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     }
   }
 
-  function announceRemoved(code, ids) {
+  function announceRemoved(code, mapId, ids) {
     if (!ids.length) return;
-    // Ids are random and carry no content, so everyone may get the removal.
-    rooms.emit(code, 'draw:removed', { ids });
+    // GMs and the players on that scene (ids carry no content, so no fog filtering is needed).
+    if (services.maps?.emitToMap) services.maps.emitToMap(code, mapId, 'draw:removed', { ids });
+    else rooms.emit(code, 'draw:removed', { ids });
     for (const s of seen.get(code)?.values() ?? []) for (const id of ids) s.delete(id);
   }
 
-  /** Re-check visibility for every player (after fog or map changes) and send the differences. */
+  /** Re-check visibility for every player (after fog changes) and send the differences. */
   function refresh(code) {
-    const mapId = activeMapId(code);
-    const items = [...load(code, mapId).items.values()];
     for (const p of onlinePlayers(code)) {
+      const items = [...load(code, viewOf(code, p)).items.values()];
       const s = seenFor(code, p.id);
       const visible = items.filter((d) => canSee(code, d, p));
       const ids = new Set(visible.map((d) => d.id));
@@ -329,11 +330,28 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     cache.delete(cacheKey(roomCode, mapId));
   });
 
+  // Scenes: a duplicated scene gets copies of its drawings (new ids, same owners).
+  // The copy is private to the GM at first; players get it when moved there (re-sync).
+  events.on('map:duplicated', ({ roomCode, fromId, toId }) => {
+    const src = [...load(roomCode, fromId).items.values()];
+    if (!src.length) return;
+    const entry = load(roomCode, toId);
+    const copies = src.map((d) => ({ ...structuredClone(d), id: `d_${crypto.randomBytes(9).toString('base64url')}`, mapId: toId }));
+    tx(() => {
+      for (const d of copies) stmt.insert.run(d.id, roomCode, mapKey(toId), d.ownerId, JSON.stringify(d));
+    });
+    for (const d of copies) {
+      entry.items.set(d.id, d);
+      entry.numbers += d.pts.length;
+    }
+    rooms.emitToGM(roomCode, 'draw:added', { drawings: copies });
+  });
+
   // --------------------------------------------------------------- events
   rooms.on('draw:get', { rate: 6 }, ({ room, player }) => snapshotFor(room.code, player));
 
   rooms.on('draw:add', { rate: 8 }, ({ room, player, data }) => {
-    const mapId = activeMapId(room.code);
+    const mapId = viewOf(room.code, player);
     if ('mapId' in data && (data.mapId ?? null) !== mapId) throw new UserError('The map has changed — try again');
     const raw = data.drawings;
     if (!Array.isArray(raw) || raw.length < 1 || raw.length > LIMITS.batch) {
@@ -378,8 +396,8 @@ export function register({ db, rooms, events, services, validate, UserError }) {
       throw new UserError(`Send 1 to ${LIMITS.batch} drawings at a time`);
     }
     const wanted = new Set(raw.map((id) => validate.cleanId(id, 'drawing id')));
-    // Drawings can only be removed on the active map (that is the one on screen).
-    const entry = load(room.code, activeMapId(room.code));
+    // Drawings can only be removed on the map you are looking at.
+    const entry = load(room.code, viewOf(room.code, player));
     const found = [...wanted].map((id) => entry.items.get(id)).filter(Boolean);
     const isGM = rooms.isGM(player);
     if (found.some((d) => !isGM && d.ownerId !== player.id)) {
@@ -391,7 +409,7 @@ export function register({ db, rooms, events, services, validate, UserError }) {
 
   rooms.on('draw:clear', { rate: 2 }, ({ room, player, data }) => {
     const onlyMine = !rooms.isGM(player) || validate.bool(data.mine);
-    const entry = load(room.code, activeMapId(room.code));
+    const entry = load(room.code, viewOf(room.code, player));
     const found = [...entry.items.values()].filter((d) => !onlyMine || d.ownerId === player.id);
     removeAll(room.code, entry, found);
     return { removed: found.length };
@@ -406,7 +424,7 @@ export function register({ db, rooms, events, services, validate, UserError }) {
       entry.items.delete(d.id);
       entry.numbers -= d.pts.length;
     }
-    announceRemoved(code, list.map((d) => d.id));
+    announceRemoved(code, list[0].mapId ?? null, list.map((d) => d.id));
   }
 
   // Live previews while a stroke or shape is being drawn. Never stored.
@@ -415,7 +433,7 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     if (!phase) throw new UserError('Invalid phase');
     const isGM = rooms.isGM(player);
     const layer = isGM && data.layer === 'gm' ? 'gm' : 'map';
-    const mapId = activeMapId(room.code);
+    const mapId = viewOf(room.code, player);
     const out = { by: player.id, name: player.name, phase };
     if (phase !== 'end') {
       if (!KINDS.includes(data.kind) || data.kind === 'text') throw new UserError('Invalid drawing kind');
@@ -433,14 +451,16 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     }
     // GM sketches on the GM layer or on a fogged map could reveal hidden things: GMs only.
     const gmOnly = layer === 'gm' || (isGM && fogOn(room.code, mapId));
-    socket.to(gmOnly ? `${room.code}:gm` : room.code).emit('draw:live', out);
+    if (gmOnly) socket.to(`${room.code}:gm`).emit('draw:live', out);
+    else if (services.maps?.emitToMap) services.maps.emitToMap(room.code, mapId, 'draw:live', out, { sender: socket });
+    else socket.to(room.code).emit('draw:live', out);
     return {};
   });
 
   // For later modules (e.g. scenes, journal snapshots).
   services.draw = {
     /** Drawings on a map (default: the active map), GM view. */
-    list: (code, mapId = activeMapId(code)) => [...load(code, mapId).items.values()].map((d) => structuredClone(d)),
+    list: (code, mapId = mainMapId(code)) => [...load(code, mapId).items.values()].map((d) => structuredClone(d)),
     canSee,
     refresh: (code) => scheduleRefresh(code),
   };

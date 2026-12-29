@@ -258,8 +258,13 @@ export function createSheetView(ctx, api) {
     const cls = findClass(name);
     if (!cls || !editable()) return;
     const d = data();
-    const ops = [{ op: 'set', path: ['cls'], value: cls.name }, { op: 'set', path: ['hitDie'], value: cls.hitDie }];
-    const notes = [`${cls.hitDie} hit die`];
+    const ops = [];
+    const notes = [];
+    if (d.cls !== cls.name) ops.push({ op: 'set', path: ['cls'], value: cls.name });
+    if (d.hitDie !== cls.hitDie) {
+      ops.push({ op: 'set', path: ['hitDie'], value: cls.hitDie });
+      notes.push(`${cls.hitDie} hit die`);
+    }
     if (cls.spell && !d.spellAbility) {
       ops.push({ op: 'set', path: ['spellAbility'], value: cls.spell });
       notes.push(`${cls.spell.toUpperCase()} spellcasting`);
@@ -268,8 +273,8 @@ export function createSheetView(ctx, api) {
       for (const s of cls.saves) ops.push({ op: 'set', path: ['saves', s], value: true });
       notes.push(`${cls.saves.map((s) => s.toUpperCase()).join(' & ')} saves`);
     }
-    api.ops(ops);
-    api.toast(`${cls.name}: ${notes.join(', ')}`, { type: 'success' });
+    if (ops.length) api.ops(ops);
+    if (notes.length) api.toast(`${cls.name}: ${notes.join(', ')}`, { type: 'success' });
   }
 
   const hero = el(

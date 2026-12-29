@@ -421,15 +421,19 @@ export function init(ctx) {
     );
     const win = el('div', { class: 'shw', role: 'dialog', 'aria-label': 'Character sheet', tabindex: '-1' }, head, el('div', { class: 'shw-scroll' }, view.node));
 
+    // Default: over the board, so the side panel (chat, where rolls land) stays visible.
     const pos = loadPos();
     const offset = windows.size * 28;
-    const w = Math.min(pos?.w ?? 940, innerWidth - 24);
-    const h = Math.min(pos?.h ?? Math.round(innerHeight * 0.86), innerHeight - 24);
+    const area = document.querySelector('#board')?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const w = Math.min(pos?.w ?? Math.min(940, area.width - 24), innerWidth - 24);
+    const h = Math.min(pos?.h ?? Math.round(area.height - 24), innerHeight - 24);
+    const x0 = pos?.x ?? area.left + (area.width - w) / 2;
+    const y0 = pos?.y ?? area.top + 12;
     Object.assign(win.style, {
-      width: `${w}px`,
-      height: `${h}px`,
-      left: `${Math.max(8, Math.min(innerWidth - w - 8, (pos?.x ?? (innerWidth - w) / 2) + offset))}px`,
-      top: `${Math.max(8, Math.min(innerHeight - 80, (pos?.y ?? 40) + offset))}px`,
+      width: `${Math.max(340, w)}px`,
+      height: `${Math.max(260, h)}px`,
+      left: `${Math.max(8, Math.min(innerWidth - w - 8, x0 + offset))}px`,
+      top: `${Math.max(8, Math.min(innerHeight - 80, y0 + offset))}px`,
       zIndex: String(++zTop),
     });
     document.body.append(win);
@@ -561,7 +565,8 @@ export function init(ctx) {
   // --------------------------------------------------------- panel list
   ui.tab('sheets', { label: 'Sheets', order: 25, icon: '❦' });
   const toolbar = ui.section('sheets', { id: 'sheets-actions', order: 10 });
-  const listBox = ui.section('sheets', { id: 'sheets-list', order: 20, grow: true });
+  const listBox = el('div', { class: 'sheets-scroll' });
+  ui.section('sheets', { id: 'sheets-list', order: 20, grow: true }).append(listBox);
 
   toolbar.append(
     el(
@@ -631,11 +636,12 @@ export function init(ctx) {
     const others = all.filter((s) => s.ownerId && !isMine(s));
     const group = (title, items) =>
       items.length ? el('div', { class: 'sheets-group' }, el('h4', { class: 'sheets-group-title', text: title }), el('ul', { class: 'list sheets-list' }, items.map(card))) : null;
-    listBox.append(
+    const groups = [
       group(ctx.isGM() ? 'Your sheets' : 'Your characters', mine),
       group(ctx.isGM() ? 'Player characters' : 'The party', others),
-      group(ctx.isGM() ? 'NPCs' : 'Other characters', npcs)
-    );
+      group(ctx.isGM() ? 'NPCs' : 'Other characters', npcs),
+    ];
+    listBox.append(...groups.filter(Boolean));
   }
   renderList();
 

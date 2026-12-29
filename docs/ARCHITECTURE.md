@@ -190,6 +190,23 @@ and `socket.io-client` setup from `test/integration.test.js`.
 - **Core changes** should be minimal. Mention them in your report and in
   `docs/CHANGELOG.md`.
 
+## Scenes: which map is a player looking at?
+
+Each map is a scene (F-009). The players' main scene is `maps.activeId`. The
+GM can move individual players to another scene and can preview a scene
+privately, so **different people may see different maps at the same time**.
+Per-map data must therefore never be scoped with `maps.activeId`:
+
+- Use `services.maps.viewOf(code, player)` to find the map a player is looking
+  at (for example, to give new objects a `mapId`, or to filter an `onSync`
+  snapshot).
+- Send per-map events with `services.maps.emitToMap(code, mapId, event, data, { sender, gms })`.
+  It reaches only the players on that map; `gms` is `'all'` (default), `'viewing'` or `'none'`.
+- When a player's scene changes, the maps module re-runs every `onSync` hook
+  for that player's sockets, so a correct `onSync` is all most modules need.
+- Listen for `map:removed` and `map:duplicated` on `events` to delete or copy
+  your per-map data.
+
 ## Socket event reference (core features)
 
 | event (client to server) | who | payload |
@@ -198,6 +215,7 @@ and `socket.io-client` setup from `test/integration.test.js`.
 | `room:sync` | member | (none). The server replies with snapshot events. |
 | `room:rename` | GM | `{ name }` |
 | `map:activate` / `map:rename` / `map:remove` | GM | `{ id, name? }` (`id: null` hides the map) |
+| `scene:view` / `scene:move` / `scene:duplicate` / `scene:reorder` | GM | `{ id }` preview; `{ id, playerIds? }` move all or some players; `{ id, name? }`; `{ ids }` (see scenes module) |
 | `map:grid` | GM | any of `{ enabled, snap, size, color, opacity, offsetX, offsetY }` |
 | `token:add` | member | `{ name, color, size, image?, x, y, ownerId? (GM only) }` |
 | `token:move` | owner / GM | `{ id, x, y }` |

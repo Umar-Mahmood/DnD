@@ -182,7 +182,7 @@ export function init(ctx) {
   );
 
   // --- scene list
-  const listBody = ui.section('scenes', { id: 'list', order: 30, title: 'Scenes', grow: true });
+  const listBody = ui.section('scenes', { id: 'list', order: 30, title: 'Scenes' });
   const list = el('ol', { class: 'scene-list', 'aria-label': 'Scenes' });
   listBody.append(list);
 
@@ -378,16 +378,16 @@ export function init(ctx) {
             : el('button', { class: 'btn btn-sm', type: 'button', text: 'Preview', title: 'Look at this scene without moving the players', onclick: () => preview(scene.id) }),
           isLive && !Object.keys(library.views).length
             ? null
-            : el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: 'Move all here', title: 'Move every player to this scene', onclick: () => moveAll(scene.id) }),
-          iconBtn('⇄', 'Move some players here', () => {
-            if (openPicker.has(scene.id)) openPicker.delete(scene.id);
-            else openPicker.add(scene.id);
-            renderList();
-          }, openPicker.has(scene.id) ? 'on' : '')
+            : el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: 'Move all here', title: 'Move every player to this scene', onclick: () => moveAll(scene.id) })
         ),
         el(
           'div',
           { class: 'scene-tools' },
+          iconBtn('⇄', 'Move some players here', () => {
+            if (openPicker.has(scene.id)) openPicker.delete(scene.id);
+            else openPicker.add(scene.id);
+            renderList();
+          }, openPicker.has(scene.id) ? 'on' : ''),
           iconBtn('✎', `Rename ${scene.name}`, () => ((renaming = scene.id), renderList())),
           iconBtn('⧉', `Duplicate ${scene.name}`, () =>
             request('scene:duplicate', { id: scene.id }, (res) =>
