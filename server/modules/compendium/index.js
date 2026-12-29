@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { CR_XP, CRS, SIZE_CELLS, TYPES, SIZES, baseType, cleanHomebrew, crValue, summary } from './schema.js';
+import { CR_XP, CRS, SIZE_CELLS, TYPES, SIZES, MONSTER_SCHEMA_VERSION, baseType, cleanHomebrew, crValue, migrateMonster, summary } from './schema.js';
 
 export const order = 130; // after tokens (100), layers (105), tokenstatus, scenes (120)
 
@@ -42,8 +42,9 @@ const TYPE_COLORS = {
 /** Load and index the bundled SRD data. Exported for the tests. */
 export function loadSrd(file = DATA_FILE) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if ((raw.schemaVersion ?? 1) > MONSTER_SCHEMA_VERSION) throw new Error(`SRD data schema ${raw.schemaVersion} is newer than this server (${MONSTER_SCHEMA_VERSION})`);
   const monsters = raw.monsters.map((m) => Object.freeze({ ...m, source: 'srd' }));
-  return { attribution: raw.attribution, license: raw.license, source: raw.source, monsters, byId: new Map(monsters.map((m) => [m.id, m])) };
+  return { schemaVersion: raw.schemaVersion ?? 1, attribution: raw.attribution, license: raw.license, source: raw.source, monsters, byId: new Map(monsters.map((m) => [m.id, m])) };
 }
 
 /** Filter/search a monster list. query: { q, type, size, crMin, crMax, limit } */
@@ -107,10 +108,11 @@ export function register({ app, db, rooms, services, validate, UserError, log })
     remove: db.prepare('DELETE FROM compendium_homebrew WHERE room_code = ? AND id = ?'),
   };
 
-  const homebrew = (code) => q.list.all(code).map((r) => JSON.parse(r.data));
+  // Rows saved by older versions are migrated to the current schema on read.
+  const homebrew = (code) => q.list.all(code).map((r) => migrateMonster(JSON.parse(r.data)));
   const getHomebrew = (code, id) => {
     const row = q.get.get(code, id);
-    return row ? JSON.parse(row.data) : null;
+    return row ? migrateMonster(JSON.parse(row.data)) : null;
   };
 
   /** Any monster by id: SRD ids are slugs, homebrew ids start with "hb_". */

@@ -183,7 +183,8 @@ export function init(ctx) {
   // The mask is rendered at half the device resolution (its edges are soft
   // anyway) and only rebuilt when the view, a vision polygon or the explored
   // memory changes; other board redraws just blit the cached mask.
-  const MASK_SCALE = 0.5;
+  // Weak devices (ctx.state.perf from the mobile module) use a coarser mask.
+  const maskScale = () => ctx.state.perf?.maskScale ?? 0.5;
   const off = document.createElement('canvas');
   const offG = off.getContext('2d');
   let maskKey = '';
@@ -192,6 +193,7 @@ export function init(ctx) {
   function drawDarkness(g, b) {
     const v = view;
     if (!v?.enabled || v.mapId !== activeMapId()) return;
+    const MASK_SCALE = maskScale();
     const w = Math.max(1, Math.round(g.canvas.width * MASK_SCALE));
     const h = Math.max(1, Math.round(g.canvas.height * MASK_SCALE));
     if (off.width !== w || off.height !== h) {

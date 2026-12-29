@@ -475,6 +475,11 @@ export function init(ctx) {
             if (d) commit({ t: 'brush', m: d.m, r: d.r, pts: d.pts });
             board.requestRender();
           },
+          cancel: () => {
+            // Touch: a second finger turned the stroke into a pinch; paint nothing.
+            draft = null;
+            board.requestRender();
+          },
         };
       }
       if (tool === 'poly') {

@@ -70,7 +70,7 @@ export const ENVIRONMENTS = Object.freeze({
   },
   dungeon: {
     label: 'Dungeon & crypt',
-    ids: list(`skeleton zombie ghoul ghast mummy wight wraith specter shadow banshee ghost gelatinous-cube mimic animated-armor
+    ids: list(`skeleton zombie ghoul ghast mummy wight wraith specter shadow ghost gelatinous-cube mimic animated-armor
       flesh-golem clay-golem stone-golem iron-golem rust-monster kobold goblin hobgoblin bugbear orc ogre minotaur basilisk medusa
       gargoyle otyugh cultist cult-fanatic mage lich vampire-spawn giant-rat swarm-of-rats giant-spider ochre-jelly gray-ooze
       black-pudding darkmantle imp quasit dretch lemure barbed-devil bearded-devil hell-hound troll death-dog gibbering-mouther

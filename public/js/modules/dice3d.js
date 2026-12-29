@@ -108,7 +108,7 @@ export function init(ctx) {
   function resize() {
     if (!host) return;
     const rect = host.getBoundingClientRect();
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, ctx.state.perf?.diceDpr ?? 2); // weak devices: fewer pixels
     W = Math.max(0, rect.width);
     H = Math.max(0, rect.height);
     canvas.width = Math.round(W * dpr);
@@ -116,6 +116,7 @@ export function init(ctx) {
     canvas.style.width = `${W}px`;
     canvas.style.height = `${H}px`;
   }
+  bus.on('perf:tier', () => resize());
   if (host) {
     new ResizeObserver(resize).observe(host);
     resize();

@@ -22,8 +22,11 @@
 // arbiter: the candidate whose printed form appears in that monster's section
 // of the PDF wins. When the PDF text cannot tell them apart (PDF columns
 // scramble ability scores, a paragraph broken by a page), the value the two
-// transcriptions agree on wins, then Open5e. A handful of SRD printing errors
-// that break the stat-block arithmetic are corrected on purpose (ERRATA).
+// transcriptions agree on wins, then Open5e. Where every transcription is
+// wrong, CORRECTIONS set the value printed in the PDF (each one must then be
+// confirmed by the PDF text). Entries that do not occur anywhere in the SRD
+// text (the transcriptions carry some Monster Manual sidebars) are dropped.
+// Obvious SRD misprints we do not reproduce are listed in SRD_TYPOS.
 //
 // Usage:
 //   node scripts/srd-audit.js --source open5e.json --pdf srd.txt [--secondary 5e-db.json] [--fix] [--report out.json] [-v]
@@ -40,20 +43,62 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CR_XP, SKILLS, ABILITIES, SIZES, crValue, checkMonster, prettyFormula } from '../server/modules/compendium/schema.js';
+import { CR_XP, SKILLS, ABILITIES, SIZES, MONSTER_SCHEMA_VERSION, crValue, checkMonster, prettyFormula } from '../server/modules/compendium/schema.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_FILE = path.join(ROOT, 'server/modules/compendium/data/srd-monsters.json');
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = MONSTER_SCHEMA_VERSION;
 
 /**
- * SRD 5.1 printing errors we correct deliberately, because the printed value
- * contradicts the stat block's own arithmetic (the compendium tests check HP =
- * hit-dice average and printed damage averages). Applied after reconciliation;
- * each is reported, never silent.
+ * Values every transcription (and our old data) got wrong, set to what the
+ * SRD 5.1 PDF prints. `entry` is "<list>.<name>"; `replace` is [from, to] in
+ * that entry's text, `rename` its new name, `set` header fields. The audit
+ * fails if a corrected value is not then confirmed by the PDF text.
  */
-export const ERRATA = {
-  // filled in from the strict check; see the end of this file's run output
+export const CORRECTIONS = [
+  { monster: 'Assassin', entry: 'traits.Sneak Attack (1/Turn)', rename: 'Sneak Attack', replace: ['The assassin deals an extra 13 (4d6)', 'Once per turn, the assassin deals an extra 14 (4d6)'] },
+  { monster: 'Doppelganger', entry: 'traits.Ambusher', replace: ['The doppelganger has advantage', 'In the first round of a combat, the doppelganger has advantage'] },
+  { monster: 'Efreeti', entry: 'traits.Elemental Demise', replace: ['the djinni was wearing', 'the efreeti was wearing'] },
+  { monster: 'Giant Elk', set: { ac: 14, acNote: 'natural armor' } },
+  // The SRD sidebar replaces only the bite; the transcription lost the giant rat's traits.
+  { monster: 'Giant Rat (Diseased)', set: { traits: [
+    { name: 'Keen Smell', text: 'The rat has advantage on Wisdom (Perception) checks that rely on smell.' },
+    { name: 'Pack Tactics', text: "The rat has advantage on an attack roll against a creature if at least one of the rat's allies is within 5 feet of the creature and the ally isn't incapacitated." },
+  ] } },
+  { monster: 'Half-Red Dragon Veteran', set: { skills: { Athletics: 5, Perception: 2 } } },
+  { monster: 'Hezrou', entry: 'actions.Claws', rename: 'Claw' },
+  { monster: 'Ice Devil', entry: 'actions.Wall of Ice', rename: 'Wall of Ice (Recharge 6)' },
+  { monster: 'Kraken', entry: 'actions.Bite', replace: ['+7 to hit', '+17 to hit'] },
+  { monster: 'Kraken', entry: 'actions.Tentacle', replace: ['+7 to hit', '+17 to hit'] },
+  { monster: 'Magmin', entry: 'actions.Touch', replace: ['Until a target takes', 'Until a creature takes'] },
+  { monster: 'Marilith', entry: 'traits.Reactive', replace: ['every turn in combat', 'every turn in a combat'] },
+  { monster: 'Marilith', entry: 'actions.Multiattack', replace: ['The marilith can make seven', 'The marilith makes seven'] },
+  { monster: 'Solar', entry: 'actions.Slaying Longbow', replace: ['190 hit points', '100 hit points'] },
+  { monster: 'Swarm of Ravens', set: { skills: { Perception: 5 } } },
+  { monster: 'Weasel', entry: 'actions.Bite', replace: ['one creature', 'one target'] },
+  { monster: 'Werewolf', entry: 'actions.Multiattack (Humanoid or Hybrid Form Only)', replace: ['two attacks: two with its spear (humanoid form) or one with its bite and one with its claws (hybrid form).', 'two attacks: one with its bite and one with its claws or spear.'] },
+  { monster: 'Wolf', entry: 'traits.Pack Tactics', replace: ['advantage on an attack roll against', 'advantage on attack rolls against'] },
+];
+
+/**
+ * SRD 5.1 misprints we deliberately do not reproduce: [monster, our text, PDF text].
+ * The audit verifies the entry against the PDF with the misprint put back.
+ */
+export const SRD_TYPOS = [
+  ['Young White Dragon', 'extra movement', 'extra moment'],
+  ['Adult White Dragon', 'extra movement', 'extra moment'],
+  ['Ancient White Dragon', 'extra movement', 'extra moment'],
+  ['Bandit', 'range 80/320 ft.', 'range 80 ft./320 ft.'],
+  ['Salamander', 'range 20/60 ft.', 'range 20 ft./60 ft.'],
+  ['Giant Sea Horse', 'If the target is a creature, it must succeed', 'It the target is a creature, it must succeed'],
+  ['Gladiator', 'reach 5 ft. or range 20/60 ft.', 'reach 5 ft. and range 20/60 ft.'],
+  ['Scout', 'range 150/600 ft.', 'ranged 150/600 ft.'],
+];
+
+/** Final values the SRD prints in a form our schema cannot hold (reported, not failures). */
+export const FORMAT_LIMITS = {
+  'Swarm of Centipedes :: actions.Bites': 'the Insect Swarms sidebar rule (creatures reduced to 0 hit points are paralyzed) is appended to the Bites text',
+  'Shadow :: skills': 'SRD prints "Stealth +4 (+6 in dim light or darkness)"; skills are numbers, and the Shadow Stealth trait carries the rest',
 };
 
 // ------------------------------------------------------------- text helpers
@@ -289,6 +334,7 @@ export class SrdText {
       const ac = lines.slice(j + 1, j + 5).some((l) => l.startsWith('Armor Class'));
       if (j < lines.length && sizeLine.test(lines[j]) && ac && /^[A-Z]/.test(lines[i])) this.heads.push({ name: lines[i], line: i });
     }
+    this.all = squash(pdfClean(lines.join(' ')));
     this.byName = new Map();
     this.heads.forEach((h, k) => {
       const end = this.heads[k + 1]?.line ?? lines.length;
@@ -378,22 +424,29 @@ function decide(cands, pdf) {
   return { ...o5, how: o5.alts.includes('open5e') ? 'open5e' : o5.src, pdf: verdicts[uniq.indexOf(o5)] };
 }
 
+/** Share of a text's sentences that occur in the (squashed) SRD text. */
+function coverage(all, text) {
+  const ps = norm(text).split(/(?<=[.:;!?])\s+|\n/).map(squash).filter((p) => p.length >= 6);
+  return ps.length ? ps.filter((p) => all.includes(p)).length / ps.length : 0;
+}
+
+/** Our text with the SRD's known misprints put back (to compare with the PDF). */
+const withTypos = (monster, t) => SRD_TYPOS.filter(([m]) => m === monster).reduce((acc, [, ours, pdf]) => acc.split(ours).join(pdf), String(t));
+
 /** PDF verdict for a header field: the printed value equals the PDF's (null when the PDF section is unusable). */
 const headerVerdict = (section, field) => (section?.complete ? (text) => squash(text) === squash(section.fields[field]) : null);
 /** PDF verdict for entry text: "Name. text" appears in the section body. */
-const entryVerdict = (section) => (section?.body ? (text) => section.body.includes(squash(text)) : null);
+const entryVerdict = (section, monster) => (section?.body ? (text) => section.body.includes(squash(text)) || section.body.includes(squash(withTypos(monster, text))) : null);
 
 /**
  * The SRD-correct block for one monster, built from the candidates. `log`
  * collects every decision where the candidates disagreed; `checks` counts
  * how many final values the PDF text confirmed.
  */
-export function reconcile({ ours, o5, db, section, log, checks = { pdf: 0, unverified: [] } }) {
+export function reconcile({ ours, o5, db, section, srdAll = null, log, checks = { pdf: 0, unverified: [], formatLimits: [], variantHeaders: new Set() } }) {
   const m = structuredClone(o5);
   if (ours) m.id = ours.id;
   const note = (field, r, cands) => {
-    if (r.pdf === true) checks.pdf++;
-    else checks.unverified.push(`${o5.name} :: ${field}`);
     if (r.how !== 'agree') log.push({ monster: o5.name, field, how: r.how, chose: r.src, candidates: Object.fromEntries(cands.filter(Boolean).map((c) => [c.src, c.value])) });
   };
   const pick = (field, get) => {
@@ -422,40 +475,93 @@ export function reconcile({ ours, o5, db, section, log, checks = { pdf: 0, unver
 
   // Entry lists: Open5e gives the structure (it keeps SRD variant entries); each
   // entry's name and text are decided like fields.
+  const verdict = entryVerdict(section, o5.name);
+  const lead = (t) => String(t).split(/\s+/).slice(0, 4).join(' ');
   const pickList = (key, mine, theirs, other) => theirs.map((w, i) => {
     const byName = (list) => list?.find((e) => baseName(e.name) === baseName(w.name));
     let h = byName(mine);
     if (!h && mine?.length === theirs.length && !theirs.some((x) => baseName(x.name) === baseName(mine[i].name))) h = mine[i];
     const d = byName(other);
     const label = `${key}.${w.name}`;
-    const verdict = entryVerdict(section);
-    const nameC = [h && { src: 'ours', value: h.name, text: `${h.name}.` }, { src: 'open5e', value: w.name, text: `${w.name}.` }, d && { src: '5e-db', value: d.name, text: `${d.name}.` }];
+    // A name is printed as "Name. <first words of its text>".
+    const nameC = [h && { src: 'ours', value: h.name, text: `${h.name}. ${lead(h.text)}` }, { src: 'open5e', value: w.name, text: `${w.name}. ${lead(w.text)}` }, d && { src: '5e-db', value: d.name, text: `${d.name}. ${lead(d.text)}` }];
     const rn = decide(nameC, verdict);
-    note(`${label}.name`, rn, nameC);
     const textC = [h && { src: 'ours', value: h.text, text: `${rn.value}. ${h.text}` }, { src: 'open5e', value: w.text, text: `${rn.value}. ${w.text}` }, d && { src: '5e-db', value: d.text, text: `${rn.value}. ${d.text}` }];
     const rt = decide(textC, verdict);
+    // Not SRD text at all (the transcriptions add some Monster Manual sidebars): drop it.
+    const printedSomewhere = (n) => srdAll.includes(squash(`${n}. ${lead(rt.value)}`));
+    if (srdAll && rt.pdf !== true && coverage(srdAll, rt.value) < 0.5 && !nameC.some((c) => c && printedSomewhere(c.value))) {
+      log.push({ monster: o5.name, field: label, how: 'not-in-srd', chose: 'dropped', candidates: { open5e: w.text.slice(0, 200) } });
+      return null;
+    }
+    note(`${label}.name`, rn, nameC);
     note(`${label}.text`, rt, textC);
     return { name: rn.value, text: rt.value };
-  });
+  }).filter(Boolean);
   for (const k of LISTS) m[k] = pickList(k, ours?.[k], o5[k], db?.[k]);
   m.actions = withAttacks(m.actions);
   if (o5.legendary) {
     const introC = [ours?.legendary && { src: 'ours', value: ours.legendary.intro, text: ours.legendary.intro }, { src: 'open5e', value: o5.legendary.intro, text: o5.legendary.intro }];
-    const ri = decide(introC, entryVerdict(section));
+    const ri = decide(introC, verdict);
     note('legendary.intro', ri, introC);
     m.legendary = { intro: ri.value, actions: pickList('legendary', ours?.legendary?.actions, o5.legendary.actions, db?.legendary?.actions) };
+    if (!m.legendary.actions.length) m.legendary = null;
   }
-  for (const [field, fix] of Object.entries(ERRATA[m.name] ?? {})) {
-    if (field === 'note') continue;
-    log.push({ monster: m.name, field, how: 'errata', chose: 'errata', candidates: { srd: m[field] ?? null, corrected: fix }, note: ERRATA[m.name].note });
-    if (field.startsWith('text:')) {
-      const [, list, name] = field.split(':');
-      const e = (list === 'legendary' ? m.legendary.actions : m[list]).find((x) => x.name === name);
-      e.text = fix;
-    } else m[field] = fix;
+  for (const c of CORRECTIONS.filter((x) => x.monster === m.name)) {
+    if (c.set) {
+      if (Object.entries(c.set).every(([k, v]) => same(m[k], v))) continue;
+      log.push({ monster: m.name, field: Object.keys(c.set).join(','), how: 'correction', chose: 'correction', candidates: { was: Object.fromEntries(Object.keys(c.set).map((k) => [k, m[k]])), now: c.set } });
+      Object.assign(m, structuredClone(c.set));
+      if (c.set.skills) m.passivePerception = 10 + (m.skills.Perception ?? Math.floor((m.abilities.wis - 10) / 2));
+      if (c.set.skills) m.senses = m.senses.replace(/passive Perception \d+/, `passive Perception ${m.passivePerception}`);
+      continue;
+    }
+    const [list, ...rest] = c.entry.split('.');
+    const name = rest.join('.');
+    const e = (list === 'legendary' ? m.legendary?.actions : m[list])?.find((x) => x.name === name || x.name === c.rename);
+    if (!e) throw new Error(`Correction for ${m.name}: no entry ${c.entry}`);
+    // Idempotent: data that is already corrected is left alone.
+    const done = (!c.rename || e.name === c.rename) && (!c.replace || (!e.text.includes(c.replace[0]) && e.text.includes(c.replace[1])));
+    if (done) continue;
+    const before = { ...e };
+    if (c.rename) e.name = c.rename;
+    if (c.replace && !e.text.includes(c.replace[1])) {
+      if (!e.text.includes(c.replace[0])) throw new Error(`Correction for ${m.name} ${c.entry}: text not found`);
+      e.text = e.text.replace(c.replace[0], c.replace[1]);
+    }
+    log.push({ monster: m.name, field: c.entry, how: 'correction', chose: 'correction', candidates: { was: before, now: { ...e } } });
   }
   m.actions = withAttacks(m.actions);
+  verifyBlock(m, section, checks);
   return m;
+}
+
+/** Count every final value the PDF prints identically (header fields and entries). */
+function verifyBlock(m, section, checks) {
+  const miss = (what) => {
+    const key = `${m.name} :: ${what}`;
+    if (FORMAT_LIMITS[key]) checks.formatLimits.push(`${key}: ${FORMAT_LIMITS[key]}`);
+    else if (section && !section.complete && !what.includes('.')) checks.variantHeaders.add(m.name);
+    else checks.unverified.push(key);
+  };
+  const hv = headerVerdict(section, 'ac') && ((field, v) => headerVerdict(section, field)(printed(field, v)));
+  const fields = { size: m.size, type: m.type, subtype: m.subtype, alignment: m.alignment, speed: m.speed, vulnerabilities: m.vulnerabilities,
+    resistances: m.resistances, immunities: m.immunities, conditionImmunities: m.conditionImmunities, senses: m.senses, languages: m.languages,
+    ac: { ac: m.ac, acNote: m.acNote }, hp: { hp: m.hp, hitDice: m.hitDice }, saves: m.saves, skills: m.skills, abilities: m.abilities, cr: m.cr };
+  for (const [f, v] of Object.entries(fields)) {
+    if (hv && hv(f, v)) checks.pdf++;
+    else miss(f);
+  }
+  const ev = entryVerdict(section, m.name);
+  const all = [...LISTS.flatMap((k) => m[k].map((e) => [k, e])), ...(m.legendary?.actions ?? []).map((e) => ['legendary', e])];
+  for (const [k, e] of all) {
+    if (ev && ev(`${e.name}. ${e.text}`)) checks.pdf++;
+    else miss(`${k}.${e.name}`);
+  }
+  if (m.legendary) {
+    if (ev && ev(m.legendary.intro)) checks.pdf++;
+    else miss('legendary.intro');
+  }
 }
 
 /** Field-by-field differences (presentation-insensitive) between two blocks. */
@@ -555,7 +661,7 @@ function main() {
 
   const ours = data.monsters;
   const decisions = [];
-  const checks = { pdf: 0, unverified: [] };
+  const checks = { pdf: 0, unverified: [], formatLimits: [], variantHeaders: new Set() };
   const used = new Set();
   const noSection = [];
   const reconciled = list.map((s) => {
@@ -565,11 +671,12 @@ function main() {
     let section = srd.section(PDF_HEADING[o5.name] ?? o5.name);
     if (VARIANT_OF[o5.name]) {
       // SRD variants are printed as sidebars of their base creature: only the entry text can be checked.
+      // The sidebar can sit pages after the base block, so entries are checked against the whole text.
       const base = srd.section(VARIANT_OF[o5.name]);
-      section = base ? { ...base, complete: false } : null;
+      section = base ? { ...base, complete: false, body: srd.all } : null;
     }
     if (!section) noSection.push(o5.name);
-    const m = reconcile({ ours: mine, o5, db: dbByName.get(o5.name.toLowerCase()) ?? null, section, log: decisions, checks });
+    const m = reconcile({ ours: mine, o5, db: dbByName.get(o5.name.toLowerCase()) ?? null, section, srdAll: srd.all, log: decisions, checks });
     return { mine, m: keepWording(mine, m), section };
   });
 
@@ -589,6 +696,10 @@ function main() {
     decisions: { total: decisions.length, byHow: {} },
     pdfConfirmedValues: checks.pdf,
     pdfUnverified: checks.unverified,
+    formatLimits: checks.formatLimits,
+    // SRD variant sidebars (diseased giant rats, insect swarms) print only what changes:
+    // their entries are verified, their headers follow the base block plus the sidebar.
+    variantHeadersNotPrinted: [...checks.variantHeaders],
   };
   for (const d of decisions) report.decisions.byHow[d.how] = (report.decisions.byHow[d.how] ?? 0) + 1;
   for (const { mine, m } of reconciled) {
@@ -608,7 +719,9 @@ function main() {
   console.log(`Field mismatches: ${nMis} in ${Object.keys(report.mismatched).length} monsters`);
   for (const [f, n] of Object.entries(report.fieldCounts).sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(4)}  ${f}`);
   console.log(`Disputed values decided: ${JSON.stringify(report.decisions.byHow)}`);
-  console.log(`Final values printed identically in the SRD PDF: ${checks.pdf} of ${checks.pdf + checks.unverified.length} (unconfirmed: ${checks.unverified.length})`);
+  console.log(`Values confirmed by the SRD PDF text: ${checks.pdf}; unconfirmed: ${checks.unverified.length}${checks.unverified.length ? ` (${checks.unverified.join('; ')})` : ''}`);
+  console.log(`Format limits: ${checks.formatLimits.length}; variant creatures with unprinted headers: ${[...checks.variantHeaders].join(', ') || 'none'}`);
+  console.log(`Corrections over all transcriptions: ${CORRECTIONS.length}; SRD misprints not reproduced: ${SRD_TYPOS.length}`);
   if (noSection.length) console.log(`No PDF section found for: ${noSection.join(', ')}`);
   if (opt.verbose || !opt.fix) {
     for (const [name, d] of Object.entries(report.mismatched)) {
@@ -633,10 +746,21 @@ function main() {
     console.log(`Wrote ${next.length} monsters to ${path.relative(ROOT, dataFile)}`);
   }
   if (opt.report) {
-    const slim = { ...report, decisions: { ...report.decisions, nonPdf: decisions.filter((d) => !['pdf', 'agree'].includes(d.how)) } };
+    const cut = (v) => (typeof v === 'string' && v.length > 240 ? `${v.slice(0, 240)}…` : v);
+    const slimMis = Object.fromEntries(Object.entries(report.mismatched).map(([k, d]) => [k, d.map((x) => ({ field: x.field, was: cut(x.have), now: cut(x.want) }))]));
+    const slim = {
+      generated: new Date().toISOString().slice(0, 10),
+      mode: opt.fix ? 'fix (mismatches listed were fixed)' : 'check',
+      unresolved: opt.fix ? 0 : nMis + report.missing.length + report.notInSrd.length + checks.unverified.length,
+      ...report,
+      mismatched: slimMis,
+      decisions: { ...report.decisions, nonPdf: decisions.filter((d) => !['pdf', 'agree'].includes(d.how)).map((d) => ({ ...d, candidates: JSON.parse(JSON.stringify(d.candidates, (k, v) => cut(v))) })) },
+      corrections: CORRECTIONS,
+      srdTyposNotReproduced: SRD_TYPOS,
+    };
     fs.writeFileSync(path.resolve(opt.report), `${JSON.stringify(slim, null, 1)}\n`);
   }
-  if (!opt.fix && (nMis || report.missing.length || report.notInSrd.length)) process.exitCode = 1;
+  if (!opt.fix && (nMis || report.missing.length || report.notInSrd.length || checks.unverified.length)) process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

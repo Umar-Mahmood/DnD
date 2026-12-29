@@ -7,9 +7,9 @@ import { io as connect } from 'socket.io-client';
 import { startServer } from '../server/core/server.js';
 import { loadSrd, searchMonsters, spawnPositions } from '../server/modules/compendium/index.js';
 import {
-  checkMonster, averageOf, parseFormula, deriveAttack, cleanHomebrew, CR_XP, SIZE_CELLS, TYPES, baseType,
+  checkMonster, averageOf, parseFormula, deriveAttack, cleanHomebrew, CR_XP, SIZE_CELLS, TYPES, baseType, migrateMonster,
 } from '../server/modules/compendium/schema.js';
-import { segments, filterMonsters, critical, parseSkills, proficiencyForCr } from '../public/js/modules/compendium.js';
+import { segments, filterMonsters, critical, parseSkills, proficiencyForCr, pickRandom } from '../public/js/modules/compendium.js';
 import * as validate from '../server/core/validate.js';
 import { UserError } from '../server/core/errors.js';
 
@@ -85,7 +85,12 @@ async function setup() {
 // ------------------------------------------------------------------ the data
 
 test('SRD data: broad coverage, unique ids, attribution and licence', () => {
-  assert.ok(srd.monsters.length >= 200, `expected at least 200 SRD monsters, got ${srd.monsters.length}`);
+  // F-043: every SRD 5.1 stat block (322, NPC appendix and beasts included).
+  assert.ok(srd.monsters.length >= 300, `expected at least 300 SRD monsters, got ${srd.monsters.length}`);
+  assert.equal(srd.schemaVersion, 2, 'audited data carries schema version 2');
+  for (const name of ['Commoner', 'Archmage', 'Tyrannosaurus Rex', 'Swarm of Wasps', 'Werebear', 'Ancient Gold Dragon', 'Brass Dragon Wyrmling', 'Shield Guardian', 'Kraken', 'Solar']) {
+    assert.ok(srd.monsters.some((m) => m.name === name), `missing ${name}`);
+  }
   assert.equal(new Set(srd.monsters.map((m) => m.id)).size, srd.monsters.length, 'ids are unique');
   assert.equal(new Set(srd.monsters.map((m) => m.name)).size, srd.monsters.length, 'names are unique');
   assert.equal(srd.license, 'CC-BY-4.0');
@@ -102,16 +107,44 @@ test('SRD data: every stat block is complete and arithmetically consistent', () 
   const problems = srd.monsters.flatMap((m) => checkMonster(m, { strict: true }));
   assert.deepEqual(problems, []);
   for (const m of srd.monsters) {
-    assert.ok(m.actions.length > 0, `${m.name} has no actions`);
-    for (const a of m.actions.filter((x) => x.attack)) {
-      assert.ok(a.attack.damage.length > 0 || /Hit: The target/.test(a.text) || /Hit: (The target|\d)/.test(a.text), `${m.name} ${a.name} damage`);
+    // A few SRD beasts (frog, sea horse) have no actions, but every block has something.
+    assert.ok(m.actions.length + m.traits.length + m.reactions.length > 0, `${m.name} is empty`);
+    for (const a of m.actions) {
+      // Structured attack data always matches the text: every attack is rollable, nothing else is.
+      assert.equal(!!a.attack, /^(Melee|Ranged)( or Ranged)? (Weapon|Spell) Attack:/.test(a.text), `${m.name} ${a.name} attack data`);
+      if (a.attack) assert.ok(a.attack.damage.length > 0 || /Hit: (The|\d)/.test(a.text), `${m.name} ${a.name} damage`);
     }
   }
 });
 
+test('SRD data: audited against the SRD 5.1 text (scripts/srd-audit.js report)', () => {
+  const report = JSON.parse(fs.readFileSync(new URL('../server/modules/compendium/data/srd-audit-report.json', import.meta.url), 'utf8'));
+  assert.equal(report.unresolved, 0);
+  assert.equal(report.referenceCount, srd.monsters.length, 'one bundled block per SRD stat block');
+  assert.deepEqual(report.pdfUnverified, []);
+  assert.match(report.sources.arbiter, /SRD 5\.1/);
+  // Spot checks against the SRD PDF: values our old hand-written data had wrong, and values
+  // where the structured transcriptions are wrong but the PDF (and our data) agree.
+  const by = (n) => srd.monsters.find((m) => m.name === n);
+  assert.equal(by('Basilisk').ac, 15);
+  assert.equal(by('Cult Fanatic').hp, 33);
+  assert.equal(by('Kraken').actions.find((a) => a.name === 'Bite').attack.bonus, 17);
+  assert.match(by('Solar').actions.find((a) => a.name === 'Slaying Longbow').text, /100 hit points or fewer/);
+  assert.match(by('Lich').traits.find((t) => t.name === 'Spellcasting').text, /2nd level \(3 slots\): acid arrow,/);
+  assert.ok(by('Adult Silver Dragon').legendary.actions.find((a) => /Wing Attack/.test(a.name)).text.includes('DC 21'));
+});
+
 test('SRD data: only SRD 5.1 creatures (no product-identity monsters)', () => {
-  const banned = /beholder|mind flayer|illithid|displacer|githyanki|githzerai|yuan-ti|kuo-toa|umber hulk|carrion crawler|slaad|strahd|tiamat|bahamut|death tyrant|neogi|aarakocra/i;
+  const banned = /beholder|mind flayer|illithid|displacer|githyanki|githzerai|yuan-ti|kuo-toa|umber hulk|carrion crawler|slaad|strahd|tiamat|bahamut|death tyrant|neogi|aarakocra|banshee|flumph|goristro|drow elite|duergar despot/i;
   for (const m of srd.monsters) assert.doesNotMatch(`${m.name} ${m.subtype}`, banned, m.name);
+  // No non-SRD text either: named spells and settings, Monster Manual sidebars (hag covens,
+  // familiars, summon-demon variants), or references to other books.
+  const bannedText = /\b(melf|mordenkainen|bigby|tenser|otiluke|evard|leomund|rary|drawmij|nystul|tasha|otto|goristro|lolth|baator|greyhawk|forgotten realms)\b|dungeon master's guide|monster manual|hag coven|coven only|^variant:/im;
+  for (const m of srd.monsters) {
+    for (const e of [...m.traits, ...m.actions, ...m.reactions, ...(m.legendary?.actions ?? [])]) {
+      assert.doesNotMatch(`${e.name}\n${e.text}`, bannedText, `${m.name}: ${e.name}`);
+    }
+  }
 });
 
 // -------------------------------------------------------------- pure helpers
@@ -172,6 +205,24 @@ test('search: server and client filters agree (name, type incl. swarms, size, CR
   assert.ok(searchMonsters(list, { crMin: '1/4', crMax: '1/4' }).every((m) => m.cr === '1/4'));
   assert.equal(searchMonsters(list, { q: 'gob' })[0].name, 'Goblin', 'prefix matches first');
   assert.equal(filterMonsters(list, { q: 'gob' })[0].name, 'Goblin');
+});
+
+test('pickRandom: random monster from the current results', () => {
+  assert.equal(pickRandom([]), null);
+  const list = filterMonsters(srd.monsters, { type: 'dragon' });
+  assert.equal(pickRandom(list, () => 0), list[0]);
+  assert.equal(pickRandom(list, () => 0.9999999), list[list.length - 1]);
+  for (let i = 0; i < 20; i++) assert.equal(baseType(pickRandom(list).type), 'dragon');
+});
+
+test('migrateMonster fills fields missing from old homebrew rows', () => {
+  const old = { id: 'hb_x', name: 'Old', size: 'Medium', type: 'beast', alignment: 'unaligned', ac: 12, hp: 5, speed: '30 ft.', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, cr: '1/4', passivePerception: 10, actions: [{ name: 'Bite', text: 'Ouch.' }] };
+  const m = migrateMonster(old);
+  assert.deepEqual([m.traits, m.reactions, m.legendary, m.saves, m.skills, m.languages, m.crValue, m.xp], [[], [], null, {}, {}, '—', 0.25, 50]);
+  assert.deepEqual(checkMonster(m), []);
+  assert.equal(old.traits, undefined, 'input is not modified');
+  const cur = srd.monsters[0];
+  assert.deepEqual(migrateMonster(cur), { ...cur }, 'current data is unchanged');
 });
 
 test('spawnPositions keeps grid alignment and spreads a group', () => {

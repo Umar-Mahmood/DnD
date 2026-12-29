@@ -47,7 +47,7 @@ In-progress items first, then todo by rank, then shipped.
 | 1 | F-012 | Handouts | S | `handouts` | foundation | done |
 | 2 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | done |
 | 3 | F-018 | Sound & ambience | M | `audio` | foundation | done |
-| 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | todo |
+| 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | done |
 | 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | done |
 | 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | done |
 | 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
@@ -326,7 +326,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Landing page: hero with a short looping board preview (static capture, no video CDN), 3 value bullets, "Start a free table" as the main button, join-by-code as the second; works without JS for reading; Lighthouse performance ≥90 and a11y ≥90. **Demo table:** "Try a demo" creates a throwaway room preloaded with an original sample scene (map art we own, fog partly revealed, 3 tokens, one linked sample sheet, one SRD monster, a journal entry) that expires after 24 h. **GM first-run:** a 5-step skippable coach-mark tour (upload map → place token → invite players → roll → fog), shown once per browser and replayable from Help; an empty-state card on the board ("Drop a map image here" with drag-and-drop). **Player first-run:** a join screen that asks only for a name and colour, then a 3-tip toast (move your token, roll dice, Alt-click to ping). Invite panel with copy link and QR code. Nothing here needs an account.
 **Deps:** foundation, F-009. Touches the landing files (owned this round) and adds `onboarding` client module; no server core changes except the demo-room seed endpoint.
 
-### F-042 Platform hardening: HTTP rate limits & upload GC — S — `core` (Architect) + `housekeeping` — todo
+### F-042 Platform hardening: HTTP rate limits & upload GC — S — `core` (Architect) + `housekeeping` — done
 **Why:** Builders report two gaps that block any public launch: HTTP routes (room create, uploads, fog view, scene thumbs, `/api/compendium`) have no rate limits (sockets do), and uploaded files are never removed when nothing references them (deleted tokens, replaced fog views, abandoned rooms), so disks fill. Cheap now, very expensive after an abuse incident.
 **AC:** A shared `httpRateLimit({ windowMs, max, key })` middleware in core (IP + room key), applied to every POST route: room create ≤10/h/IP, uploads ≤30/min/player, fog view ≤10/min, thumbs ≤10/min; 429 with `Retry-After` and a JSON error; tests. A `housekeeping` server module: modules register reference finders (`services.uploads.addRefSource((code) => urls[])`); a daily sweep (and a GM "Clean up storage" button) deletes files in `/uploads` older than 1 h that no room references; dry-run mode logs what it would delete; rooms untouched for N days (configurable, default 180) are flagged, never auto-deleted without a backup export (F-036). Per-room storage usage is reported (feeds F-020). Tests cover: file referenced by a token, map, fog view, handout, sheet portrait is never deleted.
 **Deps:** foundation. Every module that stores URLs registers a ref source (one line each; list them in the changelog).

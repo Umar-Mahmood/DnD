@@ -528,6 +528,12 @@ export function register({ db, rooms, events, services, validate, UserError, log
   };
   events.on('sheet:updated', sheetChanged);
 
+  events.on('room:deleted', ({ roomCode }) => {
+    clearTimeout(saveQueue.get(roomCode));
+    saveQueue.delete(roomCode);
+    caches.delete(roomCode);
+  });
+
   events.on('map:removed', ({ roomCode, mapId }) => {
     if (mapRec(roomCode, mapId)) {
       mutate(roomCode, (s) => {

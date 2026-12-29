@@ -8,7 +8,7 @@
 .cmp-search { flex: 1; min-width: 0; min-height: 34px; padding: 6px 11px; }
 .cmp-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .cmp-select { min-height: 30px; padding: 3px 8px; font-size: 0.85rem; }
-.cmp-filter-row { display: flex; align-items: center; gap: 8px; }
+.cmp-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .cmp-srcs { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
 .cmp-src { border: 0; border-radius: 0; min-height: 26px; background: transparent; color: var(--text-dim); font-size: 0.76rem; }
 .cmp-src + .cmp-src { border-left: 1px solid var(--line); }

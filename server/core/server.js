@@ -219,6 +219,18 @@ export async function startServer({
       } catch (err) {
         log.error('[server] shutdown hook failed', err);
       }
+      // Contract: a service with flush(code) writes that room's buffered data
+      // now (e.g. services.lighting.flush: explored areas saved ~1 s late).
+      for (const room of rooms.loadedRooms()) {
+        for (const [name, svc] of Object.entries(services)) {
+          if (typeof svc?.flush !== 'function') continue;
+          try {
+            svc.flush(room.code);
+          } catch (err) {
+            log.error(`[server] services.${name}.flush failed`, err);
+          }
+        }
+      }
       io.emit('server:shutdown', { reconnect: true });
       const httpClosed = new Promise((resolve) => server.close(() => resolve()));
       server.closeIdleConnections?.();

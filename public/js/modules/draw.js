@@ -453,6 +453,13 @@ export function init(ctx) {
         current = null;
         commitShape(d, s);
       },
+      cancel() {
+        // Touch: a second finger turned the stroke into a pinch; drop it.
+        if (!current) return;
+        sendLive('end');
+        current = null;
+        board.requestRender();
+      },
     };
   }
 

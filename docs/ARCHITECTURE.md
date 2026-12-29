@@ -17,8 +17,11 @@ server/
     modules.js          auto-loader for server/modules/*/index.js
     validate.js         input sanitising helpers
     errors.js           UserError (a message that is safe to show to the user)
+    ratelimit.js        httpRateLimit middleware, createRateLimiter, platform-wide /api limits
+    compression.js      Brotli/gzip for text responses (node:zlib)
+    log.js              structured logger (JSON lines or text)
   modules/
-    rooms/  maps/  tokens/  dice/  chat/
+    rooms/  maps/  tokens/  dice/  chat/  housekeeping/  ...
 public/
   index.html            landing page (create / join)
   table.html            the table shell (top bar, board, side panel)
@@ -70,7 +73,9 @@ and the integration test asserts that this list is empty.
 | `events`   | Server-side `EventEmitter` for domain events, e.g. `'map:removed'`. |
 | `validate` | `cleanString`, `cleanName`, `clampNumber`, `clampInt`, `bool`, `cleanColor`, `cleanId`, `cleanRoomCode`, `cleanUploadUrl`, `asObject`. |
 | `UserError`| `throw new UserError('Message for the user', status?)`. |
-| `log`, `config`, `module` | logger, `{ dataDir, root }`, your module name |
+| `httpRateLimit` | `httpRateLimit({ name, windowMs, max, key, message, exemptLoopback })` Express middleware (see *Platform hardening*). |
+| `health`   | `health.add(name, () => ({ ...details, ok? }))`: adds a check to `GET /api/health`. |
+| `log`, `config`, `module` | structured logger (`info/warn/error/debug`; a leading `[tag]` becomes the `module` field, a plain object adds fields), `{ dataDir, root }`, your module name |
 
 ### RoomManager essentials
 
@@ -95,6 +100,19 @@ socket.to(room.code).emit(...)                    // everyone except the sender
 rooms.httpAuth({ gm })                            // Express middleware for /api/rooms/:code/...;
                                                   // reads the X-Player-Key header, sets req.room / req.player
 rooms.presence(code), rooms.isGM(player), room.players (Map id -> {id,name,role})
+
+// Trusted server-side helpers (F-042). Use these, never rooms.handlers / rooms.cache / room_players.
+await rooms.invoke(event, roomOrCode, player, data) // run a socket handler as `player` with the same
+                                                  // payload/room/GM checks (no rate limit); returns its
+                                                  // result object, throws its UserError. Virtual socket:
+                                                  // socket.emit goes nowhere, socket.to(room) = everyone.
+rooms.hasHandler(event)
+rooms.deleteRoom(code, { force })                 // all room_code rows + state + players; disconnects sockets
+                                                  // (they get 'room:deleted'); false if occupied and !force.
+                                                  // Emits domain event 'room:deleted' { roomCode, files }.
+rooms.addSeat(code, name, { role })               // a player identity nobody can log into yet (unique name)
+rooms.resetPlayerKey(code, playerId)              // -> new secret key; the old one stops working
+rooms.loadedRooms()                               // rooms held in memory (read-only use)
 ```
 
 Use room state (`getState`/`mutate`) for small and medium per-room documents
@@ -185,13 +203,140 @@ and `socket.io-client` setup from `test/integration.test.js`.
   type is checked by its magic bytes and the file gets a random name. Image
   URLs from clients must pass `validate.cleanUploadUrl`.
 - **Rate limits.** Set `rate` on handlers that broadcast. Use a high rate only
-  for interactive streams such as `token:move`.
+  for interactive streams such as `token:move`. HTTP routes get the platform
+  limits automatically; add `httpRateLimit(...)` to any route that writes files
+  or does expensive work. Do not write your own limiter.
+- **Room deletion.** Anything a module keeps per room in memory (caches, seen
+  sets, timers) is dropped on the domain event `room:deleted`.
+- **Files.** Files in a private folder are swept only if the module registers
+  it with `services.housekeeping.registerRefs` (see *Platform hardening*).
 - **Tests.** Each module adds node:test coverage, and `npm test` must stay
   green.
 - **Backups.** A module that keeps per-room data registers a backup
   contributor (see *Campaign backup* below), so export/import keeps it.
 - **Core changes** should be minimal. Mention them in your report and in
   `docs/CHANGELOG.md`.
+
+## Platform hardening (F-042)
+
+### HTTP rate limits
+
+One limiter for all HTTP routes (`server/core/ratelimit.js`; sockets keep
+their per-socket token bucket in `rooms.on`). Fixed windows per key. Over the
+limit the answer is `429` with `Retry-After` (seconds) and
+`{ ok: false, error }`. On the client, `api.*` errors carry `err.status` and
+`err.retryAfter`, so callers can back off (the fog view upload retries this way).
+
+Core applies these to `/api` before any module route (`DEFAULT_HTTP_LIMITS`,
+which tests can override with `startServer({ httpLimits })`):
+
+| limit | applies to | key | default |
+|---|---|---|---|
+| `write` | every POST/PUT/PATCH/DELETE | client IP | 120/min |
+| `upload` | every multipart request | player (room + key hash, else IP) | 30/min |
+| `read` | every GET (SRD data, handout images, backups, ...) | client IP | 600/min |
+
+Routes add stricter limits with `ctx.httpRateLimit(...)`:
+
+| route | key | limit |
+|---|---|---|
+| `POST /api/rooms` (rooms) | IP | 10/hour |
+| `GET /api/rooms/:code` (rooms, slows down code guessing) | IP | 60/min |
+| `POST /api/onboarding/demo` | IP, loopback included | 6 per 10 min |
+| `POST .../token-images` (tokens) | player | 10/min |
+| `POST .../fog/view` (fog) | room | 30/min |
+| `POST .../scenes/:id/thumb` (scenes) | room | 30/min |
+| handouts / audio / backup routes | room or player | as before, now on the shared `createRateLimiter` (handouts, audio) |
+
+`key` is `'ip'`, `'player'`, `'room'` or `(req) => string | null`. Keys by IP
+exempt loopback by default (local development and tests); behind a reverse
+proxy on loopback, `req.ip` is the real client (`trust proxy 'loopback'`), so
+the limits still apply. A client's first 429 in a window is logged.
+
+Fog view and scene thumbnails allow 30/min, not the 10/min the backlog
+suggested. The GM client renders a fog view after 600 ms of no changes, and a
+scene list opens with one thumbnail per scene, so 10/min would visibly stall
+both.
+
+### Housekeeping: orphaned files and storage usage
+
+Module `housekeeping` (order 1) owns the reference registry:
+
+```js
+services.housekeeping.registerRefs(name, () => refs, { dir })
+// refs: iterable (or a Promise of one) of '/uploads/x.png', a file name inside `dir`,
+//       or { file, room }. `dir` must be a folder inside the data dir (not backups/);
+//       registering it makes that folder part of the sweep.
+```
+
+Built in on top of the registry is a scan of every table and every loaded
+room's state for anything that looks like a stored file name
+(`FILE_TOKEN_RE` in `core/uploads.js`). A row's `room_code` decides which room
+the file is counted for. A module that stores a URL in SQLite or in room state
+is therefore covered without registering. A false match can only keep a file,
+never delete one.
+
+- **Sweep:** daily (`HOUSEKEEPING_EVERY_HOURS`, the first one 10 min after
+  start) and from the GM's *Players → Storage → Clean up storage* (at most once
+  per 10 min server-wide). It deletes files in `/uploads` and in registered
+  folders that nothing references and that are older than the grace period
+  (`HOUSEKEEPING_GRACE_MIN`, 60). If any reference source throws, nothing is
+  deleted. `HOUSEKEEPING_DRY_RUN=1` only logs what would go. Rooms that nobody
+  has joined for `HOUSEKEEPING_STALE_DAYS` (180) are listed in the report and
+  never deleted.
+- **Never swept:** the data dir itself, `backups/` (snapshot zips are managed by
+  the backup module and removed on `room:deleted`), and any unregistered folder.
+  Registered today: `uploads` (core), `handouts`, `audio`.
+- **Room deleted:** the files the room's data mentioned (`room:deleted.files`)
+  are deleted right away (no grace period) if no other room references them.
+- **Usage:** `housekeeping:usage` (GM) returns `{ files, bytes, dirs: { uploads, handouts, audio } }`
+  for the room, which the Storage section shows. `services.housekeeping.usage(code)`
+  gives the same to other modules (e.g. F-020 quotas).
+- The tokens module also keeps its own `token_images` ledger and GC (portraits
+  unused for 1 h). The data scan sees the ledger rows as references, so those
+  portraits are left to the tokens module.
+
+### Compression, headers, payloads
+
+- **Compression** (`core/compression.js`): Brotli (quality 5) or gzip for text
+  types (HTML, CSS, JS, JSON, SVG) over 1 KB, negotiated with `Accept-Encoding`,
+  with `Vary: Accept-Encoding`. Images, audio, zips, HEAD, 204/206/304 and
+  `Cache-Control: no-transform` responses are left alone. ETags are kept as they
+  are, so module `If-None-Match` checks still answer 304. Socket.io traffic does
+  not pass through Express.
+- **Headers:** CSP (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`,
+  `form-action 'self'`, `frame-ancestors 'none'`), `nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: same-origin`, COOP and CORP `same-origin`,
+  `Origin-Agent-Cluster`, a `Permissions-Policy` that turns off camera,
+  microphone, geolocation, payment and USB, and HSTS over HTTPS. `/api`
+  answers are `Cache-Control: no-store` unless a route sets its own.
+  `/uploads` files also get `default-src 'none'; sandbox`.
+- **Sockets:** 256 KB maximum message (`maxSocketPayload`; a bigger frame closes
+  the connection), 40 concurrent sockets per client IP (loopback exempt), 20 s
+  connect timeout. HTTP: `headersTimeout` 30 s, `requestTimeout` 120 s, JSON
+  bodies 100 KB.
+
+### Health, shutdown, logging
+
+- `GET /api/health` returns `{ ok, status: ok|degraded|shutting-down, version, uptime, modules, failed, checks }`.
+  `checks` holds `db`, `rooms` (loaded rooms, sockets) and every
+  `ctx.health.add` check (housekeeping: dry run, sources, folders, last sweep).
+  The status code is 503 while shutting down or when the DB check fails.
+- **Graceful shutdown** (`SIGTERM`/`SIGINT`, or `instance.close()`): new HTTP
+  requests get 503 and new sockets are refused. Core emits the domain event
+  `server:shutdown` (synchronous listeners only) and calls
+  `services.<name>.flush(code)` on every service that has one, for every loaded
+  room (lighting's explored areas, which are otherwise saved about 1 s late).
+  Clients get `server:shutdown { reconnect: true }`, sockets close, every
+  room's state is flushed and the DB is closed. A hang past 10 s exits anyway.
+  Backup exports and snapshots call `services.lighting.flush` first.
+- **Logging** (`core/log.js`, used by `server/index.js`): one JSON object per
+  line when `LOG_FORMAT=json` or `NODE_ENV=production`, otherwise text.
+  `LOG_LEVEL` is `debug`, `info`, `warn` or `error`. Records look like
+  `{ t, level, module, msg, ...fields, err: { message, stack } }`. The existing
+  `log.warn?.('[mod] text', err)` calls work unchanged. Unhandled rejections and
+  uncaught exceptions are logged; an uncaught exception also triggers a
+  graceful shutdown.
 
 ## Scenes: which map is a player looking at?
 
@@ -348,6 +493,10 @@ container, not to `window`.
 Server to client: `room:presence`, `room:updated`, `map:state`, `map:library`
 (GM only), `tokens:state`, `token:added`, `token:moved`, `token:updated`,
 `token:removed`, `chat:history`, `chat:message`, `chat:cleared`.
+
+Core also sends `room:deleted { code }` (just before a deleted room disconnects
+its sockets) and `server:shutdown { reconnect: true }`. Housekeeping (GM):
+`housekeeping:usage`, `housekeeping:sweep`.
 
 HTTP: `POST /api/rooms`, `GET /api/rooms/:code`, `POST /api/rooms/:code/maps`
 (GM, multipart `file` + `name`), `POST /api/rooms/:code/token-images`

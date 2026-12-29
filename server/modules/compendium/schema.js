@@ -160,6 +160,29 @@ export function checkMonster(mon, { strict = false } = {}) {
   return p;
 }
 
+/**
+ * Stat-block schema version. 2 = the F-043 audited SRD data (same fields as 1;
+ * every SRD block checked against the SRD 5.1 text by scripts/srd-audit.js).
+ */
+export const MONSTER_SCHEMA_VERSION = 2;
+
+/**
+ * Bring a stored monster (homebrew rows saved by an older version) up to the
+ * current schema: fills fields that older records may lack. Pure; returns a copy.
+ */
+export function migrateMonster(m) {
+  if (!m || typeof m !== 'object') return m;
+  const out = { ...m };
+  for (const k of ['subtype', 'acNote', 'vulnerabilities', 'resistances', 'immunities', 'conditionImmunities', 'senses', 'hitDice']) if (typeof out[k] !== 'string') out[k] = '';
+  for (const k of ['traits', 'actions', 'reactions']) if (!Array.isArray(out[k])) out[k] = [];
+  for (const k of ['saves', 'skills']) if (!out[k] || typeof out[k] !== 'object') out[k] = {};
+  if (out.legendary === undefined) out.legendary = null;
+  if (out.crValue === undefined && String(out.cr) in CR_XP) out.crValue = crValue(out.cr);
+  if (out.xp === undefined && String(out.cr) in CR_XP) out.xp = CR_XP[String(out.cr)];
+  if (typeof out.languages !== 'string' || !out.languages) out.languages = '—';
+  return out;
+}
+
 // ------------------------------------------------------------------ homebrew
 export const HOMEBREW_LIMITS = Object.freeze({ entries: 20, entryText: 2000, legendary: 10 });
 

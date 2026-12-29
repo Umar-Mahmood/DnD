@@ -49,7 +49,9 @@ const hashKey = (key) => crypto.createHash('sha256').update(key).digest('base64u
 
 /** Room code from req.room (after httpAuth), the route params, or the URL. */
 function roomOf(req) {
-  return req.room?.code ?? req.params?.code?.toUpperCase?.() ?? ROOM_IN_PATH.exec(req.path ?? '')?.[1]?.toUpperCase() ?? null;
+  // originalUrl: under app.use('/api', ...) req.path has the mount prefix stripped.
+  const url = (req.originalUrl ?? req.url ?? '').split('?')[0];
+  return req.room?.code ?? req.params?.code?.toUpperCase?.() ?? ROOM_IN_PATH.exec(url)?.[1]?.toUpperCase() ?? null;
 }
 
 /**
@@ -101,7 +103,7 @@ export function httpRateLimit({ name = 'http', windowMs = 60_000, max, key = 'ip
       warned.set(k, Date.now());
       if (warned.size > 1000) warned.clear();
       setTimeout(() => warned.delete(k), windowMs).unref?.();
-      log.warn?.(`[ratelimit] ${name}: limit of ${max} per ${Math.round(windowMs / 1000)}s reached`, { limiter: name, key: k.replace(/:[^:]+$/, ':…'), ip: req.ip, path: req.path });
+      log.warn?.(`[ratelimit] ${name}: limit of ${max} per ${Math.round(windowMs / 1000)}s reached`, { limiter: name, key: k.replace(/:[^:]+$/, ':…'), ip: req.ip, path: (req.originalUrl ?? '').split('?')[0] });
     }
     next(Object.assign(new UserError(message, 429), { retryAfter: r.retryAfter }));
   };

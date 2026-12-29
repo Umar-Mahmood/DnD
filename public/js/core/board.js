@@ -8,10 +8,14 @@
  *     id: 'fog', z: 30,
  *     draw(g, board) { ... },                 // g = CanvasRenderingContext2D
  *     pointerDown(e) { return session|null }, // optional: claim a drag; e = { x, y, sx, sy, button, event }
- *   });                                       // session = { move(e), end(e) }
+ *   });                                       // session = { move(e), end(e), cancel?() }
  *   board.requestRender();
  *
  * Unclaimed left-drag, middle/right drag or Space+drag pans; wheel/pinch zooms.
+ * Touch: one finger drags (a layer session only gets move() after an 8 px
+ * slop), two fingers pan + pinch-zoom together. A second finger cancels the
+ * first finger's session: `cancel()` if the layer provides it (it should undo
+ * the drag), else `end()`.
  */
 export function createBoard(container, bus) {
   const canvas = document.createElement('canvas');
@@ -26,8 +30,12 @@ export function createBoard(container, bus) {
   const layers = [];
   const images = new Map();
   let frame = 0;
+  let maxDpr = 2.5; // lowered on weak devices via setPixelRatioCap (mobile module)
   const MIN_SCALE = 0.05;
   const MAX_SCALE = 8;
+  // A touch drag only reaches a layer session after the finger has moved this
+  // far, so a second finger landing (pinch) can still cancel it cleanly.
+  const TOUCH_SLOP_PX = 8;
 
   // ------------------------------------------------------------ rendering
   function render() {
@@ -52,7 +60,7 @@ export function createBoard(container, bus) {
 
   function resize() {
     const rect = container.getBoundingClientRect();
-    size.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    size.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     size.w = Math.max(1, rect.width);
     size.h = Math.max(1, rect.height);
     canvas.width = Math.round(size.w * size.dpr);
@@ -129,8 +137,11 @@ export function createBoard(container, bus) {
   const pointers = new Map(); // pointerId -> {sx, sy}
   let session = null; // active layer drag session
   let pan = null; // { sx, sy, vx, vy }
-  let pinch = null; // { dist, scale, cx, cy }
+  let pinch = null; // { dist, scale, wx, wy }: world point held under the fingers' midpoint
   let spaceDown = false;
+  let slop = null; // { sx, sy } while a touch session has not moved past TOUCH_SLOP_PX
+  let lastPoint = null; // last eventPoint seen by the active session
+  let suppressed = false; // cancelGesture(): ignore the current pointers until all are lifted
 
   function eventPoint(ev) {
     const rect = canvas.getBoundingClientRect();
@@ -149,19 +160,43 @@ export function createBoard(container, bus) {
       }
     }
     session = null;
+    slop = null;
+  }
+
+  /** Abort the active session: `cancel()` when the layer offers it (undo the drag), else a normal end. */
+  function cancelSession(ev) {
+    if (!session) return;
+    const s = session;
+    session = null;
+    slop = null;
+    try {
+      if (s.cancel) s.cancel();
+      else s.end?.(ev ? eventPoint(ev) : lastPoint ?? { x: 0, y: 0, sx: 0, sy: 0, button: 0, event: {} });
+    } catch (err) {
+      console.error('[board] drag cancel failed', err);
+    }
+  }
+
+  function midpoint() {
+    const [a, b] = [...pointers.values()];
+    const rect = canvas.getBoundingClientRect();
+    return { cx: (a.sx + b.sx) / 2 - rect.left, cy: (a.sy + b.sy) / 2 - rect.top, dist: Math.hypot(a.sx - b.sx, a.sy - b.sy) || 1 };
   }
 
   canvas.addEventListener('pointerdown', (ev) => {
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, { sx: ev.clientX, sy: ev.clientY });
+    if (suppressed) return;
 
     if (pointers.size === 2) {
-      // Second finger: switch to pinch-zoom.
-      endSession(ev);
+      // Second finger: two-finger pan + pinch-zoom. A drag the first finger
+      // started (token, drawing...) is cancelled, so the gestures never fight.
+      cancelSession(ev);
       pan = null;
-      const [a, b] = [...pointers.values()];
-      pinch = { dist: Math.hypot(a.sx - b.sx, a.sy - b.sy) || 1, scale: view.scale };
+      const m = midpoint();
+      const w = toWorld(m.cx, m.cy);
+      pinch = { dist: m.dist, scale: view.scale, wx: w.x, wy: w.y };
       return;
     }
     if (pointers.size > 2) return;
@@ -172,6 +207,8 @@ export function createBoard(container, bus) {
         const claimed = layers[i].pointerDown?.(e);
         if (claimed) {
           session = claimed;
+          lastPoint = e;
+          slop = ev.pointerType === 'touch' ? { sx: e.sx, sy: e.sy } : null;
           return;
         }
       }
@@ -184,17 +221,22 @@ export function createBoard(container, bus) {
   canvas.addEventListener('pointermove', (ev) => {
     if (!pointers.has(ev.pointerId)) return;
     pointers.set(ev.pointerId, { sx: ev.clientX, sy: ev.clientY });
+    if (suppressed) return;
     if (pinch && pointers.size >= 2) {
-      const [a, b] = [...pointers.values()];
-      const rect = canvas.getBoundingClientRect();
-      const cx = (a.sx + b.sx) / 2 - rect.left;
-      const cy = (a.sy + b.sy) / 2 - rect.top;
-      const dist = Math.hypot(a.sx - b.sx, a.sy - b.sy) || 1;
-      zoomAt((pinch.scale * (dist / pinch.dist)) / view.scale, cx, cy);
+      const m = midpoint();
+      view.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinch.scale * (m.dist / pinch.dist)));
+      view.x = m.cx - pinch.wx * view.scale;
+      view.y = m.cy - pinch.wy * view.scale;
+      viewChanged();
       return;
     }
     const e = eventPoint(ev);
     if (session) {
+      if (slop) {
+        if (Math.hypot(e.sx - slop.sx, e.sy - slop.sy) < TOUCH_SLOP_PX) return;
+        slop = null;
+      }
+      lastPoint = e;
       session.move?.(e);
       return;
     }
@@ -208,9 +250,18 @@ export function createBoard(container, bus) {
   function pointerUp(ev) {
     if (!pointers.has(ev.pointerId)) return;
     pointers.delete(ev.pointerId);
+    if (suppressed) {
+      if (!pointers.size) suppressed = false;
+      return;
+    }
     if (pinch) {
       if (pointers.size < 2) pinch = null;
-      pan = null;
+      // Lifting one of two fingers: keep panning with the one that is left.
+      const rest = pointers.size === 1 ? [...pointers.values()][0] : null;
+      if (rest) {
+        const rect = canvas.getBoundingClientRect();
+        pan = { sx: rest.sx - rect.left, sy: rest.sy - rect.top, vx: view.x, vy: view.y };
+      } else pan = null;
       return;
     }
     endSession(ev);
@@ -270,6 +321,28 @@ export function createBoard(container, bus) {
     fitContent() {
       if (board.bounds) fit(board.bounds);
       else centerOn(0, 0);
+    },
+    /**
+     * Stop the gesture in progress (e.g. a touch long-press opened a menu):
+     * the active drag is cancelled (or ended) and the fingers still down are
+     * ignored until they are lifted.
+     */
+    cancelGesture() {
+      cancelSession();
+      pan = null;
+      pinch = null;
+      canvas.classList.remove('panning');
+      if (pointers.size) suppressed = true;
+    },
+    /** Cap the canvas pixel ratio (weak devices render fewer pixels). */
+    setPixelRatioCap(cap) {
+      const next = Math.min(4, Math.max(1, Number(cap) || 2.5));
+      if (next === maxDpr) return;
+      maxDpr = next;
+      resize();
+    },
+    get pixelRatio() {
+      return size.dpr;
     },
     setCursor(cursor) {
       canvas.style.cursor = cursor || '';

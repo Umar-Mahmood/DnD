@@ -163,6 +163,7 @@ export function register(ctx) {
   // ------------------------------------------------------------------ export
   async function exportRoom(code, { chat = false } = {}) {
     const room = rooms.requireRoom(code);
+    services.lighting?.flush?.(room.code); // explored areas are saved ~1 s late; snapshots and exports need them now
     const files = new Map(); // ref -> Buffer
     const warnings = [];
     const warn = (msg) => warnings.length < LIMITS.warnings && warnings.push(String(msg));

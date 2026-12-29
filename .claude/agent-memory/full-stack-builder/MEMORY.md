@@ -1,2 +1,2 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core API, e2e recipe, layers, canSee, compendium, onboarding, backup, lighting/vision (F-045)
+- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, compendium, onboarding, F-042 core APIs/limits/housekeeping
 - [QA sweep](project_qa_sweep.md) — NPC ownership rule, ui.raise, e2e harness, polish-pass contracts (private NPC sheets, tokens:diff)

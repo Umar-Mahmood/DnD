@@ -221,6 +221,8 @@ export function init(ctx) {
       board.requestRender();
     }
   }
+  // A long-press on a token opens its menu (mobile module) instead of pinging.
+  bus.on('board:longpress', cancelPress);
   canvas.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType !== 'touch') return;
     touches.set(ev.pointerId, true);

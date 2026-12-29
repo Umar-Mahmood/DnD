@@ -94,6 +94,7 @@ export function init(ctx) {
 
       const dx = hit.x - e.x;
       const dy = hit.y - e.y;
+      const origin = { x: hit.x, y: hit.y };
       let lastSent = 0;
       dragging = hit.id;
       board.setCursor('grabbing');
@@ -115,6 +116,16 @@ export function init(ctx) {
           hit.x = p.x;
           hit.y = p.y;
           socket.request('token:move', { id: hit.id, x: hit.x, y: hit.y }).catch((err) => ui.toast(err.message, { type: 'error' }));
+          board.requestRender();
+        },
+        // A second finger (pinch) or a long-press menu took over: put the token back.
+        cancel() {
+          dragging = null;
+          board.setCursor('');
+          const moved = hit.x !== origin.x || hit.y !== origin.y;
+          hit.x = hit._vx = origin.x;
+          hit.y = hit._vy = origin.y;
+          if (moved) socket.request('token:move', { id: hit.id, x: origin.x, y: origin.y }).catch(() => {});
           board.requestRender();
         },
       };

@@ -37,6 +37,12 @@ export const baseType = (type) => (/^swarm of /i.test(type) ? type.replace(/^swa
 export const proficiencyForCr = (cr) => Math.max(2, Math.floor((Math.max(1, crValue(cr)) - 1) / 4) + 2);
 
 /** Filter + order a monster list (same rules as the server's search). */
+/** A random entry of a list (null when empty). `rnd` is injectable for tests. */
+export function pickRandom(list, rnd = Math.random) {
+  if (!list?.length) return null;
+  return list[Math.min(list.length - 1, Math.floor(rnd() * list.length))];
+}
+
 export function filterMonsters(list, { q = '', type = '', size = '', crMin = '', crMax = '', source = 'all' } = {}) {
   const query = q.trim().toLowerCase();
   const lo = crMin === '' ? -1 : crValue(crMin);
@@ -198,6 +204,16 @@ export function init(ctx) {
     },
   });
 
+  // "Monster of the moment": a random stat block from the current results (filters apply).
+  const randomBtn = el('button', {
+    class: 'btn btn-ghost btn-sm', type: 'button', text: 'Random', title: 'Monster of the moment: open a random monster from the current results',
+    onclick: () => {
+      const m = pickRandom(filterMonsters(allMonsters(), filters));
+      if (m) openMonster(m.id);
+      else ui.toast('No monster matches these filters');
+    },
+  });
+
   let searchTimer = 0;
   searchInput.addEventListener('input', () => {
     clearTimeout(searchTimer);
@@ -249,7 +265,7 @@ export function init(ctx) {
     el('div', { class: 'cmp-toolbar' },
       el('div', { class: 'cmp-search-row' }, searchInput, el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: '+ New', title: 'Create a homebrew monster', onclick: () => openEditor() })),
       el('div', { class: 'cmp-filters' }, typeSel, sizeSel, crMinSel, crMaxSel),
-      el('div', { class: 'cmp-filter-row' }, el('div', { class: 'cmp-srcs', role: 'group', 'aria-label': 'Source' }, sourceButtons), countNode, resetBtn)),
+      el('div', { class: 'cmp-filter-row' }, el('div', { class: 'cmp-srcs', role: 'group', 'aria-label': 'Source' }, sourceButtons), countNode, randomBtn, resetBtn)),
     listNode,
     el('div', { class: 'cmp-place' },
       el('div', { class: 'cmp-place-title', text: 'Placing monsters' }),
