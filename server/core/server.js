@@ -184,6 +184,7 @@ export async function startServer({
     // Behind a loopback reverse proxy, the first forwarded address is the client.
     const fwd = socket.handshake.headers['x-forwarded-for'];
     if (LOOPBACK.has(ip) && typeof fwd === 'string' && fwd) ip = fwd.split(',')[0].trim();
+    socket.data.ip = ip; // client address for per-IP join limits / bans (F-061)
     if (!LOOPBACK.has(ip)) {
       const n = socketsByIp.get(ip) ?? 0;
       if (n >= maxSocketsPerIp) return next(new Error('Too many connections'));

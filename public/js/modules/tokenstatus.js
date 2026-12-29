@@ -88,10 +88,45 @@ export function init(ctx) {
         const x = t._vx ?? t.x;
         const y = t._vy ?? t.y;
         if (x + r < v.x || x - r > v.x + v.w || y + r < v.y || y - r > v.y + v.h) continue; // off screen (F-040)
-        drawStatus(g, b, t, s);
+        drawStatusCached(g, b, t, s);
       }
     },
   });
+
+  // HP bars and badges for hundreds of tokens: render each distinct status
+  // once per on-screen size into a board sprite and copy it (F-040).
+  const SPRITE_MAX = 512;
+  function drawStatusCached(g, b, t, s) {
+    if (!b.sprite) return drawStatus(g, b, t, s);
+    const m = g.getTransform();
+    const dev = Math.hypot(m.a, m.b) || 1; // device px per world unit
+    const r = radius(t);
+    const px = 1 / b.view.scale;
+    // Extent around the token centre (see drawStatus): bar above, badges right/left.
+    const w = Math.max(r * 1.7, 34 * px);
+    const h = Math.min(Math.max(r * 0.16, 6 * px), 14 * px);
+    const br = Math.min(Math.max(r * 0.2, 7 * px), 12 * px);
+    const step = br * 2.15;
+    const perCol = Math.max(1, Math.floor((r * 2) / step));
+    const n = s.conditions.length;
+    const cols = Math.ceil(n / perCol);
+    const rows = Math.min(n, perCol);
+    const pad = 14 / dev; // shadow blur room
+    const half = Math.max(w / 2 + px, r * 0.82 + Math.max(0, cols - 1) * step + br, r * 0.82 + br, r) + pad;
+    const top = Math.max(r * 0.92 + h + 6 * px, r * 1.1) + pad;
+    const bottom = Math.max(r * 1.1, -r * 0.7 + 2 * br + Math.max(0, rows - 1) * step) + pad;
+    const sw = 2 * half * dev;
+    const sh = (top + bottom) * dev;
+    if (sw > SPRITE_MAX || sh > SPRITE_MAX) return drawStatus(g, b, t, s);
+    const key = `tokenstatus|${t.size}|${Math.round(r * dev * 4)}|${Math.round(px * dev * 100)}|${s.hp}|${s.max}|${s.temp}|${s.hasHp ? 1 : 0}|${s.down ? 1 : 0}|${s.conditions.join(',')}|${s.exhaustion}`;
+    const c = b.sprite(key, sw, sh, (sg) => {
+      sg.setTransform(dev, 0, 0, dev, half * dev, top * dev);
+      drawStatus(sg, b, { ...t, _vx: 0, _vy: 0 }, s);
+    });
+    const x = t._vx ?? t.x;
+    const y = t._vy ?? t.y;
+    g.drawImage(c, x - half, y - top, c.width / dev, c.height / dev);
+  }
 
   function drawStatus(g, b, t, s) {
     const r = radius(t);
@@ -175,7 +210,7 @@ export function init(ctx) {
     g.arc(cx, cy, br, 0, Math.PI * 2);
     g.fillStyle = color;
     g.shadowColor = 'rgba(0,0,0,0.6)';
-    g.shadowBlur = 4 * px;
+    g.shadowBlur = 4 * (board.pixelRatio || 1); // shadow sizes are in device px, not world units
     g.fill();
     g.shadowColor = 'transparent';
     g.lineWidth = Math.max(px, br * 0.14);

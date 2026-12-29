@@ -141,10 +141,13 @@ export function register({ rooms, services, events, validate, UserError }) {
     if (prune(code, st)) rooms.setState(code, NS, st);
     rooms.emitToGM(code, 'initiative:state', view(code, st, null));
     const room = rooms.getRoom(code);
-    if (!room) return;
-    for (const p of room.players.values()) {
-      if (!isGM(p)) rooms.emitToPlayer(code, p.id, 'initiative:state', view(code, st, p));
+    if (room) {
+      for (const p of room.players.values()) {
+        if (!isGM(p)) rooms.emitToPlayer(code, p.id, 'initiative:state', view(code, st, p));
+      }
     }
+    // Domain event (F-050 combat log): the tracker may have changed; read services.initiative.state().
+    events.emit('initiative:changed', { roomCode: code });
   }
 
   /** Mutate the state, persist it and push fresh views to everyone. */

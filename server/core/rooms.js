@@ -48,6 +48,7 @@ export class RoomManager {
     // turn an X-Player-Key that is not a player key (a spectator token) into a viewer.
     this.spectatorEvents = new Set(['room:sync', 'room:leave']);
     this.keyResolvers = [];
+    this.joinGuards = []; // F-061: fn(ctx) may throw to refuse a join or a room lookup
 
     this.stmt = {
       insertRoom: db.prepare('INSERT INTO rooms (code, name, created_at) VALUES (?, ?, ?)'),
@@ -60,6 +61,7 @@ export class RoomManager {
       playerByKey: db.prepare('SELECT id FROM room_players WHERE room_code = ? AND key_hash = ?'),
       touchPlayer: db.prepare('UPDATE room_players SET name = ?, last_seen = ? WHERE id = ?'),
       setKeyHash: db.prepare('UPDATE room_players SET key_hash = ? WHERE id = ? AND room_code = ?'),
+      setRole: db.prepare('UPDATE room_players SET role = ? WHERE id = ? AND room_code = ?'),
       stateByRoom: db.prepare('SELECT ns, json FROM room_state WHERE room_code = ?'),
       upsertState: db.prepare(
         `INSERT INTO room_state (room_code, ns, json, updated_at) VALUES (?, ?, ?, ?)
@@ -290,6 +292,31 @@ export class RoomManager {
     return key;
   }
 
+  /**
+   * Change a player's role ('player' | 'gm') (F-061 co-GM). Connected sockets
+   * join or leave the GM channel at once; presence is re-sent. Emits the domain
+   * event 'player:role' { roomCode, playerId, role }. Clients build GM UI at
+   * start-up, so the caller should tell that player's client to reload.
+   */
+  setRole(code, playerId, role) {
+    const room = this.requireRoom(code);
+    const player = room.players.get(playerId);
+    if (!player || player.role === SPECTATOR) throw notFound('Player not found');
+    if (role !== 'player' && role !== 'gm') throw new Error('setRole: invalid role');
+    if (player.role === role) return player;
+    this.stmt.setRole.run(role, playerId, room.code);
+    player.role = role;
+    for (const [socketId, pid] of room.members) {
+      if (pid !== playerId) continue;
+      const socket = this.io.sockets.sockets.get(socketId);
+      if (role === 'gm') socket?.join(`${room.code}:gm`);
+      else socket?.leave(`${room.code}:gm`);
+    }
+    this.emit(room.code, 'room:presence', this.presence(room.code));
+    this.events?.emit('player:role', { roomCode: room.code, playerId, role });
+    return player;
+  }
+
   /** Resolve a player from their secret key, or null. */
   authenticate(code, key) {
     if (typeof key !== 'string' || key.length < 16 || key.length > 128) return null;
@@ -324,6 +351,21 @@ export class RoomManager {
 
   spectatorMay(event, opts = this.handlers.get(event)?.opts) {
     return opts?.spectator === true || this.spectatorEvents.has(event);
+  }
+
+  /**
+   * F-061: `fn({ phase, room, player, socket, ip, request })` runs before every
+   * `room:join` (phase 'join') and public room lookup (phase 'lookup') and may
+   * throw a UserError to refuse it. `room` is null for an unknown code (so a
+   * guard can count guesses), `player` is the identity a valid key resumes
+   * (null: a new player would be created), `request` the raw join payload.
+   */
+  addJoinGuard(fn) {
+    this.joinGuards.push(fn);
+  }
+
+  checkJoin(ctx) {
+    for (const guard of this.joinGuards) guard(ctx);
   }
 
   /** fn(room, key) -> viewer | null, consulted by httpAuth when the key is not a player key. */
@@ -477,7 +519,7 @@ export class RoomManager {
           reply({ ok: true, ...(result && typeof result === 'object' ? result : {}) });
         } catch (err) {
           if (err instanceof UserError) {
-            reply({ ok: false, error: err.message });
+            reply({ ok: false, error: err.message, ...(typeof err.code === 'string' ? { code: err.code } : {}) });
           } else {
             this.log.error(`[socket] ${event} failed:`, err);
             reply({ ok: false, error: 'Internal error' });
@@ -494,12 +536,15 @@ export class RoomManager {
    * player's identity (and role); otherwise a new player is created and the
    * returned `key` must be stored by the client.
    */
-  join(socket, code, { name, key }) {
-    const room = this.requireRoom(code);
+  join(socket, code, request = {}) {
+    const { name, key } = request;
+    const room = this.getRoom(cleanRoomCode(code));
+    let player = room ? this.authenticate(room.code, key) : null;
+    this.checkJoin({ phase: 'join', room, player, socket, ip: socket.data?.ip ?? null, request });
+    if (!room) throw notFound('Room not found');
     const cleanedName = cleanName(name, 'your name');
     if (socket.data.roomCode) this.leave(socket);
 
-    let player = this.authenticate(room.code, key);
     let newKey = null;
     if (!player) {
       if (room.players.size >= MAX_PLAYERS_PER_ROOM) throw new UserError('This table is full', 403);

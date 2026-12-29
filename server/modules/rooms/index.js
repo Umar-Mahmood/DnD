@@ -25,12 +25,14 @@ export function register({ app, rooms, validate, httpRateLimit }) {
   // Public room lookup (used by the landing page to validate a code).
   app.get('/api/rooms/:code', lookupLimit, (req, res) => {
     const room = rooms.requireRoom(req.params.code);
+    rooms.checkJoin({ phase: 'lookup', room, player: null, socket: null, ip: req.ip ?? null, request: {} }); // F-061: bans look like 404
     res.json({ ok: true, room: rooms.publicRoom(room) });
   });
 
   // Join (or re-join) a room. A valid key resumes an identity incl. GM role.
   rooms.on('room:join', { room: false, rate: 2 }, ({ socket, data }) => {
-    const result = rooms.join(socket, data.code, { name: data.name, key: data.key });
+    // The whole payload goes to join guards (F-061 reads `invite` and `approval`).
+    const result = rooms.join(socket, data.code, data);
     return result.key ? result : { ...result, key: undefined };
   });
 

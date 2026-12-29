@@ -56,7 +56,28 @@ function busy(button, on, label) {
   }
 }
 
-const goToTable = (code) => location.assign(`/table.html?room=${encodeURIComponent(code)}`);
+const goToTable = (code, invite = null) => location.assign(`/table.html?room=${encodeURIComponent(code)}${invite ? `#invite=${invite}` : ''}`);
+
+// Player invite link (F-061): /?code=CODE#invite=TOKEN. The token stays out of the address bar
+// (and out of any request URL) and goes on to the table page in the fragment.
+const inviteParam = new URLSearchParams(location.hash.slice(1)).get('invite');
+const inviteToken = inviteParam && /^[A-Za-z0-9_-]{24,64}$/.test(inviteParam) ? inviteParam : null;
+if (inviteParam !== null) history.replaceState(null, '', `${location.pathname}${location.search}`);
+
+/**
+ * How this visitor may join (F-061): { policy, seat, invite } or null when the check is not
+ * available. Throws "Room not found" like the lookup does.
+ */
+async function accessOf(code) {
+  try {
+    return await api.post('/api/roomsecurity/access', { json: { code, key: store.getKey(code) ?? undefined, invite: inviteToken ?? undefined } });
+  } catch (err) {
+    if (err.status === 404) throw err;
+    return null; // rate limited or unavailable: the table page has the final word
+  }
+}
+const LOCKED_MSG = 'This table is locked: only players who already have a seat can join. Ask your GM for an invite link.';
+const EXPIRED_MSG = 'This invite link has expired or was revoked. Ask your GM for a new one.';
 
 // Prefill names and the colour from the last visit.
 for (const input of document.querySelectorAll('input[name="playerName"]')) input.value = store.getName();
@@ -110,13 +131,20 @@ joinForm.addEventListener('submit', async (ev) => {
   const code = joinForm.code.value.trim().toUpperCase();
   try {
     await api.get(`/api/rooms/${encodeURIComponent(code)}`);
+    const access = await accessOf(code);
+    const invite = access?.invite === 'valid' && code === presetCode ? inviteToken : null;
+    if (access && !access.seat && !invite && access.policy !== 'open') {
+      if (access.invite === 'invalid' && code === presetCode) throw new Error(EXPIRED_MSG);
+      if (access.policy === 'locked') throw new Error(LOCKED_MSG);
+      // approval: the table page shows the waiting room until a GM lets them in
+    }
     store.setName(joinForm.playerName.value.trim());
     const color = joinForm.querySelector('input[name="color"]:checked')?.value;
     if (color) {
       ls.set(LAST_COLOR, color);
       ls.set(colorKey(code), color); // applied once by the table (onboarding module)
     }
-    goToTable(code);
+    goToTable(code, invite);
   } catch (err) {
     showError(formError(joinForm), err.message === 'Room not found' ? 'No table with that code exists. Check it with your GM.' : err.message);
     busy(button, false);
@@ -140,8 +168,16 @@ if (presetCode) {
   });
   api
     .get(`/api/rooms/${encodeURIComponent(presetCode)}`)
-    .then(({ room }) => {
+    .then(async ({ room }) => {
       $('#join-title').textContent = `Join ${room.name}`;
+      const access = await accessOf(presetCode).catch(() => null);
+      if (!access || access.seat || access.invite === 'valid' || access.policy === 'open') return;
+      if (access.invite === 'invalid') $('#join-hint').textContent = EXPIRED_MSG;
+      else if (access.policy === 'locked') $('#join-hint').textContent = LOCKED_MSG;
+      else {
+        $('#join-hint').textContent = `Room ${presetCode}. The GM approves new players: after you pick a name you wait at the door until they let you in.`;
+        seat.textContent = 'Ask to join';
+      }
     })
     .catch(() => {
       $('#join-hint').textContent = `We could not find room ${presetCode}. Check the code with your GM.`;

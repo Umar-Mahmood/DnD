@@ -612,5 +612,12 @@ export function register({ app, db, rooms, services, events, validate, UserError
     requireSession,
     /** Account id that owns a seat, or null. */
     ownerOfSeat: (code, playerId) => q.seat.get(code, playerId)?.account_id ?? null,
+    /** Remove a seat's account link, whoever holds it (F-061 ban). Returns true if one existed. */
+    unlinkSeat: (code, playerId) => {
+      const seat = q.seat.get(code, playerId);
+      if (!seat) return false;
+      q.deleteSeat.run(code, playerId, seat.account_id);
+      return true;
+    },
   };
 }

@@ -141,13 +141,87 @@ export function init(ctx) {
     },
   });
 
+  // Token sprites (F-040): the disk (shadow, portrait, rim) and the name label
+  // are rendered once per look and on-screen size into small canvases and
+  // then copied, instead of re-running shadow blurs and text for hundreds of
+  // tokens on every redraw (board.sprite cache). Tokens bigger than
+  // SPRITE_MAX px draw directly.
+  const SPRITE_MAX = 384;
+  const sprite = (key, w, h, paint) => board.sprite(key, w, h, paint);
+  const labelWidths = new Map(); // `${font}|${name}` -> width in px
+  function labelWidth(g, font, name) {
+    const key = `${font}|${name}`;
+    let w = labelWidths.get(key);
+    if (w === undefined) {
+      g.font = font;
+      w = g.measureText(name).width;
+      if (labelWidths.size > 2000) labelWidths.clear();
+      labelWidths.set(key, w);
+    }
+    return w;
+  }
+
   function drawToken(g, b, t) {
     const r = radius(t);
     const x = t._vx;
     const y = t._vy;
     const selected = t.id === selectedId;
     const mine = t.ownerId === ctx.me?.id;
+    const m = g.getTransform();
+    const dev = Math.hypot(m.a, m.b) || 1; // device px per world unit
+    const img = board.image(t.image);
+    // Disk: shadow blur 10 + offset 3 device px, plus the selection ring.
+    const pad = 16 + (4 + 2) * (dev / b.view.scale);
+    const side = 2 * r * 0.95 * dev + 2 * pad;
+    if (side > SPRITE_MAX || !board.sprite) paintDisk(g, b, t, x, y, r, selected, mine, img);
+    else {
+      const key = `tokens:d|${t.color}|${img ? t.image : ''}|${t.name}|${selected ? 's' : mine ? 'm' : 'o'}|${Math.round(r * dev * 4)}|${Math.round(dev / b.view.scale * 4)}`;
+      const c = sprite(key, side, side, (sg) => {
+        sg.setTransform(dev, 0, 0, dev, side / 2, side / 2);
+        paintDisk(sg, b, t, 0, 0, r, selected, mine, img);
+      });
+      g.drawImage(c, x - c.width / 2 / dev, y - c.height / 2 / dev, c.width / dev, c.height / dev);
+    }
+    // Label: constant screen size, so its sprite survives zooming.
+    const px = dev / b.view.scale; // device px per screen px
+    const fsDev = 12 * px;
+    const font = `600 ${fsDev}px system-ui, sans-serif`;
+    const lw = labelWidth(g, font, t.name) + 10 * px;
+    const lh = fsDev * 1.45;
+    const ly = y + r * 0.92 + 3 / b.view.scale;
+    if (!board.sprite) {
+      paintLabel(g, b, t, x, ly);
+      return;
+    }
+    const lc = sprite(`tokens:l|${t.name}|${Math.round(px * 100)}`, lw + 2, lh + 2, (sg) => {
+      sg.translate(1, 1);
+      sg.fillStyle = 'rgba(15,12,10,0.78)';
+      roundRect(sg, 0, 0, lw, lh, 4 * px);
+      sg.fill();
+      sg.font = font;
+      sg.textAlign = 'center';
+      sg.textBaseline = 'top';
+      sg.fillStyle = '#ece1c8';
+      sg.fillText(t.name, lw / 2, fsDev * 0.22);
+    });
+    g.drawImage(lc, x - (lw / 2 + 1) / dev, ly - 1 / dev, lc.width / dev, lc.height / dev);
+  }
 
+  /** Uncached label (boards without sprites). */
+  function paintLabel(g, b, t, x, ly) {
+    const fs = 12 / b.view.scale;
+    g.font = `600 ${fs}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'top';
+    const w = g.measureText(t.name).width + 10 / b.view.scale;
+    g.fillStyle = 'rgba(15,12,10,0.78)';
+    roundRect(g, x - w / 2, ly, w, fs * 1.45, 4 / b.view.scale);
+    g.fill();
+    g.fillStyle = '#ece1c8';
+    g.fillText(t.name, x, ly + fs * 0.22);
+  }
+
+  function paintDisk(g, b, t, x, y, r, selected, mine, img) {
     g.save();
     g.shadowColor = 'rgba(0,0,0,0.55)';
     g.shadowBlur = 10;
@@ -158,7 +232,6 @@ export function init(ctx) {
     g.fill();
     g.restore();
 
-    const img = board.image(t.image);
     if (img) {
       g.save();
       g.beginPath();
@@ -189,19 +262,6 @@ export function init(ctx) {
       g.strokeStyle = 'rgba(243,215,122,0.55)';
       g.stroke();
     }
-
-    // Name label at constant screen size
-    const fs = 12 / b.view.scale;
-    g.font = `600 ${fs}px system-ui, sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'top';
-    const w = g.measureText(t.name).width + 10 / b.view.scale;
-    const ly = y + r * 0.92 + 3 / b.view.scale;
-    g.fillStyle = 'rgba(15,12,10,0.78)';
-    roundRect(g, x - w / 2, ly, w, fs * 1.45, 4 / b.view.scale);
-    g.fill();
-    g.fillStyle = '#ece1c8';
-    g.fillText(t.name, x, ly + fs * 0.22);
   }
 
   function roundRect(g, x, y, w, h, r) {

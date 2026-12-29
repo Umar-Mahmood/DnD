@@ -423,6 +423,11 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Per token "share vision with party"; GM "view as <player>" toggle that shows exactly what that player receives; the blinded condition (F-001) removes a token's vision; invisible tokens are excluded from others' vision unless they have truesight/blindsight ranges set; all server-filtered with leak tests.
 **Deps:** F-045, F-001.
 
+### F-061 Room security: lock, join approval, kick & ban — M — `roomsecurity` — done
+**Why:** Anyone with the room code can join as a player (and a spectator can read the code in devtools); the GM has no way to remove a disruptive player.
+**AC:** Join policy per room: open (default, backward compatible), approval required (new joiners wait in a lobby; GM approves/denies from a toast and a list; existing seats rejoin freely), locked (existing seats only). Invite links with a secret token bypass approval (revocable, optional expiry and use count). GM kick (disconnect, seat kept) and ban (key reset, account link removed, rejoin blocked by seat and optionally by a salted IP hash), unban list; add co-GM / transfer ownership. Join attempts rate limited; blocked users get the same answer as for a room that does not exist. Players tab section for GMs; lobby screen with cancel; landing join flow knows about approval. Backup exports policy + bans (never invite secrets). Spectators unaffected.
+**Deps:** foundation; uses F-013, F-036, F-046.
+
 ## Ideas pipeline (speculative / wow — later rounds)
 
 Promoted in refresh 2: cinematic mode → F-055, weather → F-054, physical table → F-058, dungeon generator → F-057, Discord → F-059, homebrew workshop → F-051 (packs, no marketplace yet).

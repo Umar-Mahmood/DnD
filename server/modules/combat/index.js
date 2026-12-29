@@ -364,6 +364,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       if (spell === null) delete s.concentration[tokenId];
       else s.concentration[tokenId] = { spell: String(spell).slice(0, LIMITS.label), at: Date.now() };
     });
+    events.emit('combat:concentration', { roomCode: code, tokenId, spell: spell === null ? null : String(spell).slice(0, LIMITS.label) }); // F-050
     scheduleBroadcast(code);
   }
 

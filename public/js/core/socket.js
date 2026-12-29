@@ -19,7 +19,7 @@ export function createSocket() {
       return new Promise((resolve, reject) => {
         raw.timeout(timeout).emit(event, data, (err, res) => {
           if (err) return reject(new Error('Server did not respond'));
-          if (!res?.ok) return reject(new Error(res?.error || 'Request failed'));
+          if (!res?.ok) return reject(Object.assign(new Error(res?.error || 'Request failed'), res?.code ? { code: res.code } : {}));
           resolve(res);
         });
       });

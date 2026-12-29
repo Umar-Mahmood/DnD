@@ -530,6 +530,41 @@ player who owns nothing, on the players' main scene), but never in `room_players
 
 Module `maplibrary` (order 170) keeps per-**owner** maps, not per-room data, so it has no backup contributor. Owner = `a:<accountId>` (`services.accounts.fromRequest`; cookie writes go through `requireSession`) or `d:<sha256(device token)>` from the `X-Library-Device` header. Files are content-addressed blobs in `<dataDir>/maplibrary/` (`maplibrary_blobs`); `maplibrary_items.files` lists the blobs an item uses, and the quota is the owner's distinct blob bytes. Originals are only served through the owner-checked `GET /api/maplibrary/items/:id/(image|thumb)`. "Use in this room" (`POST /api/rooms/:code/maplibrary/use`, GM) hard-links the blob into `/uploads` under a fresh random name, adds a map with `libHash` (same image in the same room = same URL) to `gmViews` of that GM, and then restores walls/vision/fog with `rooms.invoke` of the owning modules' handlers and tokens with `services.tokens.add`, so their validation and limits apply. Accounts emit the domain event `account:deleted { accountId }`; per-account features should listen to it.
 
+## Room security: join policy, kick, ban, co-GMs (F-061)
+
+Module `roomsecurity` (order 6). Who may take a **new** seat is decided in one place, a core
+join guard; resuming a seat with a valid key is never blocked (except a kicked seat for 60 s),
+and GMs are never blocked.
+
+```js
+rooms.addJoinGuard(({ phase, room, player, socket, ip, request }) => { /* throw UserError to refuse */ })
+//   phase 'join'   every room:join, before a player is created. room is null for an unknown code
+//                  (core then answers 404), player is the identity a valid key resumes (null = new),
+//                  request is the raw join payload ({ code, name, key, invite, approval, ... }).
+//   phase 'lookup' GET /api/rooms/:code (rooms module).
+rooms.setRole(code, playerId, 'gm' | 'player')   // DB + GM socket channel + presence; event 'player:role'
+socket.data.ip                                    // client address (X-Forwarded-For only from a loopback peer)
+```
+
+A `UserError` with a string `code` puts `code` in the socket ack (`err.code` on the client).
+Codes used: `approval_required` (the table page opens the waiting room,
+`public/js/modules/roomsecurity-lobby.js`, which knocks with `roomsecurity:knock` and re-joins
+with `room:join { approval: ticket }`), `join_denied` (locked, kick cooldown, too many attempts:
+shown as final).
+
+- **Policies:** `open` (default), `approval`, `locked`. Player invite links
+  (`/?code=CODE#invite=TOKEN`, table `roomsecurity_invites`) skip approval and the lock.
+- **Existence hiding:** a banned visitor (account, or IP hash when the GM chose it) gets the same
+  404 "Room not found" as an unknown code on join, knock, lookup and `POST /api/roomsecurity/access`.
+- **Ban** = record + `rooms.resetPlayerKey` + `services.accounts.unlinkSeat`. The seat stays in
+  `room_players` (its tokens and sheets are kept) and in presence as an offline player; the GM
+  panel hides banned seats. Unban + *Seat link* (`roomsecurity:seatlink`) hands it out again.
+- **Owner:** state `roomsecurity.ownerId`, default the first GM seat. Only the owner demotes or kicks
+  GMs and transfers ownership. A role change tells the client to reload (modules build GM UI at init).
+- **Modules:** nothing to do. If you keep per-player GM-only caches, listen to `player:role`.
+  Don't treat "has a seat in room_players" as "may join": bans keep the seat.
+- **Backup:** policy + bans mapped with `ids.player`; never invite tokens, IP hashes or account ids.
+
 ## Touch & mobile (F-015)
 
 The `mobile` client module owns phone/tablet behaviour; feature modules rarely need touch code of their own:

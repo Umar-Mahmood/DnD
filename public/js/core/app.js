@@ -83,6 +83,15 @@ async function main() {
     return;
   }
 
+  // Player invite link (F-061): /table.html?room=CODE#invite=TOKEN lets a newcomer skip join
+  // approval (and a lock). Read before the seat-link code below rewrites the fragment.
+  let invite = spectating ? null : new URLSearchParams(location.hash.slice(1)).get('invite');
+  if (invite !== null) {
+    if (!/^[A-Za-z0-9_-]{24,64}$/.test(invite)) invite = null;
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  }
+  let approval = null; // ticket from the waiting room (roomsecurity-lobby.js)
+
   // Seat link (F-036 backup restore): /table.html?room=CODE#key=... resumes an imported
   // player's identity. The key lives in the fragment, so it is never sent in a request.
   const seatKey = spectating ? null : new URLSearchParams(location.hash.slice(1)).get('key');
@@ -164,14 +173,38 @@ async function main() {
   };
 
   let initialised = false;
+  let waiting = false; // in the F-061 waiting room, which re-asks by itself on reconnect
   async function joinRoom() {
+    if (waiting) return;
     setStatus('connecting', 'Joining…');
     let res;
+    const joinName = store.getName() || name;
     try {
       res = spectating
         ? await socket.request('spectator:join', { token: watchToken })
-        : await socket.request('room:join', { code, name: store.getName() || name, key: store.getKey(code) });
+        : await socket.request('room:join', { code, name: joinName, key: store.getKey(code), invite: invite ?? undefined, approval: approval ?? undefined });
     } catch (err) {
+      if (err.code === 'approval_required') {
+        waiting = true;
+        setStatus('connecting', 'Waiting for the GM…');
+        let ticket = null;
+        try {
+          const { waitForApproval } = await import('/js/modules/roomsecurity-lobby.js');
+          ticket = await waitForApproval({ socket, code, name: joinName, el });
+        } catch (e) {
+          console.error(e);
+          fatal('This table approves new players, but the waiting room failed to load. Please refresh.');
+        }
+        waiting = false;
+        if (!ticket) return;
+        approval = ticket === 'open' ? null : ticket;
+        return joinRoom();
+      }
+      if (err.code === 'join_denied') {
+        fatal(err.message); // locked table, kick cooldown, too many attempts
+        socket.raw.disconnect();
+        return;
+      }
       if (spectating && /not valid|full/i.test(err.message)) {
         fatal(err.message);
         socket.raw.disconnect();
@@ -185,6 +218,8 @@ async function main() {
       return;
     }
     if (res.key) store.setKey(code, res.key);
+    invite = null;
+    approval = null;
     ctx.room = res.room;
     ctx.me = res.me;
     ctx.players = res.players;

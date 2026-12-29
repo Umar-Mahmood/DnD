@@ -117,6 +117,9 @@ export function createBoard(container, bus) {
         console.error(`[board] layer "${layer.id}" failed to draw`, err);
       }
       if (profile) {
+        // Read a pixel to flush the canvas, so the timing includes rasterising
+        // (which otherwise happens after the frame callback returns).
+        target.getImageData(0, 0, 1, 1);
         const d = performance.now() - t0;
         stats.layerMs[layer.id] = (stats.layerMs[layer.id] ?? d) * 0.9 + d * 0.1;
       }
@@ -422,6 +425,39 @@ export function createBoard(container, bus) {
     }
   }
 
+  // -------------------------------------------------------------- sprites
+  // Shared LRU cache of small pre-rendered canvases (token disks, labels, HP
+  // bars...). Layers that draw the same thing for hundreds of items render it
+  // once per look and on-screen size, then copy it (F-040).
+  const SPRITE_BUDGET = 32 * 1024 * 1024; // bytes
+  const sprites = new Map(); // key -> canvas, least recently used first
+  let spriteBytes = 0;
+  /**
+   * The cached canvas for `key`, created as w x h device px and painted by
+   * `paint(ctx2d)` on a miss. Put everything that changes the picture
+   * (including the on-screen size) into the key.
+   */
+  function sprite(key, w, h, paint) {
+    let c = sprites.get(key);
+    if (c) {
+      sprites.delete(key);
+      sprites.set(key, c);
+      return c;
+    }
+    c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(w));
+    c.height = Math.max(1, Math.ceil(h));
+    paint(c.getContext('2d'));
+    sprites.set(key, c);
+    spriteBytes += c.width * c.height * 4;
+    for (const [k, old] of sprites) {
+      if (spriteBytes <= SPRITE_BUDGET || old === c) break;
+      sprites.delete(k);
+      spriteBytes -= old.width * old.height * 4;
+    }
+    return c;
+  }
+
   // ---------------------------------------------------------------- input
   const pointers = new Map(); // pointerId -> {sx, sy}
   let session = null; // active layer drag session
@@ -601,6 +637,7 @@ export function createBoard(container, bus) {
     visibleRect,
     image,
     drawImage,
+    sprite,
     /** Drop a cached image (e.g. a superseded fogged player view) so it can be freed. */
     forgetImage(url) {
       images.delete(url);
@@ -625,11 +662,11 @@ export function createBoard(container, bus) {
       cacheEnabled = !!on;
       requestRender();
     },
-    /** Memory held by cached band canvases, in bytes (perf HUD). */
+    /** Memory held by cached band canvases and sprites, in bytes (perf HUD). */
     cacheBytes() {
       let n = 0;
       for (const st of bandStates.values()) if (st.canvas) n += st.canvas.width * st.canvas.height * 4;
-      return n;
+      return { bands: n, sprites: spriteBytes, spriteCount: sprites.size };
     },
     /** World rectangle of the current content (set by the maps module); used by fitContent(). */
     bounds: null,

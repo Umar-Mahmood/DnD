@@ -166,6 +166,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
       ...(recipients ? { to: recipients } : {}),
     };
     deliver(roomCode, 'chat:message', message);
+    events.emit('chat:posted', { roomCode, message }); // domain event (F-050 combat log); full message, never send it raw
     const n = postsSincePrune.get(roomCode) ?? 0;
     postsSincePrune.set(roomCode, (n + 1) % PRUNE_EVERY);
     if (n === 0) prune(roomCode);
@@ -220,6 +221,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
       setData.run(encode({ visibility: msg.visibility, to: msg.to, revealed: msg.revealed, card }), roomCode, id);
       const next = { ...msg, card };
       deliver(roomCode, 'chat:card', next);
+      events.emit('chat:cardUpdated', { roomCode, message: next }); // domain event (F-050 combat log)
       return next;
     },
     /** Trim a room's history to the newest `keep` messages (default: CHAT_HISTORY_KEEP). */
