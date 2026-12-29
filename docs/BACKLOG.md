@@ -55,7 +55,7 @@ In-progress items first, then todo by rank, then shipped.
 | 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
 | 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | done |
 | 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | done |
-| 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | todo |
+| 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | done |
 | 13 | F-013 | Simple accounts | M | `accounts` | foundation | done |
 | 14 | F-023 | Accessibility pass | M | `a11y` | F-001, F-002 | todo |
 | 15 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | done |
@@ -315,11 +315,12 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Toggle to hide all panels (map only); dark/light/parchment themes; preference saved.
 **Deps:** foundation UI.
 
-### F-040 Big-map performance — M — `perf` (+core) — todo
+### F-040 Big-map performance — M — `perf` (+core) — done
 **Why:** Roll20 lag on large maps is a top complaint; speed is a core promise.
 **AC:** 8k×8k map and 200 tokens stay ≥50fps pan/zoom on mid laptop; offscreen culling; image downscaling for zoomed-out view; socket move events throttled/batched; benchmark script in tests.
 **Deps:** foundation; Architect owns core changes.
 **Note (refresh 2):** more board overlays now exist (draw, measure, fog, dice3d, journal pins); include them in the benchmark. Coordinate with F-045 raycast budget.
+**Shipped:** cached layer bands (copy on pan, stretch on zoom, re-bake only what changed), viewport culling, client-side mip levels + tiles for huge maps, token/HP sprites, coalesced token moves, a `?perf=1` HUD and a bench (`scripts/perf/`). Panning an 8k map with 300 tokens: 38–41 ms → 0.13 ms render per frame (60 fps), idle 0 renders. Numbers in `docs/PERF.md`. Touch follow-ups: Target in the token menu, second-finger tap = ruler waypoint, compact gridcal card on phones.
 
 ### F-041 Onboarding, first-run & polished landing page — M — `onboarding` (+ `public/index.html`, `landing.js`) — done
 **Why:** The core is now deep (sheets, fog, layers, compendium, 3D dice), but a new GM gets an empty board and 10 tabs. Our first promise is "join in under 10 seconds" and our third is "players never need a tutorial". Today the landing page is a bare create/join form. First impressions decide whether a group stays.

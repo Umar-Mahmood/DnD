@@ -682,6 +682,16 @@ export function init(ctx) {
     serverNow,
     unlock,
     setPref,
+    /**
+     * Play a built-in synth one-shot (e.g. 'thunder') on THIS client only, through the
+     * SFX bus (so the player's volume/mute apply). Used by weather lightning (F-054),
+     * whose strikes are already in sync on every client. Returns false if silent.
+     */
+    playLocalSfx(synth, volume = 1) {
+      if (!SYNTH_SFX.some((t) => t.synth === synth) || !engine() || prefs.muted || locked()) return false;
+      playSfx(ac, synth, buses.sfx, Math.min(1, Math.max(0, Number(volume) || 0)));
+      return true;
+    },
   };
 
   // ------------------------------------------------------------ GM only

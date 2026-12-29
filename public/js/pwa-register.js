@@ -39,6 +39,7 @@ export async function registerServiceWorker({ onUpdate } = {}) {
     console.warn('[pwa] service worker registration failed', err);
     return null;
   }
+  if (!reg) return null; // QA2: some embedders (e.g. automation with workers blocked) resolve to undefined
   let announced = false;
   const announce = () => {
     // No controller = first install: nothing to replace, so nothing to announce.

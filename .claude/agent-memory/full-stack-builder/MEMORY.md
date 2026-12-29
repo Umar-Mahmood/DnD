@@ -1,7 +1,8 @@
 - [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee, compendium, onboarding, F-042, F-031, F-046, F-061 join guard
 - [QA sweep](project_qa_sweep.md) — NPC ownership rule, ui.raise, e2e harness, polish-pass contracts (private NPC sheets, tokens:diff)
 - [Grid calibration](project_gridcal.md) — F-026/F-056: fractional grid, gridPreview hook, detect worker reusable, synthetic map tests
-- [Mobile/touch](project_mobile_touch.md) — F-015 contracts: session cancel(), long-press contextmenu, perf tier, touch e2e gotchas
+- [Mobile/touch](project_mobile_touch.md) — F-015 contracts: session cancel(), long-press contextmenu, perf tier, touch e2e gotchas; secondTap + Target menu in F-040
 - [Generators](project_generators.md) — F-048 recipe model, services.tables owner, SRD data provenance, hooks for F-037/F-049/F-057
 - [Dungeon generator](project_dungeon.md) — F-057: shared pure gen/render, recipe-only server, gridcal:seen hook, perf numbers
 - [PWA/reconnect](project_pwa_reconnect.md) — F-053: socket ready gate + PRE_JOIN_EVENTS, _rid idempotency, SW cache rules, SW e2e gotchas
+- [Big-map perf](project_perf_f040.md) — F-040 cached bands/requestRender(ids), sprites while zooming, secondTap, bench recipe + SW/CDP gotchas
