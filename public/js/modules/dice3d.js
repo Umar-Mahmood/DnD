@@ -400,6 +400,19 @@ export function init(ctx) {
     g.closePath();
   }
 
+  /**
+   * Highest y the plate may use: below the initiative round banner when it is
+   * shown and overlaps horizontally (QA O5), so it never covers "End turn".
+   */
+  function plateTop(x, w) {
+    const banner = document.querySelector('.init-banner:not([hidden])');
+    if (!banner) return 8;
+    const b = banner.getBoundingClientRect();
+    const c = canvas.getBoundingClientRect();
+    if (!b.height || b.right < c.left + x || b.left > c.left + x + w) return 8;
+    return Math.max(8, b.bottom - c.top + 8);
+  }
+
   /** The result plate above the dice once they land. */
   function drawPlate(roll, centre, alpha, now) {
     const { plan, msg } = roll;
@@ -419,7 +432,7 @@ export function init(ctx) {
     const w = Math.max(tw + 40, Math.min(280, Math.max(g.measureText(title).width, g.measureText(sub1).width) + 28), 96);
     const h = roll.R * 0.95 + 46;
     const x = clamp(centre[0] - w / 2, 8, W - w - 8);
-    const y = clamp(centre[1] - roll.R * 2.4 - h, 8, H - h - 8);
+    const y = clamp(centre[1] - roll.R * 2.4 - h, plateTop(x, w), H - h - 8);
     const s = 0.85 + 0.15 * pop;
     g.translate(x + w / 2, y + h / 2);
     g.scale(s, s);

@@ -153,8 +153,9 @@ export function init(ctx) {
   document.getElementById('board')?.append(banner);
 
   function renderBanner() {
-    banner.hidden = !combat.active;
-    if (!combat.active) return;
+    // Players on another scene than the fight get no banner (QA O4).
+    banner.hidden = !combat.active || !!combat.elsewhere;
+    if (banner.hidden) return;
     const e = current();
     bannerRound.textContent = `Round ${combat.round}`;
     if (!combat.turnId) bannerName.textContent = 'Rolling initiative…';

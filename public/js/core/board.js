@@ -260,6 +260,10 @@ export function createBoard(container, bus) {
     centerOn,
     visibleRect,
     image,
+    /** Drop a cached image (e.g. a superseded fogged player view) so it can be freed. */
+    forgetImage(url) {
+      images.delete(url);
+    },
     requestRender,
     /** World rectangle of the current content (set by the maps module); used by fitContent(). */
     bounds: null,

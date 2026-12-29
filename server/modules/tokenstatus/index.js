@@ -10,7 +10,8 @@
 // flag (0 HP) are visible on the battlefield and therefore sent to everyone
 // who can see the token. Nothing at all is sent about a token the player may
 // not see (fog, GM layer, hidden: services.tokens.canSee); when a token comes
-// into view its status follows (tokens module 'token:visibility' event).
+// into view its status follows (tokens module 'token:visibility' event; several
+// at once are coalesced into one tokenstatus:many { statuses } per player).
 //
 // Permissions: the GM edits everything. A token's owner may adjust HP when
 // the bar is visible to them (show !== 'gm') and toggle conditions/exhaustion.
@@ -207,12 +208,27 @@ export function register({ rooms, events, services, validate, UserError }) {
 
   // A token came into view for one player: send its status (on the way out the
   // client drops it together with the token on token:removed).
+  // Coalesced per player: a fog reveal can bring many tokens into view at once,
+  // which then costs one tokenstatus:many packet instead of one per token.
+  const cameIntoView = new Map(); // `${roomCode}\u0000${playerId}` -> Set(tokenId)
   events.on('token:visibility', ({ roomCode, playerId, tokenId, visible }) => {
-    if (!visible) return;
-    const token = tokensOf(roomCode)[tokenId];
-    const s = all(roomCode)[tokenId];
-    const player = rooms.getRoom(roomCode)?.players.get(playerId);
-    if (token && s && player) rooms.emitToPlayer(roomCode, playerId, 'tokenstatus:updated', view(player, token, s));
+    if (!visible || !all(roomCode)[tokenId]) return;
+    const key = `${roomCode}\u0000${playerId}`;
+    let ids = cameIntoView.get(key);
+    if (ids) return void ids.add(tokenId);
+    cameIntoView.set(key, (ids = new Set([tokenId])));
+    queueMicrotask(() => {
+      cameIntoView.delete(key);
+      const player = rooms.getRoom(roomCode)?.players.get(playerId);
+      if (!player) return;
+      const tokens = tokensOf(roomCode);
+      const statuses = all(roomCode);
+      const out = [...ids]
+        .filter((id) => tokens[id] && statuses[id] && canSeeToken(roomCode, tokens[id], player))
+        .map((id) => view(player, tokens[id], statuses[id]));
+      if (out.length === 1) rooms.emitToPlayer(roomCode, playerId, 'tokenstatus:updated', out[0]);
+      else if (out.length > 1) rooms.emitToPlayer(roomCode, playerId, 'tokenstatus:many', { statuses: out });
+    });
   });
 
   rooms.onSync(({ socket, room, player }) => {

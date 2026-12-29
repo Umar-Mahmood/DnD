@@ -12,6 +12,7 @@
 // Socket events (client -> server):
 //   sheets:get     { id }                                  -> { sheet }
 //   sheets:create  { name?, data?, ownerId? (GM), private? } -> { sheet }
+//                  (owner-less GM/NPC sheets default to private; players' default to public)
 //   sheets:update  { id, ops: [...], client? }             -> { rev }
 //   sheets:replace { id, data }  (JSON import over a sheet) -> { sheet }
 //   sheets:meta    { id, private?, ownerId? (GM) }         -> { summary }
@@ -242,7 +243,10 @@ export function register({ db, rooms, services, events, validate, UserError, log
     const name = validate.cleanString(data.name, { max: 60, allowEmpty: true });
     const sheetData = data.data !== undefined ? importData(data.data, name) : normalizeSheet({ name: name || 'New Adventurer' });
     if (name && data.data === undefined) sheetData.name = name;
-    const sheet = createSheet(room.code, { ownerId, isPrivate: validate.bool(data.private), data: sheetData });
+    // Owner-less (NPC) sheets made by the GM start private so prepared foes are
+    // not spoiled; an explicit `private: false` still makes them public.
+    const isPrivate = data.private === undefined || data.private === null ? ownerId === null : validate.bool(data.private);
+    const sheet = createSheet(room.code, { ownerId, isPrivate, data: sheetData });
     return { sheet: fullOf(room.code, sheet) };
   });
 
@@ -358,7 +362,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
       return applyOps(code, sheet, ops, { client });
     },
     /** Trusted (F-044 NPC sheets): create from raw data, normalised like an import. Returns a copy. */
-    create(code, { data = {}, ownerId = null, private: isPrivate = false } = {}) {
+    create(code, { data = {}, ownerId = null, private: isPrivate = ownerId === null } = {}) {
       if (ownerId !== null && !rooms.getRoom(code)?.players.has(ownerId)) throw new UserError('Unknown player');
       return copy(createSheet(code, { ownerId, isPrivate: !!isPrivate, data: normalizeSheet(data) }));
     },

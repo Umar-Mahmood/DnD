@@ -101,7 +101,8 @@
 }
 .onb-demo-chip strong { text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.7rem; }
 .onb-demo-chip:hover { background: rgba(111, 125, 224, 0.3); }
-@media (max-width: 520px) { .onb-demo-chip span { display: none; } }
+@media (max-width: 720px) { .onb-demo-chip span { display: none; } }
+@media (max-width: 520px) { .onb-demo-chip { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .onb-spot, .onb-tour-card { transition: none; }

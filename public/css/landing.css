@@ -113,6 +113,7 @@ a:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-ra
 .cards .btn-block { margin-top: 6px; min-height: 46px; font-size: 1rem; }
 .optional { color: var(--text-faint); font-weight: 400; text-transform: none; letter-spacing: 0; }
 .code-input { font-family: var(--font-mono); letter-spacing: 0.3em; text-transform: uppercase; font-size: 1.05rem; }
+.cards.invite-mode #join-form { order: -1; }
 .card.invited { box-shadow: var(--glow), 0 0 40px rgba(212, 169, 55, 0.18); border-color: var(--gold-lo); }
 
 .swatches { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }

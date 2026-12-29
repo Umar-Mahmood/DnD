@@ -14,6 +14,7 @@ const FOG_RGB = [12, 10, 14];
 const FOG_SOLID = `rgb(${FOG_RGB.join(',')})`;
 const GM_ALPHA = 0.5;
 const MASK_MAX = 4096; // max mask canvas side; the mask is scaled to the map
+const VIEW_MAX = 4096; // max long side of the uploaded player view (QA O2)
 const TOOLS = [
   { id: 'none', label: 'Pan', icon: '✋', hint: 'Fog tools are off. Drag to pan the map as usual.' },
   { id: 'rect', label: 'Rectangle', icon: '▭', hint: 'Drag a rectangle.' },
@@ -304,16 +305,24 @@ export function init(ctx) {
     const ops = fog.ops.slice();
     const w = img.naturalWidth;
     const h = img.naturalHeight;
+    // Huge maps are sent downscaled (players' clients stretch it back to the
+    // map's size): far less to encode, upload, download and decode per change.
+    const k = Math.min(1, VIEW_MAX / Math.max(w, h));
+    const sw = Math.max(1, Math.round(w * k));
+    const sh = Math.max(1, Math.round(h * k));
     viewBusy = true;
     renderPanel();
     const out = document.createElement('canvas');
     const m = document.createElement('canvas');
     try {
-      out.width = m.width = w;
-      out.height = m.height = h;
+      out.width = m.width = sw;
+      out.height = m.height = sh;
       const og = out.getContext('2d');
-      og.drawImage(img, 0, 0);
-      paintOps(m.getContext('2d'), ops, { x: 0, y: 0, w, h });
+      og.imageSmoothingQuality = 'high';
+      og.drawImage(img, 0, 0, sw, sh);
+      const mg = m.getContext('2d');
+      mg.setTransform(sw / w, 0, 0, sh / h, 0, 0);
+      paintOps(mg, ops, { x: 0, y: 0, w, h });
       og.drawImage(m, 0, 0);
       let blob = await toBlob(out, 'image/webp', 0.9);
       if (!blob || !/webp|jpeg|png/.test(blob.type)) blob = await toBlob(out, 'image/jpeg', 0.9);
@@ -321,6 +330,8 @@ export function init(ctx) {
       const form = new FormData();
       form.append('mapId', mapId);
       form.append('rev', String(rev));
+      form.append('w', String(w)); // the map's real size: what the view is drawn at
+      form.append('h', String(h));
       form.append('file', blob, 'fog-view');
       await api.post(`/api/rooms/${ctx.room.code}/fog/view`, { form });
       viewError = '';

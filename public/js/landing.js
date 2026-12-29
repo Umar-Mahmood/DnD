@@ -129,7 +129,10 @@ if (presetCode) {
   joinForm.classList.add('invited');
   $('#join-title').textContent = 'You are invited';
   $('#join-hint').textContent = `Room ${presetCode}. Pick a name and a colour, then take your seat.`;
-  joinForm.querySelector('button[type="submit"]').textContent = 'Take a seat';
+  const seat = joinForm.querySelector('button[type="submit"]');
+  seat.textContent = 'Take a seat';
+  seat.classList.replace('btn-secondary', 'btn-primary');
+  joinForm.parentElement.classList.add('invite-mode'); // the join card comes first
   requestAnimationFrame(() => {
     $('#join').scrollIntoView({ block: 'center' });
     joinForm.playerName.focus({ preventScroll: true });

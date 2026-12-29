@@ -6,7 +6,9 @@
 //   rev   bumped on every change to `ops`
 //   w, h  map image size (reported by the GM client) so players can draw the fog before any image loads
 //   view  the "player view": a copy of the map image with the fogged areas painted
-//         solid, rendered by a GM client and uploaded here.
+//         solid, rendered by a GM client and uploaded here. Huge maps are sent
+//         downscaled ({ w, h } = the real map size; players get them on map:state
+//         `active.w/h` and stretch the image back).
 //
 // No leakage to players:
 //   - While fog is on, players never receive the real map URL. The maps module
@@ -30,7 +32,7 @@
 //   fog:settings { defaultEnabled }  (GM)      do maps without fog settings start fogged?
 //   fog:dims    { mapId, w, h }      (GM)      map image size
 // Server -> client: fog:state (full), fog:op (incremental), fog:meta (GM: player view status)
-// HTTP: POST /api/rooms/:code/fog/view (GM, multipart file + mapId + rev)
+// HTTP: POST /api/rooms/:code/fog/view (GM, multipart file + mapId + rev [+ w, h])
 
 import { isRevealed } from './geometry.js';
 
@@ -155,7 +157,11 @@ export function register({ app, rooms, uploads, events, services, validate, User
   services.maps?.playerViews?.push((code, map) => {
     const rec = record(code, map.id);
     if (!rec.enabled) return map;
-    return { ...map, url: rec.view?.valid ? rec.view.url : null, fogged: true };
+    const view = rec.view?.valid ? rec.view : null;
+    const out = { ...map, url: view ? view.url : null, fogged: true };
+    // A downscaled view (huge maps) is stretched back to the map's real size.
+    if (view?.w && view?.h) Object.assign(out, { w: view.w, h: view.h });
+    return out;
   });
 
   // Hide tokens standing in fog from players (the GM and owners always see them).
@@ -280,6 +286,10 @@ export function register({ app, rooms, uploads, events, services, validate, User
       const code = req.room.code;
       const mapId = requireMap(code, req.body?.mapId);
       const rev = validate.clampInt(req.body?.rev, 0, Number.MAX_SAFE_INTEGER, { field: 'revision' });
+      // Optional real map size: the GM uploads a downscaled view for huge maps.
+      const dim = (v) => (v === undefined || v === '' ? 0 : validate.clampInt(v, 1, 30000, { field: 'size' }));
+      const vw = dim(req.body?.w);
+      const vh = dim(req.body?.h);
       const isCurrent = () => {
         const rec = record(code, mapId);
         return rec.enabled && rec.rev === rev && !(rec.view?.valid && rec.view.rev === rev);
@@ -293,7 +303,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
       }
       const old = record(code, mapId).view?.url;
       update(code, mapId, (f) => {
-        f.view = { url, rev, valid: true };
+        f.view = vw && vh ? { url, rev, valid: true, w: vw, h: vh } : { url, rev, valid: true };
       });
       rooms.flushRoom(req.room);
       if (old && old !== url) await uploads.remove(old);

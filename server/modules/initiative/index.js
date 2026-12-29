@@ -19,7 +19,8 @@
 // hidden entries, and entries whose token the player may not see (GM layer,
 // hidden token, fog: services.tokens.canSee) are removed, and when it is a hidden entry's turn the player
 // sees no active entry at all. Initiative bonuses are only sent for entries
-// the player owns.
+// the player owns. `elsewhere: true` tells a player that no combatant is on the
+// scene they are looking at (their client hides the round banner).
 //
 // Bonus sources (F-019): other modules may push functions onto the shared array
 // `services.initiativeBonusSources` ((code, tokenId) => number | null), e.g. the
@@ -121,7 +122,18 @@ export function register({ rooms, services, events, validate, UserError }) {
     const visible = (e) => !viewer || entryVisibleTo(code, e, viewer);
     const entries = st.entries.filter(visible).map((e) => viewEntry(code, e, viewer));
     const turnVisible = entries.some((e) => e.id === st.turnId);
-    return { active: st.active, round: st.round, turnId: turnVisible ? st.turnId : null, entries };
+    const out = { active: st.active, round: st.round, turnId: turnVisible ? st.turnId : null, entries };
+    if (viewer && st.active && st.entries.length) {
+      // Combat is room-wide, but a player on another scene should not get the
+      // round banner (QA O4): `elsewhere` when no combatant is on their scene.
+      const scene = services.maps?.viewOf?.(code, viewer) ?? null;
+      const tokens = tokensOf(code);
+      out.elsewhere = !st.entries.some((e) => {
+        const mapId = tokens[e.tokenId]?.mapId ?? null;
+        return mapId === null || mapId === scene;
+      });
+    }
+    return out;
   }
 
   function broadcast(code) {
@@ -367,6 +379,10 @@ export function register({ rooms, services, events, validate, UserError }) {
   // A combatant's token came into / went out of view for a player (fog, layers).
   events.on('token:visibility', ({ roomCode, tokenId }) => {
     if (inCombat(roomCode, tokenId)) scheduleBroadcast(roomCode);
+  });
+  // Players moved to another scene: `elsewhere` may have changed.
+  events.on('map:views', ({ roomCode }) => {
+    if (read(roomCode).active) scheduleBroadcast(roomCode);
   });
 
   rooms.onSync(({ socket, room, player }) => {

@@ -48,8 +48,8 @@ In-progress items first, then todo by rank, then shipped.
 | 2 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | done |
 | 3 | F-018 | Sound & ambience | M | `audio` | foundation | done |
 | 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | todo |
-| 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | todo |
-| 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | todo |
+| 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | done |
+| 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | done |
 | 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
 | 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | todo |
 | 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | todo |
@@ -321,7 +321,7 @@ In-progress items first, then todo by rank, then shipped.
 **Deps:** foundation; Architect owns core changes.
 **Note (refresh 2):** more board overlays now exist (draw, measure, fog, dice3d, journal pins); include them in the benchmark. Coordinate with F-045 raycast budget.
 
-### F-041 Onboarding, first-run & polished landing page — M — `onboarding` (+ `public/index.html`, `landing.js`) — todo
+### F-041 Onboarding, first-run & polished landing page — M — `onboarding` (+ `public/index.html`, `landing.js`) — done
 **Why:** The core is now deep (sheets, fog, layers, compendium, 3D dice), but a new GM gets an empty board and 10 tabs. Our first promise is "join in under 10 seconds" and our third is "players never need a tutorial". Today the landing page is a bare create/join form. First impressions decide whether a group stays.
 **AC:** Landing page: hero with a short looping board preview (static capture, no video CDN), 3 value bullets, "Start a free table" as the main button, join-by-code as the second; works without JS for reading; Lighthouse performance ≥90 and a11y ≥90. **Demo table:** "Try a demo" creates a throwaway room preloaded with an original sample scene (map art we own, fog partly revealed, 3 tokens, one linked sample sheet, one SRD monster, a journal entry) that expires after 24 h. **GM first-run:** a 5-step skippable coach-mark tour (upload map → place token → invite players → roll → fog), shown once per browser and replayable from Help; an empty-state card on the board ("Drop a map image here" with drag-and-drop). **Player first-run:** a join screen that asks only for a name and colour, then a 3-tip toast (move your token, roll dice, Alt-click to ping). Invite panel with copy link and QR code. Nothing here needs an account.
 **Deps:** foundation, F-009. Touches the landing files (owned this round) and adds `onboarding` client module; no server core changes except the demo-room seed endpoint.
@@ -336,10 +336,11 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** ≥300 SRD 5.1 creatures (fill the missing metallic dragon ages, remaining beasts, NPCs, undead, monstrosities, lycanthrope forms, swarms); a scripted audit diffs every block against the SRD 5.1 text (name, size, type, alignment, AC, HP/hit dice, speeds, abilities, saves, skills, resist/immune/vuln, senses, languages, CR, every action's to-hit and damage) and the report is committed with zero unresolved mismatches; variant forms (shapechangers) handled; the existing arithmetic tests still pass; an `srd-monsters.json` schema version bump with a migration for homebrew copies. No non-SRD names (test).
 **Deps:** F-011. Coordinate with F-016 builder (read-only use of `services.compendium`).
 
-### F-044 Sheet ↔ token link v2: AC & conditions sync — S — `sheetlink` — todo
+### F-044 Sheet ↔ token link v2: AC & conditions sync — S — `sheetlink` — done
 **Why:** F-019's AC promised "HP/AC/conditions sync both ways" but only HP shipped ("token conditions never touch the sheet", no AC on the token). F-031 combat needs target AC on the token, and players expect a condition set on the map to show on their sheet.
 **AC:** Linked tokens expose the sheet's derived AC through `services.sheetlink.acOf(code, tokenId)` and on the token popover (visibility follows the HP-bar setting; GM always). Sheets get a Conditions & exhaustion block; conditions and exhaustion are mirrored both ways between sheet and every linked token, with the same loop-free mirroring as HP. Unlinked tokens keep token-only conditions. Leak tests: a player who cannot see the token or sheet receives neither AC nor conditions.
 **Deps:** F-019, F-008, F-001. Small edits to `sheets-rules.js` schema (conditions field) — list them.
+**Shipped:** AC via `services.sheetlink.acOf` + `sheetlink:state.ac` (popover chip); sheet `conditions`/`exhaustion` fields mirrored both ways; plus optional auto-created private NPC sheets for compendium/encounter spawns (rollable attacks). See CHANGELOG.
 
 ### F-045 Token vision & line of sight (dynamic lighting, phase a) — L — `lighting` — todo
 **Why:** This is the first slice of F-021, pulled forward. Walls and per-token vision are the main reason GMs pay for Foundry or Roll20 Pro. Fog, layers and `services.tokens.canSee` now exist, so the hard filtering plumbing is done and walls can plug into the same visibility check.

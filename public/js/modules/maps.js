@@ -12,7 +12,24 @@ export function init(ctx) {
   let renderGrid = () => {};
 
   // --------------------------------------------------------------- canvas
-  const mapImage = () => board.image(ctx.state.map.active?.url);
+  // While a new image for the same scene loads (players: a refreshed fogged
+  // view), keep drawing the previous one instead of flashing an empty board.
+  let shown = null; // { id, url, img }
+  function mapImage() {
+    const active = ctx.state.map.active;
+    const img = board.image(active?.url);
+    if (img) {
+      if (shown && shown.url !== active.url && !ctx.isGM()) board.forgetImage(shown.url); // free superseded views
+      shown = { id: active.id, url: active.url, img };
+      return img;
+    }
+    return shown && active && shown.id === active.id ? shown.img : null;
+  }
+  /** World size of the map: a downscaled fogged view (players, huge maps) is stretched to the real size. */
+  function mapSize(img) {
+    const a = ctx.state.map.active;
+    return a?.w > 0 && a?.h > 0 ? { w: a.w, h: a.h } : { w: img.naturalWidth, h: img.naturalHeight };
+  }
 
   board.addLayer({
     id: 'map',
@@ -22,7 +39,8 @@ export function init(ctx) {
       if (!img) return;
       g.shadowColor = 'rgba(0,0,0,0.6)';
       g.shadowBlur = 40;
-      g.drawImage(img, 0, 0);
+      const { w, h } = mapSize(img);
+      g.drawImage(img, 0, 0, w, h);
     },
   });
 
@@ -33,7 +51,7 @@ export function init(ctx) {
       const { grid } = ctx.state.map;
       if (!grid.enabled || grid.size * b.view.scale < 6) return;
       const img = mapImage();
-      const area = img ? { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight } : b.visibleRect();
+      const area = img ? { x: 0, y: 0, ...mapSize(img) } : b.visibleRect();
       const s = grid.size;
       const ox = ((grid.offsetX % s) + s) % s;
       const oy = ((grid.offsetY % s) + s) % s;
@@ -70,7 +88,7 @@ export function init(ctx) {
 
   function updateBounds() {
     const img = mapImage();
-    board.bounds = img ? { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight } : null;
+    board.bounds = img ? { x: 0, y: 0, ...mapSize(img) } : null;
     const active = ctx.state.map.active;
     if (img && active && fittedFor !== active.id) {
       fittedFor = active.id;
@@ -84,7 +102,7 @@ export function init(ctx) {
 
   // ---------------------------------------------------------------- state
   socket.on('map:state', (state) => {
-    const changed = state.active?.id !== ctx.state.map.active?.id;
+    const changed = state.active?.id !== ctx.state.map.active?.id || state.active?.w !== ctx.state.map.active?.w || state.active?.h !== ctx.state.map.active?.h;
     ctx.state.map = state;
     empty.hidden = !!state.active;
     if (changed) updateBounds();

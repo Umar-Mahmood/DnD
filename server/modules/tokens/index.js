@@ -23,6 +23,11 @@
 // Layers (F-007): token.layer is one of LAYERS (default 'tokens') and
 // token.hidden a boolean; both are only set by the GM. The `layers` module adds
 // the strict filter and move guards (services.tokens.addMoveGuard).
+//
+// Move guards get the target position (code, token, player, { x, y }); when one
+// refuses, the sender gets token:moved with the server position (snap back).
+// Domain events: 'token:added' { roomCode, token }, 'token:moved' { roomCode,
+// token, from } (F-045 lighting recomputes vision), plus updated/removed.
 
 import crypto from 'node:crypto';
 
@@ -39,7 +44,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
   const filters = [];
   const strictFilters = [];
   const secretFilters = []; // strict filters whose tokens' very existence is secret (see unpublish)
-  const moveGuards = []; // (code, token, player) => error message | null
+  const moveGuards = []; // (code, token, player, to = { x, y }) => error message | null
   const seenByRoom = new Map(); // code -> Map(playerId -> Set(tokenId)) tokens each online player has been sent
   const seenSet = (code, playerId) => {
     let byPlayer = seenByRoom.get(code);
@@ -104,7 +109,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
     for (const seen of seenByRoom.get(code)?.values() ?? []) seen.delete(id);
   }
 
-  /** Re-check every token for every online player and send the differences. */
+  /**
+   * Re-check every token for every online player and send the differences:
+   * a single change as token:added / token:removed, several at once (fog
+   * reveal, scene change) as ONE `tokens:diff { added: [token], removed: [id] }`
+   * per player. The client fans a diff out to the usual per-token listeners.
+   */
   function refresh(code) {
     const room = rooms.getRoom(code);
     if (!room || !filtered()) return;
@@ -113,17 +123,23 @@ export function register({ app, rooms, uploads, events, services, validate, User
       const player = room.players.get(playerId);
       if (!player || player.role === 'gm') continue;
       const seen = seenSet(code, playerId);
+      const added = [];
+      const removed = [];
       for (const token of tokens) {
         const visible = canSee(code, token, player);
         if (visible && !seen.has(token.id)) {
           seen.add(token.id);
-          rooms.emitToPlayer(code, playerId, 'token:added', token);
-          visibilityChanged(code, playerId, token.id, true);
-        } else if (!visible && seen.delete(token.id)) {
-          rooms.emitToPlayer(code, playerId, 'token:removed', { id: token.id });
-          visibilityChanged(code, playerId, token.id, false);
-        }
+          added.push(token);
+        } else if (!visible && seen.delete(token.id)) removed.push(token.id);
       }
+      if (added.length + removed.length === 0) continue;
+      if (added.length + removed.length === 1) {
+        if (added.length) rooms.emitToPlayer(code, playerId, 'token:added', added[0]);
+        else rooms.emitToPlayer(code, playerId, 'token:removed', { id: removed[0] });
+      } else rooms.emitToPlayer(code, playerId, 'tokens:diff', { added, removed });
+      // After the tokens themselves, so per-token data (HP, links) arrives second.
+      for (const id of removed) visibilityChanged(code, playerId, id, false);
+      for (const t of added) visibilityChanged(code, playerId, t.id, true);
     }
   }
 
@@ -237,6 +253,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
       s[token.id] = token;
     });
     publish(room, token, 'added');
+    events.emit('token:added', { roomCode: room.code, token });
     return token;
   }
 
@@ -244,14 +261,24 @@ export function register({ app, rooms, uploads, events, services, validate, User
   rooms.on('token:move', { rate: 40 }, ({ socket, room, player, data }) => {
     const token = findToken(room.code, data.id, player);
     if (!canControl(player, token)) throw new UserError('You do not control that token', 403);
+    const to = {
+      x: validate.clampNumber(data.x, -COORD_LIMIT, COORD_LIMIT, { field: 'x' }),
+      y: validate.clampNumber(data.y, -COORD_LIMIT, COORD_LIMIT, { field: 'y' }),
+    };
     for (const guard of moveGuards) {
-      const reason = guard(room.code, token, player);
-      if (reason) throw new UserError(reason, 423);
+      const reason = guard(room.code, token, player, to);
+      if (reason) {
+        // Put the sender's dragged token back where the server has it (e.g. stopped by a wall, F-045).
+        socket.emit('token:moved', { id: token.id, x: token.x, y: token.y });
+        throw new UserError(reason, 423);
+      }
     }
-    token.x = validate.clampNumber(data.x, -COORD_LIMIT, COORD_LIMIT, { field: 'x' });
-    token.y = validate.clampNumber(data.y, -COORD_LIMIT, COORD_LIMIT, { field: 'y' });
+    const from = { x: token.x, y: token.y };
+    token.x = to.x;
+    token.y = to.y;
     rooms.setState(room.code, NS, all(room.code));
     publish(room, token, 'moved', socket);
+    events.emit('token:moved', { roomCode: room.code, token, from });
   });
 
   rooms.on('token:update', { rate: 10 }, ({ room, player, data }) => {

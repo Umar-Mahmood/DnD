@@ -1,0 +1,30 @@
+/* Vision, walls & doors (F-045 / F-060): GM Vision tab, player vision section, "view as" banner. */
+
+.lighting-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; font-size: 0.9rem; }
+.lighting-check input { width: 16px; height: 16px; flex: none; margin: 0; }
+.lighting-row { margin-top: 6px; }
+.lighting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.lighting-warn { color: var(--gold-hi); }
+.lighting-token-name { font-weight: 600; margin: 0 0 6px; }
+
+.lighting-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; }
+.lighting-seg .btn.active { background: rgba(212, 169, 55, 0.2); border-color: var(--gold-lo); color: var(--gold-hi); }
+
+.lighting-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0; }
+.lighting-type {
+  display: flex; align-items: center; gap: 6px; padding: 5px 6px; font: inherit; font-size: 0.78rem;
+  color: var(--text-dim); background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); border-radius: 6px; cursor: pointer;
+}
+.lighting-type:hover { color: var(--text); }
+.lighting-type.active { color: var(--gold-hi); border-color: var(--gold-lo); background: rgba(212, 169, 55, 0.12); }
+.lighting-swatch { width: 14px; height: 4px; border-radius: 2px; flex: none; }
+
+.lighting-selected { margin: 8px 0; padding: 8px; border: 1px solid var(--line-gold, var(--line)); border-radius: 8px; background: rgba(212, 169, 55, 0.05); }
+
+.lighting-banner {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 999px;
+  background: rgba(20, 15, 25, 0.92); border: 1px solid #8c6bd1; color: #e5dbff; font-size: 0.85rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+.lighting-banner[hidden] { display: none; }

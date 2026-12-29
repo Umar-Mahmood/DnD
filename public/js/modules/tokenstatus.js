@@ -1,6 +1,6 @@
 // Token status: HP bars, SRD conditions and exhaustion drawn over tokens,
 // edited from the Tokens tab (selected token) or by right-clicking a token.
-// Server events: tokenstatus:state, tokenstatus:updated, tokenstatus:removed.
+// Server events: tokenstatus:state, tokenstatus:updated, tokenstatus:many { statuses }, tokenstatus:removed.
 // Relies on the tokens module exposing its live map as ctx.state.tokens.
 
 export const CONDITIONS = [
@@ -528,6 +528,14 @@ export function init(ctx) {
     statuses.set(s.id, s);
     refreshAll(s.id);
     bus.emit('tokenstatus:changed', s);
+  });
+  // Batched: several tokens came into view at once (fog reveal, scene change).
+  socket.on('tokenstatus:many', ({ statuses: list = [] } = {}) => {
+    for (const s of list) {
+      statuses.set(s.id, s);
+      bus.emit('tokenstatus:changed', s);
+    }
+    refreshAll(null);
   });
   socket.on('tokenstatus:removed', ({ id }) => {
     statuses.delete(id);

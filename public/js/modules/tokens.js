@@ -1,5 +1,6 @@
 // Tokens: draw, select, drag (with grid snapping) and manage tokens.
-// Server events: tokens:state, token:added, token:moved, token:updated, token:removed.
+// Server events: tokens:state, token:added, token:moved, token:updated, token:removed,
+// tokens:diff { added, removed } (batched visibility change; fanned out to the per-token events).
 
 const SIZES = [
   { value: 0.5, label: 'Tiny (½)' },
@@ -263,6 +264,15 @@ export function init(ctx) {
     if (selectedId === id) selectedId = null;
     board.requestRender();
     scheduleList();
+  });
+  // A batched visibility change (fog reveal, scene switch): one packet, fanned
+  // out to every module's token:removed / token:added listeners in order.
+  socket.on('tokens:diff', ({ added = [], removed = [] } = {}) => {
+    const fire = (event, payload) => {
+      for (const fn of socket.raw.listeners(event)) fn(payload);
+    };
+    for (const id of removed) fire('token:removed', { id });
+    for (const t of added) fire('token:added', t);
   });
   bus.on('map:changed', () => {
     board.requestRender();

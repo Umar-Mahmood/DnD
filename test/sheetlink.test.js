@@ -162,7 +162,7 @@ test('a sheet linked to two tokens keeps both in sync; whole-sheet import pushes
 test('permissions: only someone who controls the token AND the sheet may link', async () => {
   const { gm, a, b } = await table();
   const annSheet = await sheetFor(a, { name: 'Ann' });
-  const npc = await sheetFor(gm, { name: 'Goblin' });
+  const npc = await sheetFor(gm, { name: 'Goblin' }, { private: false }); // NPC sheets default to private (QA O1)
   const annTok = (await request(a, 'token:add', { name: 'Ann', x: 0, y: 0 })).token;
   const boTok = (await request(b, 'token:add', { name: 'Bo', x: 70, y: 0 })).token;
   const gmTok = (await request(gm, 'token:add', { name: 'Gob', x: 140, y: 0 })).token;
@@ -207,7 +207,7 @@ test('visibility: private sheets and hidden tokens are never revealed through li
   await bSees;
 
   // A hidden GM token linked to a public NPC sheet: players learn nothing.
-  const npc = await sheetFor(gm, { name: 'Lurker' });
+  const npc = await sheetFor(gm, { name: 'Lurker' }, { private: false }); // explicitly public (default is private)
   const lurker = (await request(gm, 'token:add', { name: 'Lurker', x: 70, y: 70, hidden: true })).token;
   const seen = [];
   for (const s of [a, b]) s.on('sheetlink:state', (st) => seen.push(JSON.stringify(st)));
