@@ -26,7 +26,7 @@ export function defaultColor(id) {
   return PALETTE[h % PALETTE.length];
 }
 
-export function register({ rooms, validate, UserError }) {
+export function register({ rooms, services, validate, UserError }) {
   const NS = 'ping';
   const buckets = new Map(); // `${code}:${playerId}` -> { tokens, at }
 
@@ -56,6 +56,14 @@ export function register({ rooms, validate, UserError }) {
 
   rooms.onSync(({ socket, room }) => socket.emit('ping:colors', colorsFor(room)));
 
+  // Pings and lasers only reach players looking at the same scene (F-009), so a
+  // GM prepping another scene never pings or pans the players' view.
+  const toScene = (socket, room, player, event, data) => {
+    const maps = services.maps;
+    if (maps?.emitToMap) maps.emitToMap(room.code, maps.viewOf(room.code, player), event, data, { sender: socket, gms: 'viewing' });
+    else socket.to(room.code).emit(event, data);
+  };
+
   rooms.onLeave(({ room, player }) => buckets.delete(`${room.code}:${player.id}`));
 
   rooms.on('ping:send', { rate: PING_RATE }, ({ socket, room, player, data }) => {
@@ -65,7 +73,7 @@ export function register({ rooms, validate, UserError }) {
     if (focus && !rooms.isGM(player)) throw new UserError('Only the GM can focus everyone’s view', 403);
     if (!allowPing(room.code, player.id)) throw new UserError('Easy there — too many pings', 429);
     const color = colorOf(room.code, player.id);
-    socket.to(room.code).emit('ping:show', { x, y, by: player.id, name: player.name, color, focus });
+    toScene(socket, room, player, 'ping:show', { x, y, by: player.id, name: player.name, color, focus });
     return { color };
   });
 
@@ -79,7 +87,7 @@ export function register({ rooms, validate, UserError }) {
     }
     const end = validate.bool(data.end);
     if (!points.length && !end) return {};
-    socket.to(room.code).emit('ping:laser', { by: player.id, color: colorOf(room.code, player.id), points, end });
+    toScene(socket, room, player, 'ping:laser', { by: player.id, color: colorOf(room.code, player.id), points, end });
     return {};
   });
 

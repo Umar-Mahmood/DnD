@@ -48,7 +48,8 @@ const MAX_VIEW_BYTES = 30 * 1024 * 1024;
 export function register({ app, rooms, uploads, events, services, validate, UserError, log }) {
   // ------------------------------------------------------------------ state
   const room = (code) => rooms.getState(code, NS, null) ?? INITIAL;
-  const activeMapId = (code) => rooms.getState(code, 'maps', null)?.activeId ?? null;
+  // The scene a player is looking at (F-009 scenes); without a player: the players' main scene.
+  const activeMapId = (code, player) => services.maps?.viewOf?.(code, player) ?? rooms.getState(code, 'maps', null)?.activeId ?? null;
   const mapExists = (code, mapId) => !!rooms.getState(code, 'maps', null)?.maps?.some((m) => m.id === mapId);
 
   const newRecord = (code) => ({ enabled: room(code).defaultEnabled !== false, ops: [], rev: 0, w: 0, h: 0, view: null });
@@ -126,7 +127,9 @@ export function register({ app, rooms, uploads, events, services, validate, User
   /** Send to the GM always, and to players only when the map is the active one. */
   function send(code, mapId, event, forGM, forPlayers) {
     rooms.emitToGM(code, event, forGM);
-    if (forPlayers !== undefined && mapId === activeMapId(code)) rooms.io.to(code).except(`${code}:gm`).emit(event, forPlayers);
+    if (forPlayers === undefined) return;
+    if (services.maps?.emitToMap) services.maps.emitToMap(code, mapId, event, forPlayers, { gms: 'none' });
+    else if (mapId === activeMapId(code)) rooms.io.to(code).except(`${code}:gm`).emit(event, forPlayers);
   }
 
   function broadcastState(code, mapId) {
@@ -136,7 +139,8 @@ export function register({ app, rooms, uploads, events, services, validate, User
   /** After a fog change: refresh token visibility and (if needed) the players' map image. */
   function changed(code, mapId, { mapRefresh = false } = {}) {
     services.tokens?.refresh?.(code);
-    if (mapRefresh && mapId === activeMapId(code)) services.maps?.refresh?.(code);
+    if (mapRefresh) services.maps?.refresh?.(code); // players may be on any scene
+    events.emit('fog:changed', { roomCode: code, mapId }); // e.g. the draw module re-checks what players may see
   }
 
   /** Withdraw the player view (it may now show areas that are fogged). */
@@ -170,7 +174,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
   }
 
   // ----------------------------------------------------------------- events
-  rooms.on('fog:get', { rate: 6 }, ({ room: r, player }) => ({ fog: stateFor(r.code, activeMapId(r.code), player.role === 'gm') }));
+  rooms.on('fog:get', { rate: 6 }, ({ room: r, player }) => ({ fog: stateFor(r.code, activeMapId(r.code, player), player.role === 'gm') }));
 
   rooms.on('fog:op', { gm: true, rate: 25 }, ({ room: r, data }) => {
     const mapId = requireMap(r.code, data.mapId);
@@ -246,12 +250,11 @@ export function register({ app, rooms, uploads, events, services, validate, User
     rooms.mutate(r.code, NS, INITIAL, (s) => {
       s.defaultEnabled = defaultEnabled;
     });
-    const mapId = activeMapId(r.code);
-    // The active map may have no record yet, in which case it follows the default.
-    if (mapId) {
-      broadcastState(r.code, mapId);
-      changed(r.code, mapId, { mapRefresh: true });
-    }
+    // Scenes without a fog record yet follow the default (any scene may be in use).
+    const scenes = rooms.getState(r.code, 'maps', null)?.maps ?? [];
+    const affected = scenes.filter((m) => !room(r.code).maps?.[m.id]).map((m) => m.id);
+    for (const mapId of affected) broadcastState(r.code, mapId);
+    if (affected.length) changed(r.code, affected[0], { mapRefresh: true });
     return { defaultEnabled };
   });
 
@@ -311,7 +314,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
   });
 
   rooms.onSync(({ socket, room: r, player }) => {
-    socket.emit('fog:state', stateFor(r.code, activeMapId(r.code), player.role === 'gm'));
+    socket.emit('fog:state', stateFor(r.code, activeMapId(r.code, player), player.role === 'gm'));
   });
 
   services.fog = {

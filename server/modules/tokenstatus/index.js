@@ -7,7 +7,10 @@
 //
 // Hidden information: HP numbers are only sent to players allowed to see them
 // (filtered server-side per recipient). Conditions, exhaustion and the "down"
-// flag (0 HP) are visible on the battlefield and therefore sent to everyone.
+// flag (0 HP) are visible on the battlefield and therefore sent to everyone
+// who can see the token. Nothing at all is sent about a token the player may
+// not see (fog, GM layer, hidden: services.tokens.canSee); when a token comes
+// into view its status follows (tokens module 'token:visibility' event).
 //
 // Permissions: the GM edits everything. A token's owner may adjust HP when
 // the bar is visible to them (show !== 'gm') and toggle conditions/exhaustion.
@@ -45,9 +48,12 @@ export function register({ rooms, events, services, validate, UserError }) {
 
   const blank = () => ({ hp: 0, max: 0, temp: 0, show: 'owner', conditions: [], exhaustion: 0 });
 
-  const findToken = (code, id) => {
+  // The shared "may this player know about this token" check (fog + layers).
+  const canSeeToken = (code, token, player) => services.tokens?.canSee?.(code, token, player) ?? true;
+
+  const findToken = (code, id, player = null) => {
     const token = tokensOf(code)[validate.cleanId(id, 'token id')];
-    if (!token) throw new UserError('Token not found', 404);
+    if (!token || (player && !canSeeToken(code, token, player))) throw new UserError('Token not found', 404);
     return token;
   };
 
@@ -72,6 +78,7 @@ export function register({ rooms, events, services, validate, UserError }) {
     for (const pid of online) {
       const player = room.players.get(pid);
       if (!player) continue;
+      if (token && !canSeeToken(code, token, player)) continue;
       if (!token || !s) rooms.emitToPlayer(code, pid, 'tokenstatus:removed', { id: tokenId });
       else rooms.emitToPlayer(code, pid, 'tokenstatus:updated', view(player, token, s));
     }
@@ -114,7 +121,7 @@ export function register({ rooms, events, services, validate, UserError }) {
 
   // Set any subset of fields. { id, hp?, max?, temp?, show?, conditions?, exhaustion? }
   rooms.on('tokenstatus:set', { rate: 10 }, ({ room, player, data }) => {
-    const token = findToken(room.code, data.id);
+    const token = findToken(room.code, data.id, player);
     const current = all(room.code)[token.id] ?? blank();
     const touchesHp = ['hp', 'max', 'temp'].some((k) => k in data);
     requireEditor(player, token, current, { hp: touchesHp });
@@ -147,7 +154,7 @@ export function register({ rooms, events, services, validate, UserError }) {
 
   // Quick damage / healing. { id, delta } (negative = damage)
   rooms.on('tokenstatus:adjust', { rate: 10 }, ({ room, player, data }) => {
-    const token = findToken(room.code, data.id);
+    const token = findToken(room.code, data.id, player);
     const current = all(room.code)[token.id] ?? blank();
     requireEditor(player, token, current, { hp: true });
     const delta = validate.clampInt(data.delta, -HP_LIMIT, HP_LIMIT, { field: 'amount' });
@@ -157,7 +164,7 @@ export function register({ rooms, events, services, validate, UserError }) {
 
   // Toggle one condition (race-free, unlike sending the whole list). { id, condition, on }
   rooms.on('tokenstatus:condition', { rate: 15 }, ({ room, player, data }) => {
-    const token = findToken(room.code, data.id);
+    const token = findToken(room.code, data.id, player);
     if (!CONDITIONS.includes(data.condition)) throw new UserError('Unknown condition');
     requireEditor(player, token, all(room.code)[token.id] ?? blank());
     const on = validate.bool(data.on);
@@ -193,11 +200,21 @@ export function register({ rooms, events, services, validate, UserError }) {
     if (token.ownerId !== prevOwnerId && all(roomCode)[token.id]) broadcast(roomCode, token.id);
   });
 
+  // A token came into view for one player: send its status (on the way out the
+  // client drops it together with the token on token:removed).
+  events.on('token:visibility', ({ roomCode, playerId, tokenId, visible }) => {
+    if (!visible) return;
+    const token = tokensOf(roomCode)[tokenId];
+    const s = all(roomCode)[tokenId];
+    const player = rooms.getRoom(roomCode)?.players.get(playerId);
+    if (token && s && player) rooms.emitToPlayer(roomCode, playerId, 'tokenstatus:updated', view(player, token, s));
+  });
+
   rooms.onSync(({ socket, room, player }) => {
     prune(room.code);
     const tokens = tokensOf(room.code);
     const statuses = Object.entries(all(room.code))
-      .filter(([id]) => tokens[id])
+      .filter(([id]) => tokens[id] && canSeeToken(room.code, tokens[id], player))
       .map(([id, s]) => view(player, tokens[id], s));
     socket.emit('tokenstatus:state', { statuses });
   });

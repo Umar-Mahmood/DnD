@@ -1,0 +1,132 @@
+/* Scenes (F-009): scene manager, preview banner, scene title card. */
+
+/* ---------- title card (everyone) ---------- */
+.scene-titlecard {
+  position: absolute; left: 50%; top: 38%; z-index: 4; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 14px 34px 16px; pointer-events: none; opacity: 0; visibility: hidden;
+  background: radial-gradient(ellipse at center, rgba(15, 12, 10, 0.88) 0%, rgba(15, 12, 10, 0.6) 60%, transparent 100%);
+  text-align: center; max-width: calc(100% - 40px);
+}
+.scene-titlecard::before, .scene-titlecard::after {
+  content: ''; display: block; width: 180px; max-width: 60vw; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+}
+.scene-titlecard::before { order: -1; margin-bottom: 6px; }
+.scene-titlecard::after { margin-top: 8px; }
+.scene-titlecard.show { animation: scene-title 2.6s ease both; visibility: visible; }
+.scene-titlecard-kicker { font: 600 0.7rem/1 var(--font-body); letter-spacing: 0.3em; text-transform: uppercase; color: var(--text-dim); }
+.scene-titlecard-name {
+  font-family: var(--font-display); font-size: clamp(1.3rem, 3vw, 2.1rem); font-weight: 700; letter-spacing: 0.04em;
+  color: var(--gold-hi); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9), 0 0 24px rgba(212, 169, 55, 0.25);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
+@keyframes scene-title {
+  0% { opacity: 0; transform: translate(-50%, -40%); }
+  15%, 75% { opacity: 1; transform: translate(-50%, -50%); }
+  100% { opacity: 0; transform: translate(-50%, -54%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-titlecard.show { animation: scene-title-fade 2.6s linear both; }
+  @keyframes scene-title-fade { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
+}
+
+/* ---------- preview banner (GM) ---------- */
+.scene-banner {
+  position: absolute; left: 12px; bottom: 12px; z-index: 3;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: min(560px, calc(100% - 24px));
+  padding: 8px 10px 8px 8px; border: 1px solid var(--gold-lo); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(36, 28, 21, 0.96), rgba(28, 22, 17, 0.96));
+  box-shadow: var(--shadow), var(--glow);
+}
+.scene-banner-tag {
+  flex: none; padding: 4px 8px; border-radius: 4px;
+  font: 700 0.68rem/1 var(--font-body); letter-spacing: 0.14em; text-transform: uppercase;
+  color: #1b1308; background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+}
+.scene-banner-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 140px; }
+.scene-banner-name { font-family: var(--font-display); color: var(--parchment); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-banner-sub { font-size: 0.78rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- status ---------- */
+.scene-status-main { font-size: 0.95rem; margin-bottom: 6px; }
+.scene-status-main strong { color: var(--gold-hi); font-family: var(--font-display); }
+.scene-status-split { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.scene-status-split li { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; min-width: 0; }
+.scene-split-name { font-weight: 600; }
+.scene-split-scene { color: var(--parchment); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.scene-split-back { margin-left: auto; min-height: 26px; padding: 0 8px; font-size: 0.75rem; }
+.scene-status-actions { display: flex; gap: 6px; }
+.tab-scenes .presence-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.tab-scenes .presence-dot.on { background: var(--emerald); box-shadow: 0 0 6px rgba(63, 155, 106, 0.7); }
+
+/* ---------- new scene ---------- */
+.scene-new { display: flex; flex-direction: column; gap: 6px; }
+.scene-new .btn { align-self: flex-start; margin-top: 2px; }
+
+/* ---------- scene list ---------- */
+.scene-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.scene-card {
+  position: relative; display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 8px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+.scene-card:hover { border-color: var(--gold-lo); }
+.scene-card.is-live { border-color: rgba(63, 155, 106, 0.6); box-shadow: inset 3px 0 0 var(--emerald); }
+.scene-card.is-viewing { box-shadow: var(--glow); }
+.scene-card.is-live.is-viewing { box-shadow: inset 3px 0 0 var(--emerald), var(--glow); }
+.scene-card.dragging { opacity: 0.45; }
+.scene-card.drop-before::before, .scene-card.drop-after::after {
+  content: ''; position: absolute; left: 6px; right: 6px; height: 3px; border-radius: 2px; background: var(--gold);
+  box-shadow: 0 0 8px rgba(212, 169, 55, 0.7);
+}
+.scene-card.drop-before::before { top: -7px; }
+.scene-card.drop-after::after { bottom: -7px; }
+
+.scene-thumb {
+  position: relative; display: block; width: 112px; height: 70px; padding: 0; overflow: hidden; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: #000;
+}
+.scene-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s; }
+.scene-thumb:hover img { transform: scale(1.06); }
+.is-viewing .scene-thumb { cursor: default; border-color: var(--gold-lo); }
+.scene-badges { position: absolute; left: 4px; top: 4px; right: 4px; display: flex; gap: 3px; flex-wrap: wrap; pointer-events: none; }
+.scene-badge {
+  padding: 2px 5px; border-radius: 3px; font: 700 0.6rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.scene-badge.live { background: var(--emerald); color: #07140d; }
+.scene-badge.split { background: var(--arcane); color: #0b0d1f; }
+.scene-badge.viewing { background: var(--gold); color: #1b1308; }
+
+.scene-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.scene-name {
+  font-family: var(--font-display); font-weight: 700; color: var(--parchment); cursor: text;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.scene-rename { width: 100%; min-height: 28px; padding: 2px 6px; font: inherit; }
+.scene-meta { font-size: 0.76rem; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-meta.has-players { color: var(--text-dim); }
+.scene-actions, .scene-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.scene-actions .btn { min-height: 28px; padding: 0 10px; font-size: 0.8rem; }
+.scene-tools { margin-top: 2px; }
+.scene-tools .btn, .scene-actions .btn-icon { min-height: 26px; width: 28px; padding: 0; font-size: 0.85rem; }
+.scene-tools .btn.armed { width: auto; padding: 0 8px; font-size: 0.75rem; }
+.scene-tools .btn.invisible { visibility: hidden; }
+.scene-actions .btn-icon.on { color: var(--gold-hi); border-color: var(--gold-lo); background: rgba(212, 169, 55, 0.12); }
+.scene-viewing-note { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); padding: 0 4px; }
+
+.scene-picker {
+  grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px;
+  padding: 8px; border: 1px solid var(--line-gold); border-radius: var(--radius-sm); background: rgba(0, 0, 0, 0.25);
+}
+.scene-picker-title { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim); }
+.scene-picker-row { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 0.86rem; }
+.scene-picker-name { font-weight: 600; }
+.scene-picker-where { margin-left: auto; font-size: 0.74rem; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.scene-picker-actions { display: flex; gap: 6px; margin-top: 4px; }
+
+@media (max-width: 900px) {
+  .scene-banner { left: 8px; right: 8px; bottom: 8px; max-width: none; }
+}

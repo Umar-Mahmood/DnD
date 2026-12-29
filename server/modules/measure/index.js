@@ -50,16 +50,34 @@ export function register({ rooms, events, services, validate, UserError }) {
     s.templates ??= {};
     return s;
   };
-  const activeMapId = (code) => rooms.getState(code, 'maps', null)?.activeId ?? null;
+  // The scene a player is looking at (F-009 scenes); without a player: the players' main scene.
+  const activeMapId = (code, player) => services.maps?.viewOf?.(code, player) ?? rooms.getState(code, 'maps', null)?.activeId ?? null;
   const mapKey = (mapId) => mapId ?? '_';
   const settingsFor = (code, mapId) => ({ ...DEFAULT_SETTINGS, ...state(code).settings[mapKey(mapId)] });
   const canControl = (player, t) => rooms.isGM(player) || t.ownerId === player.id;
 
-  const snapshot = (code) => {
+  // Players only get the templates of the scene they are in; the GM gets all.
+  const snapshot = (code, player = null) => {
     const s = state(code);
-    return { settings: s.settings, templates: Object.values(s.templates) };
+    let templates = Object.values(s.templates);
+    if (player && !rooms.isGM(player)) {
+      const mapId = activeMapId(code, player);
+      templates = templates.filter((t) => t.mapId === mapId);
+    }
+    return { settings: s.settings, templates };
   };
-  const broadcastState = (code) => rooms.emit(code, 'measure:state', snapshot(code));
+  const broadcastState = (code) => {
+    const room = rooms.getRoom(code);
+    for (const pid of new Set(room?.members.values() ?? [])) {
+      const p = room.players.get(pid);
+      if (p) rooms.emitToPlayer(code, pid, 'measure:state', snapshot(code, p));
+    }
+  };
+  /** Emit to whoever looks at `mapId` (GMs: always, or only when `gms` is 'viewing'). */
+  const emitToMap = (code, mapId, event, data, { sender = null, gms = 'all' } = {}) => {
+    if (services.maps?.emitToMap) return services.maps.emitToMap(code, mapId, event, data, { sender, gms });
+    (sender ? sender.to(code) : rooms.io.to(code)).emit(event, data);
+  };
 
   const coord = (v, field) => validate.clampNumber(v, -COORD_LIMIT, COORD_LIMIT, { field });
   const feet = (v, field) => Math.round(validate.clampNumber(v, LIMITS.minFeet, LIMITS.maxFeet, { field }) * 10) / 10;
@@ -93,7 +111,7 @@ export function register({ rooms, events, services, validate, UserError }) {
     return t;
   }
 
-  rooms.onSync(({ socket, room }) => socket.emit('measure:state', snapshot(room.code)));
+  rooms.onSync(({ socket, room, player }) => socket.emit('measure:state', snapshot(room.code, player)));
 
   // A player who leaves mid-measure must not leave a frozen ruler behind.
   rooms.onLeave(({ room, player }) => {
@@ -132,7 +150,7 @@ export function register({ rooms, events, services, validate, UserError }) {
     const end = validate.bool(data.end);
     if (!end && points.length < 2) throw new UserError('A ruler needs two points');
     const color = validate.cleanColor(data.color, DEFAULT_COLOR);
-    socket.to(room.code).emit('measure:ruler', { by: player.id, name: player.name, color, points, end });
+    emitToMap(room.code, activeMapId(room.code, player), 'measure:ruler', { by: player.id, name: player.name, color, points, end }, { sender: socket, gms: 'viewing' });
     return {};
   });
 
@@ -148,7 +166,7 @@ export function register({ rooms, events, services, validate, UserError }) {
     const template = applyFields(
       {
         id: `a_${crypto.randomBytes(6).toString('base64url')}`,
-        mapId: activeMapId(room.code),
+        mapId: activeMapId(room.code, player),
         ownerId: player.id,
         shape,
         x: 0,
@@ -164,7 +182,7 @@ export function register({ rooms, events, services, validate, UserError }) {
       st.templates ??= {};
       st.templates[template.id] = template;
     });
-    rooms.emit(room.code, 'measure:template:added', template);
+    emitToMap(room.code, template.mapId, 'measure:template:added', template);
     return { template };
   });
 
@@ -177,7 +195,7 @@ export function register({ rooms, events, services, validate, UserError }) {
     if (!('width' in next)) delete t.width;
     if (!('height' in next)) delete t.height;
     rooms.setState(room.code, NS, state(room.code));
-    socket.to(room.code).emit('measure:template:updated', t);
+    emitToMap(room.code, t.mapId, 'measure:template:updated', t, { sender: socket });
     return { template: t };
   });
 
@@ -187,13 +205,13 @@ export function register({ rooms, events, services, validate, UserError }) {
     rooms.mutate(room.code, NS, INITIAL(), (st) => {
       delete st.templates[t.id];
     });
-    rooms.emit(room.code, 'measure:template:removed', { id: t.id });
+    emitToMap(room.code, t.mapId, 'measure:template:removed', { id: t.id });
     return {};
   });
 
   rooms.on('measure:template:clear', { rate: 2 }, ({ room, player, data }) => {
     const onlyMine = !rooms.isGM(player) || validate.bool(data.mine);
-    const mapId = activeMapId(room.code);
+    const mapId = activeMapId(room.code, player);
     let removed = 0;
     rooms.mutate(room.code, NS, INITIAL(), (st) => {
       for (const [id, t] of Object.entries(st.templates ?? {})) {
@@ -208,8 +226,8 @@ export function register({ rooms, events, services, validate, UserError }) {
   });
 
   // --------------------------------------------------------------- settings
-  rooms.on('measure:settings', { gm: true, rate: 5 }, ({ room, data }) => {
-    const mapId = activeMapId(room.code);
+  rooms.on('measure:settings', { gm: true, rate: 5 }, ({ room, player, data }) => {
+    const mapId = activeMapId(room.code, player);
     const next = settingsFor(room.code, mapId);
     if ('feetPerSquare' in data) {
       next.feetPerSquare = Math.round(validate.clampNumber(data.feetPerSquare, 0.5, 1000, { field: 'feet per square' }) * 10) / 10;

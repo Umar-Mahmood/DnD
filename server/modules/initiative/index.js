@@ -16,7 +16,8 @@
 // and defensively on every read).
 //
 // Visibility: the GM gets the full state. Each player gets a filtered view:
-// hidden entries are removed, and when it is a hidden entry's turn the player
+// hidden entries, and entries whose token the player may not see (GM layer,
+// hidden token, fog: services.tokens.canSee) are removed, and when it is a hidden entry's turn the player
 // sees no active entry at all. Initiative bonuses are only sent for entries
 // the player owns.
 
@@ -37,11 +38,17 @@ export function register({ rooms, services, events, validate, UserError }) {
   const tokensOf = (code) => rooms.getState(code, 'tokens', null) ?? {};
   const isGM = (player) => rooms.isGM(player);
 
-  // A token may be hidden by a future GM-layer feature; honour the likely flags.
+  // GM-layer / hidden token (F-007), shown to the GM as a hidden entry.
   const tokenHidden = (t) => t?.hidden === true || t?.layer === 'gm';
+  // The shared per-player check (fog + layers); falls back to the flags above.
+  const tokenVisibleTo = (code, t, player) =>
+    !!t && (services.tokens?.canSee ? services.tokens.canSee(code, t, player) : !tokenHidden(t));
+  /** May this (non-GM) player know that the entry exists? */
+  const entryVisibleTo = (code, e, player) => isGM(player) || (!e.hidden && tokenVisibleTo(code, tokensOf(code)[e.tokenId], player));
 
   const ownerOf = (code, entry) => tokensOf(code)[entry.tokenId]?.ownerId ?? null;
-  const canControl = (code, player, entry) => isGM(player) || ownerOf(code, entry) === player.id;
+  const canControl = (code, player, entry) =>
+    isGM(player) || (ownerOf(code, entry) === player.id && entryVisibleTo(code, entry, player));
 
   /** Stable sort: rolled entries first, by initiative then bonus, both descending. */
   function sortEntries(entries) {
@@ -85,8 +92,7 @@ export function register({ rooms, services, events, validate, UserError }) {
 
   /** viewer = null for the GM view, otherwise the player it is for. */
   function view(code, st, viewer) {
-    const tokens = tokensOf(code);
-    const visible = (e) => !viewer || !(e.hidden || tokenHidden(tokens[e.tokenId]));
+    const visible = (e) => !viewer || entryVisibleTo(code, e, viewer);
     const entries = st.entries.filter(visible).map((e) => viewEntry(code, e, viewer));
     const turnVisible = entries.some((e) => e.id === st.turnId);
     return { active: st.active, round: st.round, turnId: turnVisible ? st.turnId : null, entries };
@@ -114,9 +120,10 @@ export function register({ rooms, services, events, validate, UserError }) {
     return result;
   }
 
-  const findEntry = (st, id) => {
+  // With a player: entries they may not see do not exist for them.
+  const findEntry = (st, id, player = null, code = null) => {
     const entry = st.entries.find((e) => e.id === validate.cleanId(id, 'combatant id'));
-    if (!entry) throw new UserError('Combatant not found', 404);
+    if (!entry || (player && !entryVisibleTo(code, entry, player))) throw new UserError('Combatant not found', 404);
     return entry;
   };
 
@@ -175,14 +182,14 @@ export function register({ rooms, services, events, validate, UserError }) {
       requireActive(st);
       let targets;
       if (id !== undefined && id !== null) {
-        const entry = findEntry(st, id);
+        const entry = findEntry(st, id, player, code);
         if (!canControl(code, player, entry)) throw new UserError('You do not control that combatant', 403);
         targets = [entry];
       } else if (isGM(player)) {
         targets = st.entries.filter((e) => e.init === null && !ownerOf(code, e));
         if (!targets.length) throw new UserError('No unrolled GM combatants');
       } else {
-        targets = st.entries.filter((e) => ownerOf(code, e) === player.id);
+        targets = st.entries.filter((e) => ownerOf(code, e) === player.id && entryVisibleTo(code, e, player));
         if (!targets.length) throw new UserError('You have no combatants in the initiative order');
       }
       if (mod !== undefined && mod !== null && mod !== '') {
@@ -256,7 +263,7 @@ export function register({ rooms, services, events, validate, UserError }) {
 
   rooms.on('initiative:set', { rate: 10 }, ({ room, player, data }) => {
     update(room.code, (st) => {
-      const entry = findEntry(st, data.id);
+      const entry = findEntry(st, data.id, player, room.code);
       if (!canControl(room.code, player, entry)) throw new UserError('You do not control that combatant', 403);
       let resort = false;
       if ('init' in data) {
@@ -291,7 +298,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       requireActive(st);
       if (!isGM(player)) {
         const current = st.entries.find((e) => e.id === st.turnId);
-        if (!current || ownerOf(room.code, current) !== player.id) throw new UserError('It is not your turn', 403);
+        if (!current || !canControl(room.code, player, current)) throw new UserError('It is not your turn', 403);
       }
       step(st, 1);
       return { round: st.round };
@@ -312,12 +319,26 @@ export function register({ rooms, services, events, validate, UserError }) {
   });
 
   // Keep views fresh when tokens change (domain events from the tokens module).
+  // Coalesced: one fog reveal or layer change can touch many tokens at once.
+  const pending = new Set();
+  function scheduleBroadcast(code) {
+    if (pending.has(code)) return;
+    pending.add(code);
+    queueMicrotask(() => {
+      pending.delete(code);
+      broadcast(code);
+    });
+  }
   const inCombat = (code, tokenId) => read(code).entries.some((e) => e.tokenId === tokenId);
   events.on('token:removed', ({ roomCode, tokenId }) => {
     if (inCombat(roomCode, tokenId)) broadcast(roomCode); // broadcast() prunes the entry
   });
   events.on('token:updated', ({ roomCode, token }) => {
-    if (token && inCombat(roomCode, token.id)) broadcast(roomCode); // owner/visibility may have changed
+    if (token && inCombat(roomCode, token.id)) scheduleBroadcast(roomCode); // owner/visibility may have changed
+  });
+  // A combatant's token came into / went out of view for a player (fog, layers).
+  events.on('token:visibility', ({ roomCode, tokenId }) => {
+    if (inCombat(roomCode, tokenId)) scheduleBroadcast(roomCode);
   });
 
   rooms.onSync(({ socket, room, player }) => {

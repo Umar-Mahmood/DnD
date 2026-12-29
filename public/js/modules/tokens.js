@@ -25,6 +25,11 @@ export function init(ctx) {
   const visible = () => [...tokens.values()].filter((t) => t.mapId === activeMapId());
   const canControl = (t) => ctx.isGM() || t.ownerId === ctx.me?.id;
   const radius = (t) => (t.size * grid().size) / 2;
+  // Optional hooks set by overlay modules (layers, F-007): draw order, opacity, click-through.
+  const view = () => ctx.state.tokenView ?? {};
+  const rank = (t) => view().rank?.(t) ?? 0;
+  const alpha = (t) => view().alpha?.(t) ?? 1;
+  const locked = (t) => view().locked?.(t) ?? false;
   const playerName = (id) => ctx.players.find((p) => p.id === id)?.name ?? '—';
 
   function snap(t, x, y) {
@@ -48,7 +53,7 @@ export function init(ctx) {
     z: 20,
     draw(g, b) {
       let animating = false;
-      const list = visible().sort((a, b2) => (a.id === selectedId) - (b2.id === selectedId) || b2.size - a.size);
+      const list = visible().sort((a, b2) => rank(a) - rank(b2) || (a.id === selectedId) - (b2.id === selectedId) || b2.size - a.size);
       for (const t of list) {
         // Smoothly interpolate remote moves.
         if (t.id !== dragging) {
@@ -57,14 +62,21 @@ export function init(ctx) {
           if (Math.abs(t.x - t._vx) > 0.5 || Math.abs(t.y - t._vy) > 0.5) animating = true;
           else [t._vx, t._vy] = [t.x, t.y];
         }
-        drawToken(g, b, t);
+        const a = alpha(t);
+        if (a < 1) {
+          g.save();
+          g.globalAlpha = a;
+          drawToken(g, b, t);
+          g.restore();
+          if (view().animating?.(t)) animating = true;
+        } else drawToken(g, b, t);
       }
       if (animating) b.requestRender();
     },
     pointerDown(e) {
       const hit = visible()
-        .sort((a, b2) => b2.size - a.size)
-        .reverse()
+        .filter((t) => !locked(t)) // locked layers are click-through (select them from the list)
+        .sort((a, b2) => rank(b2) - rank(a) || a.size - b2.size)
         .find((t) => Math.hypot(e.x - t._vx, e.y - t._vy) <= radius(t));
       if (!hit) return null;
       select(hit.id);
@@ -292,6 +304,7 @@ export function init(ctx) {
             const pos = snap(probe, rect.x + rect.w / 2, rect.y + rect.h / 2);
             const payload = { name, color: colorInput.value, size, image, x: pos.x, y: pos.y };
             if (ownerSelect) payload.ownerId = ownerSelect.value || null;
+            Object.assign(payload, ctx.state.tokenDefaults?.() ?? {}); // e.g. the GM's active layer
             const res = await socket.request('token:add', payload);
             select(res.token.id);
             nameInput.value = '';

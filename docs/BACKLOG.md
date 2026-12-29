@@ -40,7 +40,7 @@ Design principles for every feature:
 | 4 | F-004 | Fog of war (manual reveal) | M | `fog` | foundation | done |
 | 5 | F-005 | Ruler & AoE templates | M | `measure` | foundation | done |
 | 6 | F-006 | Whispers & private/GM rolls | S | `chat`, `dice` | foundation | done |
-| 7 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | todo |
+| 7 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | done |
 | 8 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | todo |
 | 9 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | todo |
 | 10 | F-010 | Drawing & annotation | M | `draw` | foundation | todo |
@@ -109,7 +109,7 @@ Design principles for every feature:
 **AC:** `/w <name> msg` and `/w gm msg`; `/gmroll` and `/broll` (blind: only GM sees result); whispers styled distinctly; recipients autocomplete; server never sends whispers to non-recipients (test this).
 **Deps:** foundation chat. Touches chat only via its extension hook.
 
-### F-007 GM layer & hidden tokens — M — `layers` — todo
+### F-007 GM layer & hidden tokens — M — `layers` — done
 **Why:** GMs need to stage ambushes and notes without players seeing.
 **AC:** Layers: Map, Objects, Tokens, GM (top to bottom); GM can move a token between layers; GM layer and hidden tokens never sent to player clients (server filters); GM sees hidden items as translucent; "reveal" animates the token in for players; lock layer to prevent accidental drags.
 **Deps:** foundation tokens.

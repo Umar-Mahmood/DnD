@@ -1,19 +1,15 @@
-// Maps: draws the active map and the grid; GM tools to upload/activate maps
-// and configure the grid. Publishes ctx.state.map = { active, grid } and the
+// Maps: draws the scene you are looking at and its grid; GM grid settings
+// (per scene). Publishes ctx.state.map = { active, grid, preview? } and the
 // bus event 'map:changed' for other modules (tokens use the grid for snapping).
-
-const ACCEPT = 'image/png,image/jpeg,image/webp';
-const MAX_BYTES = 20 * 1024 * 1024;
+// The scene manager (upload, preview, move players) is the scenes module.
 
 export function init(ctx) {
-  const { el, ui, socket, bus, board, api } = ctx;
+  const { el, ui, socket, bus, board } = ctx;
   ui.stylesheet('/css/modules/maps.css');
   ctx.state.map = { active: null, grid: { enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 } };
-  let library = { maps: [], activeId: null };
   let fittedFor = null; // map id we already auto-fitted the view to
   // GM-only panels replace these renderers below; players keep the no-ops.
   let renderGrid = () => {};
-  let renderLibrary = () => {};
 
   // --------------------------------------------------------------- canvas
   const mapImage = () => board.image(ctx.state.map.active?.url);
@@ -67,7 +63,7 @@ export function init(ctx) {
       'div',
       {},
       el('h2', { text: 'No map on the table' }),
-      el('p', { text: ctx.isGM() ? 'Upload a battle map from the Map tab to begin. Tokens can be placed anywhere meanwhile.' : 'Waiting for the Game Master to reveal the map…' })
+      el('p', { text: ctx.isGM() ? 'Create a scene from the Scenes tab to begin. Tokens can be placed anywhere meanwhile.' : 'Waiting for the Game Master to reveal the map…' })
     )
   );
   board.canvas.parentElement.append(empty);
@@ -97,20 +93,18 @@ export function init(ctx) {
     renderGrid();
     bus.emit('map:changed', state);
   });
-  socket.on('map:library', (lib) => {
-    library = lib;
-    renderLibrary();
-  });
 
   // ------------------------------------------------------------------- UI
   ui.tab('map', { label: 'Map', order: 30, icon: '⌖' });
 
-  const info = ui.section('map', { id: 'current', order: 10, title: 'Current map' });
+  const info = ui.section('map', { id: 'current', order: 10, title: 'Current scene' });
   const infoName = el('div', { class: 'map-current-name' });
-  info.append(infoName, el('button', { class: 'btn btn-sm', type: 'button', text: 'Fit to screen', onclick: () => board.fitContent() }));
+  const infoPreview = el('div', { class: 'map-preview-note', hidden: true, text: 'Preview: the players cannot see this scene. Grid changes apply to it.' });
+  info.append(infoName, infoPreview, el('button', { class: 'btn btn-sm', type: 'button', text: 'Fit to screen', onclick: () => board.fitContent() }));
   function renderInfo() {
     const { active, grid } = ctx.state.map;
     infoName.textContent = active ? active.name : 'No map';
+    infoPreview.hidden = !ctx.state.map.preview;
     infoName.title = grid.enabled ? `Grid ${grid.size}px${grid.snap ? ', snapping' : ''}` : 'Grid off';
   }
 
@@ -119,103 +113,12 @@ export function init(ctx) {
     return;
   }
 
-  // --- upload (GM)
-  const upload = ui.section('map', { id: 'upload', order: 20, title: 'Upload map' });
-  const fileInput = el('input', { type: 'file', accept: ACCEPT, required: true });
-  const nameInput = el('input', { maxlength: 60, placeholder: 'Map name (optional)' });
-  const uploadBtn = el('button', { class: 'btn btn-primary btn-sm', type: 'submit', text: 'Upload & show' });
-  upload.append(
-    el(
-      'form',
-      {
-        class: 'map-upload',
-        onsubmit: async (ev) => {
-          ev.preventDefault();
-          const file = fileInput.files?.[0];
-          if (!file) return ui.toast('Choose an image first', { type: 'error' });
-          if (file.size > MAX_BYTES) return ui.toast('Map image is too large (max 20 MB)', { type: 'error' });
-          const form = new FormData();
-          form.append('name', nameInput.value.trim());
-          form.append('activate', 'true');
-          form.append('file', file);
-          uploadBtn.disabled = true;
-          uploadBtn.textContent = 'Uploading…';
-          try {
-            await api.post(`/api/rooms/${ctx.room.code}/maps`, { form });
-            fileInput.value = '';
-            nameInput.value = '';
-            ui.toast('Map uploaded', { type: 'success' });
-          } catch (err) {
-            ui.toast(err.message, { type: 'error' });
-          } finally {
-            uploadBtn.disabled = false;
-            uploadBtn.textContent = 'Upload & show';
-          }
-        },
-      },
-      ui.field('Image (PNG, JPEG, WebP · max 20 MB)', fileInput),
-      ui.field('Name', nameInput),
-      uploadBtn
-    )
-  );
-
-  // --- library (GM)
-  const libBody = ui.section('map', { id: 'library', order: 30, title: 'Map library' });
-  const libList = el('ul', { class: 'list map-library' });
-  libBody.append(libList);
-
+  // Scene list, upload, preview and "move players" live in the Scenes tab (scenes.js).
   const request = async (event, data) => {
     try {
       await socket.request(event, data);
     } catch (err) {
       ui.toast(err.message, { type: 'error' });
-    }
-  };
-
-  renderLibrary = () => {
-    ui.clear(libList);
-    if (!library.maps.length) {
-      libList.append(el('li', { class: 'empty-note', text: 'No maps uploaded yet.' }));
-      return;
-    }
-    for (const m of [...library.maps].reverse()) {
-      const active = m.id === library.activeId;
-      libList.append(
-        el(
-          'li',
-          { class: `row map-item${active ? ' active' : ''}` },
-          el('img', { class: 'map-thumb', src: m.url, alt: '', loading: 'lazy' }),
-          el('span', { class: 'row-main', text: m.name, title: m.name }),
-          el(
-            'span',
-            { class: 'row-actions' },
-            active
-              ? el('button', { class: 'btn btn-sm', type: 'button', text: 'Hide', title: 'Clear the table', onclick: () => request('map:activate', { id: null }) })
-              : el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: 'Show', onclick: () => request('map:activate', { id: m.id }) }),
-            el('button', {
-              class: 'btn btn-ghost btn-sm btn-icon',
-              type: 'button',
-              title: 'Rename',
-              'aria-label': `Rename ${m.name}`,
-              text: '✎',
-              onclick: () => {
-                const name = prompt('Rename map', m.name);
-                if (name && name.trim()) request('map:rename', { id: m.id, name: name.trim() });
-              },
-            }),
-            el('button', {
-              class: 'btn btn-danger btn-sm btn-icon',
-              type: 'button',
-              title: 'Delete',
-              'aria-label': `Delete ${m.name}`,
-              text: '✕',
-              onclick: () => {
-                if (confirm(`Delete "${m.name}" and all tokens on it?`)) request('map:remove', { id: m.id });
-              },
-            })
-          )
-        )
-      );
     }
   };
 
@@ -285,5 +188,4 @@ export function init(ctx) {
 
   renderInfo();
   renderGrid();
-  renderLibrary();
 }

@@ -9,10 +9,20 @@
 //
 // Visibility: other modules may hide tokens from players with
 // services.tokens.addVisibilityFilter((code, token, player) => boolean) (e.g. fog
-// of war). The GM and the token's owner always see it. While any filter exists,
-// token events are sent per player: a token that becomes visible arrives as
-// token:added, one that becomes hidden as token:removed. Call
+// of war). The GM always sees every token; the owner does too, unless the filter
+// was added with { strict: true } (GM layer / hidden flag, scenes). With
+// { secret: true } (layers) a removal is also not announced to players who never saw the token. While any
+// filter exists, token events are sent per player: a token that becomes visible
+// arrives as token:added, one that becomes hidden as token:removed, and the
+// domain event 'token:visibility' { roomCode, playerId, tokenId, visible } fires
+// so modules with per-token data (HP, initiative) can follow. Call
 // services.tokens.refresh(code) when the outcome of a filter may have changed.
+// services.tokens.canSee(code, token, player) is THE shared "may this player
+// know about this token" check; other modules must use it for token-scoped data.
+//
+// Layers (F-007): token.layer is one of LAYERS (default 'tokens') and
+// token.hidden a boolean; both are only set by the GM. The `layers` module adds
+// the strict filter and move guards (services.tokens.addMoveGuard).
 
 import crypto from 'node:crypto';
 
@@ -20,12 +30,16 @@ const NS = 'tokens';
 const MAX_TOKENS = 500;
 const MAX_TOKEN_IMAGE_BYTES = 5 * 1024 * 1024;
 const COORD_LIMIT = 100000;
+export const LAYERS = ['map', 'objects', 'tokens', 'gm'];
 
 export function register({ app, rooms, uploads, events, services, validate, UserError }) {
   const all = (code) => rooms.getState(code, NS, null) ?? {};
 
   // ------------------------------------------------------------ visibility
   const filters = [];
+  const strictFilters = [];
+  const secretFilters = []; // strict filters whose tokens' very existence is secret (see unpublish)
+  const moveGuards = []; // (code, token, player) => error message | null
   const seenByRoom = new Map(); // code -> Map(playerId -> Set(tokenId)) tokens each online player has been sent
   const seenSet = (code, playerId) => {
     let byPlayer = seenByRoom.get(code);
@@ -34,13 +48,18 @@ export function register({ app, rooms, uploads, events, services, validate, User
     if (!seen) byPlayer.set(playerId, (seen = new Set()));
     return seen;
   };
+  const filtered = () => filters.length + strictFilters.length > 0;
   const canSee = (code, token, player) =>
-    player.role === 'gm' || token.ownerId === player.id || filters.every((f) => f(code, token, player));
+    player.role === 'gm' ||
+    (strictFilters.every((f) => f(code, token, player)) &&
+      (token.ownerId === player.id || filters.every((f) => f(code, token, player))));
+  const visibilityChanged = (roomCode, playerId, tokenId, visible) =>
+    events.emit('token:visibility', { roomCode, playerId, tokenId, visible });
 
   /** Send a token change ('added' | 'moved' | 'updated'), respecting visibility. `sender` is skipped for moves. */
   function publish(room, token, kind, sender = null) {
     const payload = kind === 'moved' ? { id: token.id, x: token.x, y: token.y } : token;
-    if (!filters.length) {
+    if (!filtered()) {
       (sender ? sender.to(room.code) : rooms.io.to(room.code)).emit(`token:${kind}`, payload);
       return;
     }
@@ -54,22 +73,41 @@ export function register({ app, rooms, uploads, events, services, validate, User
         else {
           seen.add(token.id);
           target.emit('token:added', token);
+          if (kind !== 'added') visibilityChanged(room.code, playerId, token.id, true);
         }
       } else if (seen.delete(token.id)) {
         target.emit('token:removed', { id: token.id });
+        visibilityChanged(room.code, playerId, token.id, false);
       }
     }
   }
 
-  function unpublish(code, id) {
-    rooms.emit(code, 'token:removed', { id });
+  /**
+   * Tell clients a token is gone. A token concealed by a `secret` filter (GM
+   * layer / hidden) is only announced to players who were sent it, so its
+   * removal does not reveal that it existed.
+   */
+  function unpublish(code, token) {
+    const id = token.id;
+    const room = rooms.getRoom(code);
+    const secretFor = (player) => player.role !== 'gm' && !secretFilters.every((f) => f(code, token, player));
+    if (!room || !secretFilters.length) rooms.emit(code, 'token:removed', { id });
+    else {
+      for (const playerId of new Set(room.members.values())) {
+        const player = room.players.get(playerId);
+        if (!player) continue;
+        if (!secretFor(player) || seenByRoom.get(code)?.get(playerId)?.has(id)) {
+          rooms.emitToPlayer(code, playerId, 'token:removed', { id });
+        }
+      }
+    }
     for (const seen of seenByRoom.get(code)?.values() ?? []) seen.delete(id);
   }
 
   /** Re-check every token for every online player and send the differences. */
   function refresh(code) {
     const room = rooms.getRoom(code);
-    if (!room || !filters.length) return;
+    if (!room || !filtered()) return;
     const tokens = Object.values(all(code));
     for (const playerId of new Set(room.members.values())) {
       const player = room.players.get(playerId);
@@ -80,28 +118,62 @@ export function register({ app, rooms, uploads, events, services, validate, User
         if (visible && !seen.has(token.id)) {
           seen.add(token.id);
           rooms.emitToPlayer(code, playerId, 'token:added', token);
+          visibilityChanged(code, playerId, token.id, true);
         } else if (!visible && seen.delete(token.id)) {
           rooms.emitToPlayer(code, playerId, 'token:removed', { id: token.id });
+          visibilityChanged(code, playerId, token.id, false);
         }
       }
     }
   }
 
+  /**
+   * Change a token from another module (e.g. layers). `fn(token)` mutates it;
+   * the result is persisted and published (respecting visibility) like token:update.
+   */
+  function patch(code, id, fn) {
+    const room = rooms.getRoom(code);
+    const token = all(code)[id];
+    if (!room || !token) throw new UserError('Token not found', 404);
+    const prevOwnerId = token.ownerId;
+    fn(token);
+    rooms.setState(code, NS, all(code));
+    publish(room, token, 'updated');
+    events.emit('token:updated', { roomCode: code, token, prevOwnerId });
+    return token;
+  }
+
   services.tokens = {
-    addVisibilityFilter: (fn) => filters.push(fn),
+    LAYERS,
+    // strict: applies to owners too. secret: (implies strict) removal is not announced to players who never saw it.
+    addVisibilityFilter: (fn, { strict = false, secret = false } = {}) => {
+      (strict || secret ? strictFilters : filters).push(fn);
+      if (secret) secretFilters.push(fn);
+    },
+    addMoveGuard: (fn) => moveGuards.push(fn),
     refresh,
     canSee: (code, token, player) => canSee(code, token, player),
+    get: (code, id) => all(code)[id] ?? null,
+    patch,
   };
 
   const canControl = (player, token) => player.role === 'gm' || token.ownerId === player.id;
 
-  const findToken = (code, id) => {
+  // A token the player may not see does not exist as far as they are concerned.
+  const findToken = (code, id, player) => {
     const token = all(code)[validate.cleanId(id, 'token id')];
-    if (!token) throw new UserError('Token not found', 404);
+    if (!token || (player && !canSee(code, token, player))) throw new UserError('Token not found', 404);
     return token;
   };
 
-  const activeMapId = (code) => rooms.getState(code, 'maps', null)?.activeId ?? null;
+  const cleanLayer = (v) => {
+    if (v === undefined || v === null) return 'tokens';
+    if (!LAYERS.includes(v)) throw new UserError('Invalid layer');
+    return v;
+  };
+
+  // The scene the player is looking at (F-009 scenes); falls back to the main scene.
+  const activeMapId = (code, player) => services.maps?.viewOf?.(code, player) ?? rooms.getState(code, 'maps', null)?.activeId ?? null;
 
   const cleanOwner = (room, ownerId) => {
     if (ownerId === null || ownerId === '') return null;
@@ -132,7 +204,10 @@ export function register({ app, rooms, uploads, events, services, validate, User
       y: validate.clampNumber(data.y ?? 0, -COORD_LIMIT, COORD_LIMIT, { field: 'y' }),
       size: validate.clampNumber(data.size ?? 1, 0.25, 10, { field: 'size' }),
       ownerId: player.role === 'gm' && 'ownerId' in data ? cleanOwner(room, data.ownerId) : player.id,
-      mapId: activeMapId(room.code),
+      mapId: activeMapId(room.code, player),
+      // GM only: stage tokens straight onto a layer / hidden, so they are never sent to players.
+      layer: player.role === 'gm' ? cleanLayer(data.layer) : 'tokens',
+      hidden: player.role === 'gm' && 'hidden' in data ? validate.bool(data.hidden) : false,
     };
     rooms.mutate(room.code, NS, {}, (s) => {
       s[token.id] = token;
@@ -143,8 +218,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
 
   // High-frequency: sent while dragging. Echo to everyone but the sender.
   rooms.on('token:move', { rate: 40 }, ({ socket, room, player, data }) => {
-    const token = findToken(room.code, data.id);
+    const token = findToken(room.code, data.id, player);
     if (!canControl(player, token)) throw new UserError('You do not control that token', 403);
+    for (const guard of moveGuards) {
+      const reason = guard(room.code, token, player);
+      if (reason) throw new UserError(reason, 423);
+    }
     token.x = validate.clampNumber(data.x, -COORD_LIMIT, COORD_LIMIT, { field: 'x' });
     token.y = validate.clampNumber(data.y, -COORD_LIMIT, COORD_LIMIT, { field: 'y' });
     rooms.setState(room.code, NS, all(room.code));
@@ -152,7 +231,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
   });
 
   rooms.on('token:update', { rate: 10 }, ({ room, player, data }) => {
-    const token = findToken(room.code, data.id);
+    const token = findToken(room.code, data.id, player);
     if (!canControl(player, token)) throw new UserError('You do not control that token', 403);
     if ('name' in data) token.name = validate.cleanName(data.name, 'token name');
     if ('color' in data) token.color = validate.cleanColor(data.color, token.color);
@@ -170,12 +249,12 @@ export function register({ app, rooms, uploads, events, services, validate, User
   });
 
   rooms.on('token:remove', { rate: 10 }, ({ room, player, data }) => {
-    const token = findToken(room.code, data.id);
+    const token = findToken(room.code, data.id, player);
     if (!canControl(player, token)) throw new UserError('You do not control that token', 403);
     rooms.mutate(room.code, NS, {}, (s) => {
       delete s[token.id];
     });
-    unpublish(room.code, token.id);
+    unpublish(room.code, token);
     events.emit('token:removed', { roomCode: room.code, tokenId: token.id });
   });
 
@@ -186,20 +265,20 @@ export function register({ app, rooms, uploads, events, services, validate, User
       for (const [id, t] of Object.entries(s)) {
         if (t.mapId === mapId) {
           delete s[id];
-          removed.push(id);
+          removed.push(t);
         }
       }
     });
-    for (const id of removed) {
-      unpublish(roomCode, id);
-      events.emit('token:removed', { roomCode, tokenId: id });
+    for (const t of removed) {
+      unpublish(roomCode, t);
+      events.emit('token:removed', { roomCode, tokenId: t.id });
     }
   });
 
   rooms.onSync(({ socket, room, player }) => {
     const tokens = Object.values(all(room.code)).filter((t) => canSee(room.code, t, player));
     // All of a player's sockets share one "seen" set; a fresh sync resets it to what this socket now holds.
-    if (filters.length) {
+    if (filtered()) {
       const seen = seenSet(room.code, player.id);
       seen.clear();
       for (const t of tokens) seen.add(t.id);
