@@ -1,3 +1,3 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, compendium, onboarding, F-042 core APIs/limits/housekeeping
+- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, compendium, onboarding, F-042, F-031 chat cards
 - [QA sweep](project_qa_sweep.md) — NPC ownership rule, ui.raise, e2e harness, polish-pass contracts (private NPC sheets, tokens:diff)
 - [Grid calibration](project_gridcal.md) — F-026/F-056: fractional grid, gridPreview hook, detect worker reusable, synthetic map tests

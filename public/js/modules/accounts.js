@@ -444,7 +444,7 @@ export async function mountLanding() {
             account = (await accounts.update({ displayName: f.get('displayName') })).account;
             render();
           },
-          field('Shown on the landing page and used as your name at new tables', el('input', { name: 'displayName', required: true, maxlength: 32, value: account.displayName })),
+          field('Name', el('input', { name: 'displayName', required: true, maxlength: 32, value: account.displayName }), 'Shown on this page and suggested as your name at new tables'),
           el('button', { class: 'btn btn-sm', type: 'submit', text: 'Save name' })
         )
       ),

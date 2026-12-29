@@ -132,7 +132,9 @@
 .mob-coarse .measure-shape-btn,
 .mob-coarse .draw-toggle,
 .mob-coarse .draw-btn { width: 44px; height: 44px; min-height: 44px; }
-.mob-coarse input[type='checkbox'], .mob-coarse input[type='radio'] { width: 22px; height: 22px; min-height: 22px; }
+.mob-coarse input[type='checkbox']:not(.fog-switch-input) { width: 22px; height: 22px; min-height: 22px; }
+.mob-coarse .ts-cond { min-height: 44px; }
+.mob-coarse .brand-sm { padding: 9px 2px; }
 .mob-coarse input[type='range'] { min-height: 44px; }
 .mob-coarse .check { min-height: 44px; }
 .mob-coarse summary { min-height: 44px; display: flex; align-items: center; }

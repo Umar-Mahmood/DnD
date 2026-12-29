@@ -50,13 +50,13 @@ In-progress items first, then todo by rank, then shipped.
 | 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | done |
 | 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | done |
 | 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | done |
-| 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | todo |
+| 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | done |
 | 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | done |
 | 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
 | 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | done |
 | 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | done |
 | 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | todo |
-| 13 | F-013 | Simple accounts | M | `accounts` | foundation | todo |
+| 13 | F-013 | Simple accounts | M | `accounts` | foundation | done |
 | 14 | F-023 | Accessibility pass | M | `a11y` | F-001, F-002 | todo |
 | 15 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | done |
 | 16 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
@@ -170,7 +170,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** GM uploads image or writes text handout; show to all or selected players as a modal popup; players keep a "received handouts" list; GM can revoke.
 **Deps:** foundation uploads.
 
-### F-013 Simple accounts — M — `accounts` — todo
+### F-013 Simple accounts — M — `accounts` — done
 **Why:** Return to your campaigns from any device; GM ownership of rooms.
 **AC:** Optional sign-up with username + password (scrypt hash) or magic link later; guest play still works; "My campaigns" list; GM role bound to account (reclaim GM after closing browser); session cookie httpOnly; rate-limited login.
 **Deps:** foundation rooms.
@@ -181,7 +181,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Animated dice tumble over the canvas for every roll (deterministic: animation lands on the server-decided result); visible to all; per-user dice colour; can be disabled per user; crits/fumbles highlighted; respects prefers-reduced-motion; no external CDN required.
 **Deps:** foundation dice.
 
-### F-015 Mobile & touch support — M — `mobile` — todo
+### F-015 Mobile & touch support — M — `mobile` — done
 **Why:** Many players join from phones/tablets; Owlbear wins here.
 **AC:** Pinch-zoom, two-finger pan, tap-select, drag-move tokens; responsive layout: chat/dice as bottom sheet on <768px; usable on iOS Safari and Android Chrome; no hover-only features (long-press replaces right-click).
 **Deps:** foundation canvas/UI. Minimal core touches — report them.

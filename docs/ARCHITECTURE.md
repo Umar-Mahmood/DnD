@@ -471,6 +471,36 @@ reaches players who know it, NPC save totals are GM-only. Its pure rules
 `public/js/modules/combat-rules.js`. Targets are drawn on board layer
 `combat-targets` (z 24) and exist only in memory.
 
+## Accounts (F-013)
+
+Accounts are optional. Table identity is still the per-room **player key**
+(`X-Player-Key`, `room:join { key }`); an account only remembers which seats
+belong to a person, so they can open them on any device. Module `accounts`
+(order 5), routes under `/api/accounts`:
+
+- **Auth:** `POST signup | login | recover`, `POST logout | logout-all`,
+  `GET me` (`{ account | null, csrf }`), `PATCH me`, `POST password`,
+  `POST recovery-codes`, `POST me/delete { password, deleteTables }`.
+- **Seats:** `GET tables`, `POST tables/claim { seats: [{ code, key }] }`,
+  `POST tables/:code/open { playerId? }` (returns the seat's key),
+  `POST tables/:code/unlink`. A seat belongs to at most one account.
+- **Cookie + CSRF contract:** the session cookie `rh_session` is HttpOnly,
+  SameSite=Lax, Secure over https. A route that trusts the cookie for a write
+  must use `services.accounts.requireSession` (checks `X-CSRF-Token` and the
+  origin). The cookie never authenticates room routes or sockets.
+- **At rest:** passwords are scrypt hashes, session tokens and recovery codes
+  SHA-256, seat keys AES-256-GCM sealed with the server secret
+  (`ACCOUNTS_SECRET`, else `<dataDir>/accounts/secret.key`). Losing the secret
+  only breaks *Open* (devices keep their keys; re-linking heals it).
+- **Rooms and backups:** `account_seats` has a `room_code` column, so
+  `rooms.deleteRoom` drops links with the room. Account tables are never part
+  of a room export: backup contributors must not read `accounts*` tables, and
+  `test/accounts.test.js` asserts an export holds no credentials. A restored
+  room has new seats; players link them again by opening their seat link while
+  signed in.
+- `services.accounts.fromRequest(req)` gives `{ id, username, displayName } | null`
+  for per-account features (F-020 map library, F-051 prefabs).
+
 ## Board keyboard shortcuts
 
 Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `D`/`1`–`7`
