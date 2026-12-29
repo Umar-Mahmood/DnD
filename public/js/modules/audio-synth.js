@@ -258,6 +258,7 @@ const LOOPS = {
 
   tavern(k) {
     const { ac, out } = k;
+    out.gain.value = 1.6; // a quiet, muffled bed: lift it to sit with the other loops
     const room = k.reverb(1.8, 0.35, out);
     const muffle = k.filter('lowpass', 2300, 0.6, out);
     muffle.connect(room);
@@ -326,6 +327,7 @@ const LOOPS = {
 
   night(k) {
     const { ac, out } = k;
+    out.gain.value = 2;
     const breeze = k.gain(0.07, k.filter('lowpass', 700, 0.6, out));
     k.noise('pink', breeze);
     k.wander(breeze.gain, 0.03, 0.1, 4, 2);

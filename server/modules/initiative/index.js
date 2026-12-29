@@ -67,6 +67,12 @@ export function register({ rooms, services, events, validate, UserError }) {
   const entryVisibleTo = (code, e, player) => isGM(player) || (!e.hidden && tokenVisibleTo(code, tokensOf(code)[e.tokenId], player));
 
   const ownerOf = (code, entry) => tokensOf(code)[entry.tokenId]?.ownerId ?? null;
+  // GM-controlled combatant: no owner, or owned by a GM (tokens a GM places via
+  // services.tokens.add, e.g. compendium monsters, are owned by that GM).
+  const isNpc = (code, entry) => {
+    const owner = ownerOf(code, entry);
+    return !owner || rooms.getRoom(code)?.players.get(owner)?.role === 'gm';
+  };
   const canControl = (code, player, entry) =>
     isGM(player) || (ownerOf(code, entry) === player.id && entryVisibleTo(code, entry, player));
 
@@ -207,7 +213,7 @@ export function register({ rooms, services, events, validate, UserError }) {
         if (!canControl(code, player, entry)) throw new UserError('You do not control that combatant', 403);
         targets = [entry];
       } else if (isGM(player)) {
-        targets = st.entries.filter((e) => e.init === null && !ownerOf(code, e));
+        targets = st.entries.filter((e) => e.init === null && isNpc(code, e));
         if (!targets.length) throw new UserError('No unrolled GM combatants');
       } else {
         targets = st.entries.filter((e) => ownerOf(code, e) === player.id && entryVisibleTo(code, e, player));

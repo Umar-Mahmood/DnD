@@ -7,7 +7,7 @@
 
 /* ---------------------------------------------------------------- sliders */
 .au-range {
-  flex: 1 1 auto; min-width: 60px; height: 22px; padding: 0; margin: 0;
+  flex: 1 1 auto; min-width: 50px; width: auto; height: 22px; padding: 0; margin: 0;
   background: transparent; border: 0; box-shadow: none !important;
   accent-color: var(--gold); cursor: pointer; -webkit-appearance: none; appearance: none;
 }
@@ -56,6 +56,8 @@
 .au-tbtn.on { color: var(--gold-hi); border-color: var(--gold-lo); background: rgba(212, 169, 55, 0.12); }
 .au-tbtn.au-play { min-width: 46px; color: var(--gold-hi); }
 .au-deck-row { display: flex; align-items: center; gap: 8px; }
+.au-deck-row .au-select { width: auto; flex: 0 0 auto; }
+.au-add .btn { white-space: nowrap; flex: 0 0 auto; }
 .au-ambience-line { margin-top: 8px; font-size: 0.84rem; color: var(--text-dim); font-style: italic; }
 .au-sfx-flash { height: 0; overflow: hidden; color: var(--arcane); font-size: 0.84rem; opacity: 0; transition: opacity 0.3s, height 0.3s; }
 .au-sfx-flash.show { height: 1.4em; opacity: 1; }
@@ -70,7 +72,7 @@
   background: var(--panel-2); border: 1px solid var(--line);
 }
 .au-layer.paused { opacity: 0.55; }
-.au-layer-name { flex: 0 1 110px; min-width: 0; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.au-layer-name { flex: 0 1 140px; min-width: 0; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .au-layer-wave { display: inline-flex; align-items: flex-end; gap: 2px; width: 12px; height: 12px; flex: 0 0 auto; }
 .au-layer-wave i { flex: 1; background: var(--gold); border-radius: 1px; height: 30%; animation: au-eq 1.1s ease-in-out infinite; }
 .au-layer-wave i:nth-child(2) { animation-delay: -0.4s; }
@@ -134,10 +136,10 @@
 .au-lib-name { flex: 1 1 auto; min-width: 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
 .au-badge { flex: 0 0 auto; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-faint); }
 .au-badge.prepped { color: var(--arcane); border-color: rgba(111, 125, 224, 0.45); }
-.au-lib-actions { display: flex; align-items: center; gap: 2px; margin-top: 4px; flex-wrap: wrap; }
+.au-lib-actions { display: flex; align-items: center; gap: 2px; margin-top: 4px; }
 .au-lib-actions .btn.on { color: var(--gold-hi); }
-.au-lib-actions .au-cat { width: auto; margin-left: auto; }
-.au-lib-actions .au-to-pl { width: 76px; }
+.au-lib-actions .au-cat { width: 82px; margin-left: auto; flex: 0 1 auto; min-width: 0; }
+.au-lib-actions .au-to-pl { width: 68px; flex: 0 1 auto; min-width: 0; }
 
 /* ---------------------------------------------------------------- autoplay prompt */
 .au-prompt {

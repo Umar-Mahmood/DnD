@@ -223,7 +223,7 @@ export function init(ctx) {
           class: 'btn btn-secondary btn-sm',
           type: 'button',
           title: 'Roll for every GM-controlled combatant without initiative (secret)',
-          disabled: !combat.entries.some((x) => x.init === null && !x.ownerId),
+          disabled: !combat.entries.some((x) => x.init === null && (!x.ownerId || ctx.players.find((p) => p.id === x.ownerId)?.role === 'gm')),
           text: 'Roll NPCs',
           onclick: () => call('initiative:roll', {}),
         }),

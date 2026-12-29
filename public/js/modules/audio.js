@@ -153,7 +153,7 @@ export function init(ctx) {
   // Any gesture on the page counts: the prompt is a hint, not a gate.
   for (const type of ['pointerdown', 'keydown']) {
     window.addEventListener(type, () => {
-      if (locked() && wantsSound()) unlock();
+      if (locked() && !prefs.muted && (wantsSound() || !prompt.hidden)) unlock();
     }, { capture: true, passive: true });
   }
 
@@ -592,7 +592,7 @@ export function init(ctx) {
         tBtn('■', 'Stop', () => control('stop')),
         repeatBtn,
         shuffleBtn),
-      el('div', { class: 'au-deck-row' }, el('label', { class: 'au-row au-grow' }, el('span', { class: 'au-row-label', text: 'Table' }), deckVol), fadeSel)
+      el('div', { class: 'au-deck-row' }, el('label', { class: 'au-row au-grow' }, el('span', { class: 'au-row-label', text: 'Volume', title: 'Music volume for everyone' }), deckVol), fadeSel)
     );
   }
 
@@ -670,6 +670,19 @@ export function init(ctx) {
   renderListen();
   renderNow();
   updatePrompt();
+
+  // Read-only hook for other modules (and devtools): what is playing and how loud.
+  ctx.state.audio = {
+    get state() { return current; },
+    get prefs() { return { ...prefs }; },
+    get locked() { return locked(); },
+    get context() { return ac; },
+    musicPosition: () => music.voice?.media?.currentTime ?? null,
+    layerCount: () => layerVoices.size,
+    serverNow,
+    unlock,
+    setPref,
+  };
 
   // ------------------------------------------------------------ GM only
   let renderMixer = () => {};
@@ -815,7 +828,7 @@ export function init(ctx) {
   const pads = el('div', { class: 'au-pads' });
   boardBody.append(
     pads,
-    el('label', { class: 'au-row' }, el('span', { class: 'au-row-label', text: 'Effect volume' }), slider({ value: 1, label: 'Effect volume for everyone', oninput: (v) => { sfxVolume = v; } })),
+    el('label', { class: 'au-row' }, el('span', { class: 'au-row-label', text: 'Volume' }), slider({ value: 1, label: 'Effect volume for everyone', oninput: (v) => { sfxVolume = v; } })),
     el('small', { class: 'hint', text: 'Effects play once for everyone. Upload short clips as “Effect” to add pads.' })
   );
   function fire(trackId) {
@@ -851,6 +864,7 @@ export function init(ctx) {
         socket.request('audio:playlist:create', { name }).then((res) => {
           plName.value = '';
           open.add(res.playlist.id);
+          renderPlaylists();
         }, toastError);
       },
     }, plName, el('button', { class: 'btn btn-secondary btn-sm', type: 'submit', text: 'Create' })),
