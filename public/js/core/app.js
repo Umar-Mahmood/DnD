@@ -69,22 +69,30 @@ function fatal(message) {
 
 async function main() {
   const params = new URLSearchParams(location.search);
-  const code = (params.get('room') || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{4,12}$/.test(code)) {
+  // Spectator link (F-046): /table.html#watch=TOKEN or /stream.html#watch=TOKEN. The token
+  // names the room on the server; it stays in the fragment so a reload (OBS) rejoins.
+  const watchToken = new URLSearchParams(location.hash.slice(1)).get('watch');
+  const spectating = typeof watchToken === 'string' && /^[A-Za-z0-9_-]{24,64}$/.test(watchToken);
+  if (document.body.classList.contains('stream-page') && !spectating) {
+    fatal('This stream link is incomplete. Copy it again from the GM\u2019s Spectators panel.');
+    return;
+  }
+  let code = (params.get('room') || '').trim().toUpperCase();
+  if (!spectating && !/^[A-Z0-9]{4,12}$/.test(code)) {
     location.replace('/');
     return;
   }
 
   // Seat link (F-036 backup restore): /table.html?room=CODE#key=... resumes an imported
   // player's identity. The key lives in the fragment, so it is never sent in a request.
-  const seatKey = new URLSearchParams(location.hash.slice(1)).get('key');
+  const seatKey = spectating ? null : new URLSearchParams(location.hash.slice(1)).get('key');
   if (seatKey !== null) {
     if (/^[A-Za-z0-9_-]{16,128}$/.test(seatKey)) store.setKey(code, seatKey);
     history.replaceState(null, '', `${location.pathname}${location.search}`);
   }
 
   let name = store.getName();
-  if (!name) {
+  if (!name && !spectating) {
     name = await askName();
     store.setName(name);
   }
@@ -120,7 +128,7 @@ async function main() {
     ui,
     board,
     store,
-    api: createApi(() => store.getKey(code)),
+    api: createApi(() => (spectating ? watchToken : store.getKey(code))),
     el,
     room: null,
     me: null,
@@ -128,6 +136,7 @@ async function main() {
     state: {}, // shared client state between modules, e.g. state.map (maps module)
     modules: [],
     isGM: () => ctx.me?.role === 'gm',
+    isSpectator: () => ctx.me?.role === 'spectator', // read-only viewer (F-046)
     // Board shortcuts must stand down while focus is in a field, a floating window or a panel.
     keys: { isBoardShortcutAllowed, isTyping, attr: NO_BOARD_KEYS },
   };
@@ -135,6 +144,7 @@ async function main() {
 
   // Top-bar room info
   $('#room-code').textContent = code;
+  if (spectating) $('#room-code-btn').hidden = true;
   $('#room-code-btn').addEventListener('click', async () => {
     const link = `${location.origin}/table.html?room=${code}`;
     try {
@@ -158,9 +168,14 @@ async function main() {
     setStatus('connecting', 'Joining…');
     let res;
     try {
-      res = await socket.request('room:join', { code, name: store.getName() || name, key: store.getKey(code) });
+      res = spectating
+        ? await socket.request('spectator:join', { token: watchToken })
+        : await socket.request('room:join', { code, name: store.getName() || name, key: store.getKey(code) });
     } catch (err) {
-      if (/not found/i.test(err.message)) {
+      if (spectating && /not valid|full/i.test(err.message)) {
+        fatal(err.message);
+        socket.raw.disconnect();
+      } else if (/not found/i.test(err.message)) {
         store.forgetRoom(code);
         fatal(`Room ${code} does not exist. Check the code with your GM.`);
       } else {
@@ -173,14 +188,16 @@ async function main() {
     ctx.room = res.room;
     ctx.me = res.me;
     ctx.players = res.players;
-    store.rememberRoom(res.room, res.me.role);
+    code = res.room.code;
+    if (!spectating) store.rememberRoom(res.room, res.me.role);
 
     document.title = `${res.room.name} · Rollhaven`;
     $('#room-name').textContent = res.room.name;
     const role = $('#role-badge');
-    role.textContent = res.me.role === 'gm' ? 'Game Master' : 'Player';
+    role.textContent = res.me.role === 'gm' ? 'Game Master' : res.me.role === 'spectator' ? 'Spectator' : 'Player';
     role.dataset.role = res.me.role;
     document.body.classList.toggle('is-gm', res.me.role === 'gm');
+    document.body.classList.toggle('is-spectator', res.me.role === 'spectator');
 
     if (!initialised) {
       initialised = true;

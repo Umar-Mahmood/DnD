@@ -158,6 +158,7 @@ export function init(ctx) {
   board.addLayer({
     id: 'fog',
     z: 15, // above the grid, below tokens (player tokens stay visible over fog)
+    cache: 'scene', // F-040: drawn into the board's cached 'scene' band
     draw(g, b) {
       const mapId = activeMapId();
       if (!mapId) return;
@@ -410,11 +411,11 @@ export function init(ctx) {
     const r = board.canvas.getBoundingClientRect();
     hover = board.toWorld(ev.clientX - r.left, ev.clientY - r.top);
     shiftDown = ev.shiftKey;
-    if (tool === 'brush' || draft?.t === 'poly') board.requestRender();
+    if (tool === 'brush' || draft?.t === 'poly') board.requestRender('fog-tools');
   });
   board.canvas.addEventListener('pointerleave', () => {
     hover = null;
-    if (tool !== 'none') board.requestRender();
+    if (tool !== 'none') board.requestRender('fog-tools');
   });
   board.canvas.addEventListener('dblclick', () => {
     if (tool === 'poly') finishPolygon();
@@ -437,7 +438,7 @@ export function init(ctx) {
           move: (p) => {
             draft.x1 = p.x;
             draft.y1 = p.y;
-            board.requestRender();
+            board.requestRender('fog-tools');
           },
           end: () => {
             const d = draft;
@@ -454,7 +455,7 @@ export function init(ctx) {
       if (tool === 'brush') {
         const r = brushRadius();
         draft = { t: 'brush', m, r, pts: [e.x, e.y] };
-        board.requestRender();
+        board.requestRender('fog-tools');
         return {
           move: (p) => {
             hover = { x: p.x, y: p.y };
@@ -467,13 +468,13 @@ export function init(ctx) {
               draft = { ...draft, pts: pts.slice(-2) };
             }
             draft.pts.push(p.x, p.y);
-            board.requestRender();
+            board.requestRender('fog-tools');
           },
           end: () => {
             const d = draft;
             draft = null;
             if (d) commit({ t: 'brush', m: d.m, r: d.r, pts: d.pts });
-            board.requestRender();
+            board.requestRender('fog-tools');
           },
           cancel: () => {
             // Touch: a second finger turned the stroke into a pinch; paint nothing.
@@ -489,7 +490,7 @@ export function init(ctx) {
         if (nearFirst) finishPolygon();
         else if (pts.length < 600) {
           pts.push(e.x, e.y);
-          board.requestRender();
+          board.requestRender('fog-tools');
         }
         return {};
       }

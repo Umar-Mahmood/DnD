@@ -27,7 +27,7 @@ const isGM = (p) => p?.role === 'gm';
 export function viewFor(msg, viewer) {
   const vis = msg.visibility ?? 'public';
   if (vis === 'public') return msg;
-  if (!viewer) return null;
+  if (!viewer || viewer.role === 'spectator') return null; // spectators (F-046) only ever see public messages
   const isAuthor = !!msg.author && msg.author.id === viewer.id;
   switch (vis) {
     case 'gm':

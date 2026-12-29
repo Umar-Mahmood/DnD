@@ -73,7 +73,7 @@ export function init(ctx) {
     if (!t) return;
     t.x = x;
     t.y = y;
-    if (current()?.tokenId === id) board.requestRender();
+    if (current()?.tokenId === id) board.requestRender('initiative');
   });
   socket.on('token:removed', ({ id }) => {
     tokens.delete(id);
@@ -120,6 +120,8 @@ export function init(ctx) {
   board.addLayer({
     id: 'initiative',
     z: 15, // just under tokens (20): a halo around the active combatant
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
+    deps: ['tokens'], // follows token positions
     draw(g, b) {
       if (!combat.active) return;
       const e = current();

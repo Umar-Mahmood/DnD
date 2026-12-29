@@ -1,0 +1,25 @@
+/* Spectators & stream (F-046): GM panel, player count, read-only banner. Stream overlays: /css/stream.css. */
+.spectator-create { display: flex; gap: 6px; margin: 8px 0; }
+.spectator-create .input { flex: 1; min-width: 0; }
+.spectator-create .spectator-max { flex: 0 0 64px; }
+.spectator-invite { flex-wrap: wrap; gap: 4px; }
+.spectator-invite .row-main { flex: 1 1 100%; }
+.spectator-sub { margin: 10px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+.spectator-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.spectator-check input[type='checkbox'] { width: 16px; height: 16px; }
+.spectator-director { margin-top: 8px; }
+.spectator-options { margin-top: 10px; }
+.spectator-options summary { cursor: pointer; color: var(--text-dim); font-size: 0.85rem; }
+.spectator-grid { display: grid; gap: 6px; margin-top: 6px; }
+.spectator-color { width: 48px; height: 28px; padding: 0; border: 0; background: none; }
+
+/* Read-only table for spectators: hide input that would only be refused. */
+.is-spectator .chat-form,
+.is-spectator .onb-tips,
+.is-spectator .gm-only { display: none !important; }
+.role-badge[data-role='spectator'] { color: var(--gold-hi); border-color: var(--line-gold); }
+.spectator-banner {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30;
+  padding: 6px 14px; border-radius: 999px; font-size: 0.85rem; pointer-events: none;
+  background: rgba(15, 12, 10, 0.85); border: 1px solid var(--line-gold); color: var(--gold-hi);
+}

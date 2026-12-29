@@ -251,10 +251,11 @@ export function init(ctx) {
     g.imageSmoothingEnabled = true;
     g.drawImage(off, 0, 0, g.canvas.width, g.canvas.height);
     g.restore();
-    if (moving) b.requestRender();
+    if (moving) b.requestRender('lighting');
   }
 
-  board.addLayer({ id: 'lighting', z: 16, draw: drawDarkness });
+  // Cached with the tokens band (F-040): vision follows token moves, but panning just copies the band.
+  board.addLayer({ id: 'lighting', z: 16, cache: 'tokens', deps: ['tokens'], draw: drawDarkness });
 
   // ---------------------------------------------- walls + door icons
   const px = () => 1 / board.view.scale;
@@ -339,6 +340,7 @@ export function init(ctx) {
   board.addLayer({
     id: 'lighting-walls',
     z: 27,
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
     draw(g) {
       if (wallsVisibleToGM() && !viewAs) {
         for (const w of gmWalls()) drawWall(g, w, w.id === tool.selectedId);
@@ -621,7 +623,7 @@ export function init(ctx) {
     const rect = board.canvas.getBoundingClientRect();
     const w = board.toWorld(ev.clientX - rect.left, ev.clientY - rect.top);
     tool.hover = { ...w, free: ev.shiftKey };
-    if (tool.chain) board.requestRender();
+    if (tool.chain) board.requestRender('lighting-tool');
   });
 
   board.addLayer({

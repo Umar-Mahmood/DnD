@@ -68,7 +68,7 @@ export function init(ctx) {
   function addPing({ x, y, color, name, focus }) {
     pings.push({ x, y, color, name, focus: !!focus, t: now(), dur: focus ? FOCUS_PING_MS : PING_MS });
     if (pings.length > 40) pings.shift();
-    board.requestRender();
+    board.requestRender('ping');
   }
 
   function sendPing(x, y, focus) {
@@ -130,12 +130,12 @@ export function init(ctx) {
         tr.last = t;
         buffer.push([p.x, p.y]);
         if (t - lastSent >= LASER_SEND_MS || buffer.length >= 30) flush();
-        board.requestRender();
+        board.requestRender('ping');
       },
       end() {
         flush(true);
         tr.ended = true;
-        board.requestRender();
+        board.requestRender('ping');
       },
     };
   }
@@ -148,7 +148,7 @@ export function init(ctx) {
     points.forEach(([x, y], i) => tr.points.push({ x, y, t: t - ((n - 1 - i) * LASER_SEND_MS) / Math.max(1, n) }));
     tr.last = t;
     if (end) tr.ended = true;
-    board.requestRender();
+    board.requestRender('ping');
   }
 
   // ------------------------------------------------------------ mouse input
@@ -186,7 +186,7 @@ export function init(ctx) {
         drawCharge(g, b, t);
         animating = true;
       }
-      if (animating) b.requestRender();
+      if (animating) b.requestRender('ping');
     },
   });
 
@@ -218,7 +218,7 @@ export function init(ctx) {
     press = null;
     if (charge) {
       charge = null;
-      board.requestRender();
+      board.requestRender('ping');
     }
   }
   // A long-press on a token opens its menu (mobile module) instead of pinging.
@@ -245,7 +245,7 @@ export function init(ctx) {
       }, LONG_PRESS_MS),
     };
     charge = { x: w.x, y: w.y, t: now() };
-    board.requestRender();
+    board.requestRender('ping');
   });
   canvas.addEventListener('pointermove', (ev) => {
     if (!press || ev.pointerId !== press.id) return;

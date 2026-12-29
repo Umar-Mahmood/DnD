@@ -188,13 +188,13 @@ export function init(ctx) {
   // ------------------------------------------------------------------ ruler
   function startRuler(e) {
     ruler = { points: [{ x: e.x, y: e.y }], cursor: { x: e.x, y: e.y }, dragging: true, endedAt: 0, lastSent: 0 };
-    board.requestRender();
+    board.requestRender('measure');
     return {
       move(ev) {
         if (!ruler?.dragging) return;
         ruler.cursor = { x: ev.x, y: ev.y };
         sendRuler(false);
-        board.requestRender();
+        board.requestRender('measure');
       },
       end(ev) {
         if (!ruler?.dragging) return;
@@ -279,14 +279,14 @@ export function init(ctx) {
     draft = draftTemplate(origin.x, origin.y);
     const start = { sx: e.sx, sy: e.sy };
     let aiming = false;
-    board.requestRender();
+    board.requestRender('measure-templates');
     return {
       move(ev) {
         if (!draft) return;
         if (!aiming && Math.hypot(ev.sx - start.sx, ev.sy - start.sy) < DRAG_THRESHOLD_PX) return;
         aiming = true;
         aim(draft, ev);
-        board.requestRender();
+        board.requestRender('measure-templates');
       },
       end() {
         if (!draft) return;
@@ -359,7 +359,7 @@ export function init(ctx) {
         t.x = p.x;
         t.y = p.y;
         up.tick();
-        board.requestRender();
+        board.requestRender('measure-templates');
         renderEditorValues();
       },
       end() {
@@ -377,7 +377,7 @@ export function init(ctx) {
         moved = true;
         aim(t, ev);
         up.tick();
-        board.requestRender();
+        board.requestRender('measure-templates');
         renderEditorValues();
       },
       end() {
@@ -464,6 +464,7 @@ export function init(ctx) {
   board.addLayer({
     id: 'measure-templates',
     z: 12,
+    cache: 'scene', // F-040: drawn into the board's cached 'scene' band
     draw(g, b) {
       for (const t of visibleTemplates()) drawTemplate(g, b, t, t.id === selectedId);
       if (draft) drawTemplate(g, b, draft, true, true);
@@ -496,7 +497,7 @@ export function init(ctx) {
         if (r.endedAt) animating = true;
       }
       if (remote.size) animating = true; // idle timeout check
-      if (animating) b.requestRender();
+      if (animating) b.requestRender('measure');
     },
     pointerDown(e) {
       if (e.event.altKey) return null; // ping

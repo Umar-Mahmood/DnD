@@ -212,7 +212,8 @@ export function register({ db, rooms, events, services, validate, UserError, log
     const rec = mapRec(code, mapId);
     const list = [];
     if (rec?.enabled) {
-      const party = settingsOf(rec).party;
+      // Spectators (F-046) always watch through the whole party's eyes.
+      const party = settingsOf(rec).party || player.role === 'spectator';
       for (const t of Object.values(allTokens(code))) {
         if (t.mapId !== mapId || concealed(t)) continue;
         const v = visionOf(code, t, rec);

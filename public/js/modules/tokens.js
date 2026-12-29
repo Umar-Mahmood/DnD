@@ -2,6 +2,8 @@
 // Server events: tokens:state, token:added, token:moved, token:updated, token:removed,
 // tokens:diff { added, removed } (batched visibility change; fanned out to the per-token events).
 
+import { createCoalescer, circleInRect, expandRect } from '../core/perf-logic.js';
+
 const SIZES = [
   { value: 0.5, label: 'Tiny (½)' },
   { value: 1, label: 'Small / Medium (1)' },
@@ -61,11 +63,20 @@ export function init(ctx) {
   }
 
   // --------------------------------------------------------------- canvas
+  // Drag moves go out at most every MOVE_INTERVAL_MS per token, newest
+  // position wins, and the last one is never dropped (F-040).
+  const mover = createCoalescer({ interval: MOVE_INTERVAL_MS, now: () => performance.now(), send: (_id, p) => socket.send('token:move', p) });
+
+  // Cached in the board's 'tokens' band with the token overlays (F-040): it is
+  // re-drawn when a token changes (requestRender('tokens')), not while panning.
   board.addLayer({
     id: 'tokens',
     z: 20,
+    cache: 'tokens',
     draw(g, b) {
       let animating = false;
+      // Name labels hang below the token: pad the cull rect by a few screen pixels.
+      const area = expandRect(b.visibleRect(), 40 / b.view.scale);
       const list = visible().sort((a, b2) => rank(a) - rank(b2) || (a.id === selectedId) - (b2.id === selectedId) || b2.size - a.size);
       for (const t of list) {
         // Smoothly interpolate remote moves.
@@ -75,6 +86,7 @@ export function init(ctx) {
           if (Math.abs(t.x - t._vx) > 0.5 || Math.abs(t.y - t._vy) > 0.5) animating = true;
           else [t._vx, t._vy] = [t.x, t.y];
         }
+        if (!circleInRect(t._vx, t._vy, radius(t) * 1.2, area)) continue; // off screen
         const a = alpha(t);
         if (a < 1) {
           g.save();
@@ -84,7 +96,7 @@ export function init(ctx) {
           if (view().animating?.(t)) animating = true;
         } else drawToken(g, b, t);
       }
-      if (animating) b.requestRender();
+      if (animating) b.requestRender('tokens');
     },
     pointerDown(e) {
       const hit = tokenAt(e.x, e.y);
@@ -95,38 +107,35 @@ export function init(ctx) {
       const dx = hit.x - e.x;
       const dy = hit.y - e.y;
       const origin = { x: hit.x, y: hit.y };
-      let lastSent = 0;
       dragging = hit.id;
       board.setCursor('grabbing');
       return {
         move(ev) {
           hit.x = hit._vx = ev.x + dx;
           hit.y = hit._vy = ev.y + dy;
-          const now = performance.now();
-          if (now - lastSent > MOVE_INTERVAL_MS) {
-            lastSent = now;
-            socket.send('token:move', { id: hit.id, x: hit.x, y: hit.y });
-          }
-          board.requestRender();
+          mover.push(hit.id, { id: hit.id, x: hit.x, y: hit.y });
+          board.requestRender('tokens');
         },
         end(ev) {
           dragging = null;
           board.setCursor('');
+          mover.drop(hit.id); // the acknowledged final move below supersedes it
           const p = ev.event?.altKey ? { x: hit.x, y: hit.y } : snap(hit, hit.x, hit.y);
           hit.x = p.x;
           hit.y = p.y;
           socket.request('token:move', { id: hit.id, x: hit.x, y: hit.y }).catch((err) => ui.toast(err.message, { type: 'error' }));
-          board.requestRender();
+          board.requestRender('tokens');
         },
         // A second finger (pinch) or a long-press menu took over: put the token back.
         cancel() {
           dragging = null;
           board.setCursor('');
+          mover.drop(hit.id);
           const moved = hit.x !== origin.x || hit.y !== origin.y;
           hit.x = hit._vx = origin.x;
           hit.y = hit._vy = origin.y;
           if (moved) socket.request('token:move', { id: hit.id, x: origin.x, y: origin.y }).catch(() => {});
-          board.requestRender();
+          board.requestRender('tokens');
         },
       };
     },
@@ -212,8 +221,9 @@ export function init(ctx) {
 
   function select(id) {
     selectedId = id;
-    board.requestRender();
-    renderList();
+    board.requestRender('tokens');
+    // Only move the highlight: rebuilding hundreds of rows on every click thrashes layout (F-040).
+    for (const li of list.querySelectorAll('.token-row')) li.classList.toggle('active', li.dataset.id === id);
     bus.emit('token:selected', id ? tokens.get(id) : null);
   }
 
@@ -277,7 +287,7 @@ export function init(ctx) {
     if (!t || id === dragging) return;
     t.x = x;
     t.y = y;
-    board.requestRender();
+    board.requestRender('tokens');
   });
   socket.on('token:removed', ({ id }) => {
     tokens.delete(id);
@@ -387,6 +397,7 @@ export function init(ctx) {
           'li',
           {
             class: `row token-row${t.id === selectedId ? ' active' : ''}`,
+            'data-id': t.id,
             onclick: (ev) => {
               if (ev.target.closest('button, select')) return;
               select(t.id);

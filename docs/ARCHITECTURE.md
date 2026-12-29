@@ -400,7 +400,7 @@ services.backup?.register('mymodule', {
   version: 1,          // bump when the data shape changes; a newer archive version is skipped
   order: 100,          // import order: maps 10, tokens 20, status/fog/layers/measure 30,
                        // draw/sheets 40, sheetlink/handouts/audio 50, compendium 60,
-                       // initiative 70, combat 72, encounter 75, journal 80, lighting 85, chat 95
+                       // initiative 70, combat 72, encounter 75, journal 80, lighting 85, generators 90, chat 95
   async export(ctx) {  // -> JSON-serialisable data, or null when there is nothing to save
     const s = ctx.rooms.getState(ctx.code, 'mymodule', null);
     return s && { items: await Promise.all(s.items.map(async (i) => ({ ...i, image: await ctx.uploadRef(i.image) }))) };
@@ -500,6 +500,31 @@ belong to a person, so they can open them on any device. Module `accounts`
   signed in.
 - `services.accounts.fromRequest(req)` gives `{ id, username, displayName } | null`
   for per-account features (F-020 map library, F-051 prefabs).
+
+## Spectators & stream view (F-046)
+
+A spectator is a read-only viewer who joins with a secret link (`spectator:join { token }`,
+module `spectator`, order 210) instead of a player key. All spectators of a room share **one
+in-memory viewer** `{ id: 's_…', role: 'spectator' }` (`rooms.joinSpectator`): it is in
+`room.players` while a spectator is connected (so every per-player filter treats it as a
+player who owns nothing, on the players' main scene), but never in `room_players`,
+`rooms.presence()` or a backup, and it leaves memory with its last socket.
+
+- **Central refusal.** The core socket wrapper and `rooms.invoke` refuse every room event a
+  spectator sends (`'Spectators can only watch'`) unless it is read-only:
+  `rooms.on(event, { spectator: true }, ...)` for a new module, or
+  `rooms.allowSpectator('mod:get', ...)` for existing ones (the spectator module lists them in
+  `READ_ONLY_EVENTS`). Only mark handlers that change nothing and return a per-viewer view.
+  `rooms.httpAuth` accepts a spectator token (via `rooms.addKeyResolver`) for GET/HEAD only.
+- **What modules must do.** Nothing, if they already filter per player with
+  `role !== 'gm'` / `services.tokens.canSee`. Don't treat "not GM" as "a seat to prompt or
+  give things to": skip `role === 'spectator'` (`rooms.isSpectator(p)`) when choosing
+  recipients of private data, share targets or prompts. Chat already refuses whispers to them
+  and shows them public messages only; lighting gives them party vision.
+- **Client.** `ctx.isSpectator()`; body class `is-spectator`. `/stream.html` loads the same
+  table bootstrap with every module, hides all chrome (`css/stream.css`) and the spectator
+  client module draws the overlays and drives the camera (URL options are documented at the
+  top of `public/stream.html`).
 
 ## Touch & mobile (F-015)
 

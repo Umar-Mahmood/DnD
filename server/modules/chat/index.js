@@ -254,7 +254,7 @@ export function register({ db, rooms, services, events, validate, UserError }) {
       case 'whisper':
       case 'msg':
       case 'tell': {
-        const { targets, text: body } = parseWhisper(rest, [...room.players.values()]);
+        const { targets, text: body } = parseWhisper(rest, [...room.players.values()].filter((p) => p.role !== 'spectator'));
         if (!body) throw new UserError('Your whisper is empty — usage: /w <name> <message>');
         const to = targets.filter((p) => p.id !== player.id);
         if (!to.length) throw new UserError('Whisper to someone other than yourself');

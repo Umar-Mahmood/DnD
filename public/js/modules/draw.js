@@ -259,6 +259,7 @@ export function init(ctx) {
   board.addLayer({
     id: 'draw',
     z: 13,
+    cache: 'scene', // F-040: drawn into the board's cached 'scene' band
     draw(g, b) {
       const view = b.visibleRect();
       for (const d of drawings.values()) {
@@ -277,7 +278,7 @@ export function init(ctx) {
       }
       if (current && current.kind !== 'text' && current.pts.length >= 2) drawOne(g, current, 0.9);
       g.globalAlpha = 1;
-      if (remote.size) b.requestRender(); // keep checking the idle timeout
+      if (remote.size) b.requestRender('draw'); // keep checking the idle timeout
     },
   });
 

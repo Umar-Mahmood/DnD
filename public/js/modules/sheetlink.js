@@ -116,6 +116,8 @@ export function init(ctx) {
   board.addLayer({
     id: 'sheetlink',
     z: 26,
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
+    deps: ['tokens'], // follows token positions
     draw(g, b) {
       const map = activeMapId();
       const minPx = 22; // hide the seal on tiny on-screen tokens

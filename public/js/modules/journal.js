@@ -1224,6 +1224,7 @@ export function init(ctx) {
   board.addLayer({
     id: 'journal-pins',
     z: 30,
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
     draw(g, b) {
       const list = visiblePins();
       if (!list.length) return;
@@ -1306,7 +1307,7 @@ export function init(ctx) {
         }
         g.restore();
       }
-      if (animate) b.requestRender();
+      if (animate) b.requestRender('journal-pins');
     },
     pointerDown(e) {
       const ev = e.event;
@@ -1331,7 +1332,7 @@ export function init(ctx) {
           drag.moved = true;
           drag.pin.x = m.x - drag.dx;
           drag.pin.y = m.y - drag.dy;
-          board.requestRender();
+          board.requestRender('journal-pins');
         },
         end() {
           const d = drag;
@@ -1371,7 +1372,7 @@ export function init(ctx) {
     const id = p?.id ?? null;
     if (id !== hover) {
       hover = id;
-      board.requestRender();
+      board.requestRender('journal-pins');
       if (id) {
         board.setCursor('pointer');
         hoverCursor = true;

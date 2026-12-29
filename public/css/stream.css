@@ -1,0 +1,121 @@
+/* Stream view (F-046): chrome-less map for OBS. Overlays are drawn by /js/modules/spectator.js. */
+.stream-page {
+  --stream-bg: #0c0a08;
+  --stream-ui: 1;
+  /* Overlay unit: grows with the viewport height, so 720p, 1080p and 4K all read the same. */
+  --su: calc(var(--stream-ui) * clamp(10px, 1.45vh, 64px));
+  background: var(--stream-bg);
+  overflow: hidden;
+}
+.stream-html:has(.stream-page) { background: transparent; }
+.stream-page[data-bg='transparent'] { --stream-bg: transparent; }
+.stream-page .topbar,
+.stream-page .side-panel,
+.stream-page .toasts,
+.stream-page .onb-card,
+.stream-page .onb-tips,
+.stream-page .onb-tour { display: none !important; }
+.stream-page .table-layout { height: 100dvh; }
+.stream-page .board { background: var(--stream-bg); }
+/* Only canvases (map, dice) and our overlay stay on the board: no docks, buttons or banners. */
+.stream-page #board > :not(canvas):not(.stream-overlay) { display: none !important; }
+.stream-page .board-canvas { cursor: none; }
+/* Anything a module pops up outside the board (menus, windows) is hidden as well. */
+.stream-page > :not(main):not(#fatal) { display: none !important; }
+.stream-page .fatal { background: var(--stream-bg); }
+
+.stream-overlay {
+  position: absolute; inset: 0; pointer-events: none; z-index: 20;
+  font-family: var(--font-body); color: var(--parchment, #ece1c8);
+  font-size: var(--su);
+}
+.stream-overlay[hidden] { display: none; }
+
+/* ---------- initiative strip ---------- */
+.stream-init {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  top: calc(var(--su) * 1.2);
+  display: flex; align-items: stretch; gap: calc(var(--su) * 0.5);
+  max-width: 94vw; padding: calc(var(--su) * 0.5) calc(var(--su) * 0.8);
+  border-radius: calc(var(--su) * 0.8);
+  background: rgba(14, 11, 8, 0.82); border: 1px solid rgba(212, 169, 55, 0.35);
+  box-shadow: 0 calc(var(--su) * 0.3) calc(var(--su) * 1.4) rgba(0, 0, 0, 0.55);
+  transition: opacity 0.4s ease;
+}
+.stream-overlay[data-pos='bottom'] .stream-init { top: auto; bottom: calc(var(--su) * 1.2); }
+.stream-init[hidden] { display: none; }
+.stream-round {
+  display: grid; place-items: center; padding: 0 calc(var(--su) * 0.6);
+  font: 700 calc(var(--su) * 1.05) var(--font-display, serif); color: var(--gold-hi, #f3d77a);
+  border-right: 1px solid rgba(212, 169, 55, 0.3); white-space: nowrap;
+}
+.stream-entry {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--su) * 0.25);
+  min-width: calc(var(--su) * 4.2); padding: calc(var(--su) * 0.35) calc(var(--su) * 0.45);
+  border-radius: calc(var(--su) * 0.5); opacity: 0.72;
+  transition: opacity 0.3s ease, transform 0.3s ease, background 0.3s ease;
+}
+.stream-entry.active {
+  opacity: 1; transform: scale(1.12);
+  background: linear-gradient(180deg, rgba(243, 215, 122, 0.28), rgba(212, 169, 55, 0.1));
+  box-shadow: 0 0 0 2px rgba(243, 215, 122, 0.85), 0 0 calc(var(--su) * 1.2) rgba(243, 215, 122, 0.45);
+}
+.stream-entry.down { opacity: 0.4; filter: grayscale(1); }
+.stream-portrait {
+  width: calc(var(--su) * 2.6); height: calc(var(--su) * 2.6); border-radius: 50%;
+  background: #3a2e22 center / cover no-repeat; border: 2px solid rgba(236, 225, 200, 0.6);
+  display: grid; place-items: center; font-weight: 700; font-size: calc(var(--su) * 1.1); color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.stream-entry-name {
+  max-width: calc(var(--su) * 6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: calc(var(--su) * 0.85); font-weight: 600;
+}
+.stream-entry-init { font: 700 calc(var(--su) * 0.8) var(--font-mono, monospace); color: var(--gold-hi, #f3d77a); }
+
+/* ---------- active-turn banner ---------- */
+.stream-turn {
+  position: absolute; left: 50%; transform: translate(-50%, 0);
+  top: calc(var(--su) * 8.4);
+  padding: calc(var(--su) * 0.45) calc(var(--su) * 1.4);
+  border-radius: 999px; white-space: nowrap;
+  font: 700 calc(var(--su) * 1.5) var(--font-display, serif); letter-spacing: 0.02em;
+  color: #1b1308; background: linear-gradient(180deg, #f3d77a, #c9a227);
+  box-shadow: 0 calc(var(--su) * 0.3) calc(var(--su) * 1.2) rgba(0, 0, 0, 0.55);
+  opacity: 0; transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.stream-overlay[data-pos='bottom'] .stream-turn { top: auto; bottom: calc(var(--su) * 8.4); }
+.stream-turn.show { opacity: 1; transform: translate(-50%, calc(var(--su) * 0.3)); }
+
+/* ---------- dice results ---------- */
+.stream-dice {
+  position: absolute; right: calc(var(--su) * 1.4); bottom: calc(var(--su) * 1.4);
+  display: flex; flex-direction: column-reverse; gap: calc(var(--su) * 0.6); align-items: flex-end;
+}
+.stream-roll {
+  min-width: calc(var(--su) * 14); max-width: 40vw;
+  padding: calc(var(--su) * 0.7) calc(var(--su) * 1.1);
+  border-radius: calc(var(--su) * 0.7);
+  background: linear-gradient(180deg, rgba(42, 33, 24, 0.94), rgba(20, 16, 12, 0.94));
+  border: 1px solid rgba(212, 169, 55, 0.45);
+  box-shadow: 0 calc(var(--su) * 0.4) calc(var(--su) * 1.6) rgba(0, 0, 0, 0.6);
+  display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: calc(var(--su) * 1);
+  opacity: 0; transform: translateY(calc(var(--su) * 1));
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.stream-roll.show { opacity: 1; transform: none; }
+.stream-roll-who { font-weight: 700; font-size: calc(var(--su) * 1.05); color: var(--gold-hi, #f3d77a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-roll-what { font-size: calc(var(--su) * 0.85); color: rgba(236, 225, 200, 0.8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-roll-total {
+  grid-row: 1 / span 2; grid-column: 2;
+  font: 800 calc(var(--su) * 3) var(--font-display, serif); line-height: 1; color: #fff;
+  text-shadow: 0 0 calc(var(--su) * 0.6) rgba(243, 215, 122, 0.5);
+}
+.stream-roll.crit { border-color: #f3d77a; box-shadow: 0 0 calc(var(--su) * 1.4) rgba(243, 215, 122, 0.6); }
+.stream-roll.crit .stream-roll-total { color: #f3d77a; }
+.stream-roll.fumble { border-color: #b8332b; }
+.stream-roll.fumble .stream-roll-total { color: #ff8a80; }
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-roll, .stream-turn, .stream-entry { transition: none; }
+}

@@ -6,6 +6,9 @@ import { FILE_TOKEN_RE } from './uploads.js';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 const CODE_LENGTH = 6;
 export const MAX_PLAYERS_PER_ROOM = 100; // identities, online or not (bounds room:join spam)
+/** Read-only viewer role (F-046). Spectators live in memory only, never in room_players. */
+export const SPECTATOR = 'spectator';
+const SPECTATOR_DENIED = 'Spectators can only watch';
 
 const randomId = (prefix, bytes = 9) => prefix + crypto.randomBytes(bytes).toString('base64url');
 const hashKey = (key) => crypto.createHash('sha256').update(String(key)).digest('hex');
@@ -41,6 +44,10 @@ export class RoomManager {
     this.handlers = new Map(); // event -> { opts, fn }
     this.syncHooks = [];
     this.leaveHooks = [];
+    // F-046: socket events a spectator may call (read-only), and resolvers that
+    // turn an X-Player-Key that is not a player key (a spectator token) into a viewer.
+    this.spectatorEvents = new Set(['room:sync', 'room:leave']);
+    this.keyResolvers = [];
 
     this.stmt = {
       insertRoom: db.prepare('INSERT INTO rooms (code, name, created_at) VALUES (?, ?, ?)'),
@@ -211,6 +218,7 @@ export class RoomManager {
     if (h.opts.room) {
       if (!room || !player || !room.players.has(player.id)) throw new UserError('Join a room first', 401);
       player = room.players.get(player.id);
+      if (player.role === SPECTATOR && !this.spectatorMay(event, h.opts)) throw new UserError(SPECTATOR_DENIED, 403);
       if (h.opts.gm && player.role !== 'gm') throw forbidden();
     }
     const io = this.io;
@@ -295,12 +303,54 @@ export class RoomManager {
     return player?.role === 'gm';
   }
 
-  /** All known players with an `online` flag. */
+  isSpectator(player) {
+    return player?.role === SPECTATOR;
+  }
+
+  /** All known players with an `online` flag. Spectators are not players and are not listed. */
   presence(code) {
     const room = this.getRoom(code);
     if (!room) return [];
     const online = new Set(room.members.values());
-    return [...room.players.values()].map((p) => ({ ...p, online: online.has(p.id) }));
+    return [...room.players.values()].filter((p) => p.role !== SPECTATOR).map((p) => ({ ...p, online: online.has(p.id) }));
+  }
+
+  // ----------------------------------------------------------- spectators (F-046)
+
+  /** Mark socket events as safe (read-only) for spectators. Everything else is refused centrally. */
+  allowSpectator(...events) {
+    for (const e of events.flat()) this.spectatorEvents.add(e);
+  }
+
+  spectatorMay(event, opts = this.handlers.get(event)?.opts) {
+    return opts?.spectator === true || this.spectatorEvents.has(event);
+  }
+
+  /** fn(room, key) -> viewer | null, consulted by httpAuth when the key is not a player key. */
+  addKeyResolver(fn) {
+    this.keyResolvers.push(fn);
+  }
+
+  /**
+   * Put a socket into a room as a read-only spectator. All spectators of a
+   * room share one in-memory viewer identity `{ id, name, role: 'spectator' }`
+   * (so per-player filtering treats them as one player with no tokens); it is
+   * never written to room_players and disappears when its last socket leaves.
+   */
+  joinSpectator(socket, code, { id, name = 'Spectators' }) {
+    const room = this.requireRoom(code);
+    if (typeof id !== 'string' || !/^s_[A-Za-z0-9_-]{6,40}$/.test(id)) throw new Error('joinSpectator: invalid id');
+    if (socket.data.roomCode) this.leave(socket);
+    let viewer = room.players.get(id);
+    if (viewer && viewer.role !== SPECTATOR) throw new Error('joinSpectator: id belongs to a player');
+    if (!viewer) room.players.set(id, (viewer = { id, name, role: SPECTATOR }));
+    clearTimeout(room.evictTimer);
+    room.evictTimer = null;
+    room.members.set(socket.id, id);
+    socket.data.roomCode = room.code;
+    socket.data.playerId = id;
+    socket.join([room.code, `${room.code}:p:${id}`]);
+    return { room: this.publicRoom(room), me: { ...viewer }, players: this.presence(room.code) };
   }
 
   // ---------------------------------------------------------------- state
@@ -366,6 +416,8 @@ export class RoomManager {
    * opts.room  (default true)  require the socket to have joined a room
    * opts.gm    (default false) require the GM role
    * opts.rate  (default 10)    max events/second per socket (burst = 2x)
+   * opts.spectator (default false) read-only: spectators may call it (F-046).
+   *            Every other room event is refused for spectators here, centrally.
    *
    * handler({ socket, io, room, player, data }) may return an object (merged
    * into the ack as `{ ok: true, ...result }`) or throw a UserError.
@@ -416,6 +468,7 @@ export class RoomManager {
             const room = this.getRoom(socket.data.roomCode);
             const player = room?.players.get(socket.data.playerId);
             if (!room || !player) throw new UserError('Join a room first', 401);
+            if (player.role === SPECTATOR && !this.spectatorMay(event, opts)) throw new UserError(SPECTATOR_DENIED, 403);
             if (opts.gm && player.role !== 'gm') throw forbidden();
             ctx.room = room;
             ctx.player = player;
@@ -504,7 +557,9 @@ export class RoomManager {
         }
       }
     }
-    this.emit(room.code, 'room:presence', this.presence(room.code));
+    if (player?.role === SPECTATOR) {
+      if (!stillOnline) room.players.delete(playerId); // spectators are not in presence: nothing to announce
+    } else this.emit(room.code, 'room:presence', this.presence(room.code));
 
     if (room.members.size === 0) {
       this.flushRoom(room);
@@ -546,9 +601,15 @@ export class RoomManager {
     return (req, _res, next) => {
       try {
         const room = this.requireRoom(req.params.code);
-        const player = this.authenticate(room.code, req.get('x-player-key'));
+        const key = req.get('x-player-key');
+        let player = this.authenticate(room.code, key);
+        if (!player && typeof key === 'string' && key.length >= 16 && key.length <= 128) {
+          for (const resolve of this.keyResolvers) if ((player = resolve(room, key) ?? null)) break;
+        }
         if (!player) throw new UserError('Not a member of this room', 401);
         if (gm && player.role !== 'gm') throw forbidden();
+        // Spectators are read-only on HTTP too: no writes or uploads, whatever the route.
+        if (player.role === SPECTATOR && req.method !== 'GET' && req.method !== 'HEAD') throw new UserError(SPECTATOR_DENIED, 403);
         req.room = room;
         req.player = player;
         next();

@@ -61,13 +61,13 @@ In-progress items first, then todo by rank, then shipped.
 | 15 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | done |
 | 16 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
 | 17 | F-024 | Token ownership & permissions | S | `permissions` | foundation | todo |
-| 18 | F-048 | Improv toolkit: SRD-based generators | S | `generators` | F-017 | todo |
+| 18 | F-048 | Improv toolkit: SRD-based generators | S | `generators` | F-017 | done |
 | 19 | F-037 | Random tables & generators | S | `tables` | foundation | todo |
 | 20 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
 | 21 | F-031 | Combat automation (attack → damage) | L | `combat` | F-002, F-008, F-019, F-044 | done |
 | 22 | F-053 | PWA & connection resilience | S | `pwa` | foundation | todo |
 | 23 | F-052 | Internationalisation (i18n) | M | `i18n` | foundation | todo |
-| 24 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | todo |
+| 24 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | done |
 | 25 | F-020 | Map library | S | `maplibrary` | F-009, F-042 | todo |
 | 26 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
 | 27 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
@@ -348,7 +348,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** GM wall tool (segments, polylines, snapping to grid corners; walls are GM-only data); doors as wall segments with open/closed/locked (players can open unlocked doors next to their tokens); each token has vision (on/off, range ft, darkvision ft); players see the union of their owned tokens' visibility polygons (raycast, computed client-side for drawing, **server-side for filtering**: tokens outside every owned token's vision are not sent, via a strict `addVisibilityFilter`); explored areas stay dimmed (memory per player per scene, persisted); GM sees everything and can "view as token"; works together with manual fog (both must allow); ≥55 fps with 100 wall segments and 20 vision sources on a mid laptop. Phase b (F-021 remainder) adds lights, colours and darkness.
 **Deps:** F-004, F-007. Supersedes F-021 part (a)+(c); F-021 keeps lights.
 
-### F-046 Spectator & stream mode — M — `spectator` — todo
+### F-046 Spectator & stream mode — M — `spectator` — done
 **Why:** Actual-play streams are how VTTs get discovered. No VTT has a good clean "camera" view: streamers crop Roll20 by hand. A read-only spectator link also lets friends and new players watch before joining.
 **AC:** GM creates a spectator link (revocable, optional delay 0/30/60 s); spectators join with no name, cannot chat, roll, ping or see whispers, GM-only or private data (they get exactly the public player view of the players' scene); "Stream view" URL renders map only (no UI, transparent-friendly background option, 1080p/4k-safe), with optional overlays: initiative strip, last-roll card, active-turn banner; camera follows the active turn or a GM "director" camera that the GM drives; spectators don't count in the player list. Leak tests as for players, plus "spectator never receives anything a player-without-tokens wouldn't".
 **Deps:** F-009, F-002, F-006.
@@ -358,7 +358,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** GM proposes one or more date/time options (time-zone aware, each player sees local time); players vote yes/maybe/no; GM locks a date → room header shows a countdown and "Next session" card on the landing page's recent tables; `.ics` download and Google/Outlook add-to-calendar links (no OAuth); recurring sessions (weekly/fortnightly); optional reminder via F-059 webhook. Works for guests (votes tied to player key).
 **Deps:** foundation rooms; better with F-013.
 
-### F-048 Improv toolkit: SRD-based generators — S — `generators` — todo
+### F-048 Improv toolkit: SRD-based generators — S — `generators` — done
 **Why:** Players always ask the name of the innkeeper. AI-free, instant generators built on SRD tables (treasure, trinkets, encounters) plus original name lists turn the GM's biggest improvisation stalls into one click, and they cost nothing to run.
 **AC:** Generators: NPC (name by culture list, appearance, trait, ideal, bond, flaw; all original or SRD), tavern/inn (name, owner, menu, rumour), shop inventory with SRD equipment prices, individual & hoard treasure by CR (SRD tables), trinket, weather, quick dungeon dressing. Each result card in a GM panel can be sent to chat, saved as a journal entry (F-017) or (NPC) turned into a token + NPC sheet. Seeded RNG so a result can be re-rolled per field ("lock" a field). `/gen npc`, `/gen loot cr5` chat commands. Data files carry SRD attribution.
 **Deps:** F-017, F-008 (optional). Shares the weighted-table engine with F-037 (whichever ships first owns `services.tables`).

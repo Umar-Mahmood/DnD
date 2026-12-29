@@ -31,39 +31,61 @@ export function init(ctx) {
     return a?.w > 0 && a?.h > 0 ? { w: a.w, h: a.h } : { w: img.naturalWidth, h: img.naturalHeight };
   }
 
+  // Both layers are cached in the board's 'scene' band (F-040): they only
+  // redraw when the map, grid or view scale changes, never while panning.
   board.addLayer({
     id: 'map',
     z: 0,
-    draw(g) {
+    cache: 'scene',
+    draw(g, b) {
       const img = mapImage();
       if (!img) return;
+      const { w, h } = mapSize(img);
+      // Drop shadow from a plain rect (cheap analytic blur) instead of blurring the whole image.
+      g.save();
       g.shadowColor = 'rgba(0,0,0,0.6)';
       g.shadowBlur = 40;
-      const { w, h } = mapSize(img);
-      g.drawImage(img, 0, 0, w, h);
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, w, h);
+      g.restore();
+      // Visible part only, from a downscaled level / tiles on huge maps.
+      if (b.drawImage) b.drawImage(g, img, 0, 0, w, h);
+      else g.drawImage(img, 0, 0, w, h);
     },
   });
 
   board.addLayer({
     id: 'grid',
     z: 10,
+    cache: 'scene',
     draw(g, b) {
       const { grid } = ctx.state.map;
       if (ctx.state.gridPreview) return; // the gridcal tool draws its proposal instead (F-026)
       if (!grid.enabled || grid.size * b.view.scale < 6) return;
       const img = mapImage();
-      const area = img ? { x: 0, y: 0, ...mapSize(img) } : b.visibleRect();
+      const vis = b.visibleRect();
+      let area = img ? { x: 0, y: 0, ...mapSize(img) } : vis;
+      if (img) {
+        // Cull to the visible part of the map.
+        const x = Math.max(area.x, vis.x);
+        const y = Math.max(area.y, vis.y);
+        const x2 = Math.min(area.x + area.w, vis.x + vis.w);
+        const y2 = Math.min(area.y + area.h, vis.y + vis.h);
+        if (x2 <= x || y2 <= y) return;
+        area = { x, y, w: x2 - x, h: y2 - y };
+      }
       const s = grid.size;
       const ox = ((grid.offsetX % s) + s) % s;
       const oy = ((grid.offsetY % s) + s) % s;
       const x0 = Math.floor((area.x - ox) / s) * s + ox;
       const y0 = Math.floor((area.y - oy) / s) * s + oy;
       g.beginPath();
-      for (let x = Math.max(x0, area.x); x <= area.x + area.w; x += s) {
+      // First grid line inside the area (lines sit at offset + k * size).
+      for (let x = x0 < area.x ? x0 + s : x0; x <= area.x + area.w; x += s) {
         g.moveTo(x, area.y);
         g.lineTo(x, area.y + area.h);
       }
-      for (let y = Math.max(y0, area.y); y <= area.y + area.h; y += s) {
+      for (let y = y0 < area.y ? y0 + s : y0; y <= area.y + area.h; y += s) {
         g.moveTo(area.x, y);
         g.lineTo(area.x + area.w, y);
       }

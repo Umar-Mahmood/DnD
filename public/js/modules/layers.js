@@ -91,6 +91,8 @@ export function init(ctx) {
   board.addLayer({
     id: 'layers',
     z: 21, // just above tokens (20), below HP bars (25)
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
+    deps: ['tokens'], // follows token positions
     draw(g, b) {
       const grid = ctx.state.map?.grid?.size ?? 70;
       const px = 1 / b.view.scale;
@@ -111,7 +113,7 @@ export function init(ctx) {
           }
         }
       }
-      if (again) b.requestRender();
+      if (again) b.requestRender('layers');
     },
   });
 

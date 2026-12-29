@@ -74,12 +74,21 @@ export function init(ctx) {
   board.addLayer({
     id: 'tokenstatus',
     z: 25,
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
+    deps: ['tokens'], // follows token positions
     draw(g, b) {
       const map = activeMapId();
+      const v = b.visibleRect();
+      const pad = 40 / b.view.scale; // bar + badges stick out of the token a little
       for (const t of tokens().values()) {
         if (t.mapId !== map) continue;
         const s = statuses.get(t.id);
-        if (s) drawStatus(g, b, t, s);
+        if (!s) continue;
+        const r = radius(t) * 1.3 + pad;
+        const x = t._vx ?? t.x;
+        const y = t._vy ?? t.y;
+        if (x + r < v.x || x - r > v.x + v.w || y + r < v.y || y - r > v.y + v.h) continue; // off screen (F-040)
+        drawStatus(g, b, t, s);
       }
     },
   });

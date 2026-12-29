@@ -145,6 +145,8 @@ export function init(ctx) {
   board.addLayer({
     id: 'combat-targets',
     z: 24,
+    cache: 'tokens', // F-040: drawn into the board's cached 'tokens' band
+    deps: ['tokens'], // follows token positions
     draw(g, b) {
       const map = activeMapId();
       const px = 1 / b.view.scale;

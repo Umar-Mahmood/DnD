@@ -189,7 +189,7 @@ export function register(ctx) {
       return fileRef(path.join(uploads.dir, m[1]));
     };
 
-    const players = [...room.players.values()].map((p) => ({ id: p.id, name: p.name, role: p.role }));
+    const players = [...room.players.values()].filter((p) => p.role !== 'spectator').map((p) => ({ id: p.id, name: p.name, role: p.role }));
     const xctx = { code: room.code, room, options: { chat: !!chat }, players, uploadRef, fileRef, bufferRef, warn, rooms, db, services, config, log };
     const modules = {};
     const entries = [];

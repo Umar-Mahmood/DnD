@@ -480,6 +480,7 @@ export function register({ app, db, rooms, services, events, validate, UserError
     }
     failures.delete(req.account.username_lc);
     clearCookie(req, res);
+    events.emit('account:deleted', { accountId: id }); // per-account data elsewhere (F-020 map library)
     log.info?.('[accounts] account deleted', { deletedTables });
     res.json({ ok: true, deletedTables });
   });
