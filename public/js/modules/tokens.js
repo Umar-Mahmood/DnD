@@ -222,22 +222,34 @@ export function init(ctx) {
   });
 
   // ---------------------------------------------------------------- sync
+  // A fog reveal or scene change can deliver hundreds of token events in a row:
+  // rebuild the side-panel list once per frame, not once per event.
+  let listQueued = false;
+  function scheduleList() {
+    if (listQueued) return;
+    listQueued = true;
+    requestAnimationFrame(() => {
+      listQueued = false;
+      renderList();
+    });
+  }
+
   socket.on('tokens:state', ({ tokens: list }) => {
     tokens.clear();
     for (const t of list) upsert(t);
     if (selectedId && !tokens.has(selectedId)) selectedId = null;
     board.requestRender();
-    renderList();
+    scheduleList();
   });
   socket.on('token:added', (t) => {
     upsert(t);
     board.requestRender();
-    renderList();
+    scheduleList();
   });
   socket.on('token:updated', (t) => {
     upsert(t);
     board.requestRender();
-    renderList();
+    scheduleList();
   });
   socket.on('token:moved', ({ id, x, y }) => {
     const t = tokens.get(id);
@@ -250,13 +262,13 @@ export function init(ctx) {
     tokens.delete(id);
     if (selectedId === id) selectedId = null;
     board.requestRender();
-    renderList();
+    scheduleList();
   });
   bus.on('map:changed', () => {
     board.requestRender();
-    renderList();
+    scheduleList();
   });
-  bus.on('room:presence', () => renderList());
+  bus.on('room:presence', () => scheduleList());
 
   // ------------------------------------------------------------------- UI
   ui.tab('tokens', { label: 'Tokens', order: 20, icon: '◉' });

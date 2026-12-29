@@ -46,7 +46,7 @@ In-progress items first, then todo by rank, then shipped.
 |---|---|---|---|---|---|---|
 | 1 | F-012 | Handouts | S | `handouts` | foundation | in-progress |
 | 2 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | done |
-| 3 | F-018 | Sound & ambience | M | `audio` | foundation | in-progress |
+| 3 | F-018 | Sound & ambience | M | `audio` | foundation | done |
 | 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | todo |
 | 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | todo |
 | 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | todo |
@@ -197,7 +197,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Markdown-lite entries with folders; per-entry visibility (GM-only, all, specific players); players have private notes; link entries to tokens/map pins; search.
 **Deps:** F-009.
 
-### F-018 Sound & ambience — M — `audio` — in-progress
+### F-018 Sound & ambience — M — `audio` — done
 **Why:** Alchemy shows audio is a huge immersion multiplier.
 **AC:** GM uploads/plays tracks; playlists with loop/shuffle; multiple layered ambience channels (e.g. rain + tavern) with volumes; synced start for all clients (late joiners join mid-track); per-player master volume and mute; crossfade on scene change optional.
 **Deps:** foundation uploads.

@@ -1,1 +1,1 @@
-- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, compendium data/spawn notes
+- [VTT foundation](project_vtt_foundation.md) — team roles, core API stability, e2e recipe, board layers, canSee contract, roll hook, audio/CSP/autoplay e2e

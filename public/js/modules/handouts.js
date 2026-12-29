@@ -144,7 +144,11 @@ export function init(ctx) {
   /** The parchment card players see. `onZoom(url)` makes the image clickable. */
   function card(h, { onZoom } = {}) {
     const figure = h.image
-      ? el('figure', { class: 'ho-figure loading', style: h.image.w && h.image.h ? { aspectRatio: `${h.image.w} / ${h.image.h}` } : {} })
+      ? el('figure', {
+          class: 'ho-figure loading',
+          // Reserve the picture's space (no layout jump) without stretching small pictures.
+          style: h.image.w && h.image.h ? { aspectRatio: `${h.image.w} / ${h.image.h}`, width: `min(100%, ${h.image.w + 14}px)` } : {},
+        })
       : null;
     if (figure) {
       imageUrl(h).then((url) => {
@@ -256,6 +260,7 @@ export function init(ctx) {
     openOverlay();
     markSeen(h);
     stage.querySelector('.ho-actions .btn')?.focus({ preventScroll: true });
+    stage.scrollTop = 0; // showModal's autofocus may have scrolled to the buttons
   }
 
   /** The sealed-letter moment for a newly received handout. */
@@ -309,6 +314,7 @@ export function init(ctx) {
         c.classList.add('ho-unfold');
         stage.append(el('div', { class: 'ho-sheet' }, c, readerActions(latest, 'read')));
         stage.querySelector('.ho-actions .btn')?.focus({ preventScroll: true });
+        stage.scrollTop = 0;
         markSeen(latest);
       }, reducedMotion() ? 0 : REVEAL_UNFOLD_MS * 0.55);
     };
@@ -334,7 +340,6 @@ export function init(ctx) {
   const listBox = ui.section('handouts', {
     id: 'list',
     order: 20,
-    grow: true,
     title: ctx.isGM() ? 'Handouts' : 'Received handouts',
   });
   const filter = el('input', { type: 'search', class: 'ho-filter', placeholder: 'Search handouts…', 'aria-label': 'Search handouts', hidden: true });
