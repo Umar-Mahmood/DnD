@@ -41,9 +41,9 @@ Design principles for every feature:
 | 5 | F-005 | Ruler & AoE templates | M | `measure` | foundation | done |
 | 6 | F-006 | Whispers & private/GM rolls | S | `chat`, `dice` | foundation | done |
 | 7 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | done |
-| 8 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | todo |
+| 8 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | done |
 | 9 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | done |
-| 10 | F-010 | Drawing & annotation | M | `draw` | foundation | todo |
+| 10 | F-010 | Drawing & annotation | M | `draw` | foundation | done |
 | 11 | F-011 | SRD monster compendium | M | `compendium` | foundation | todo |
 | 12 | F-012 | Handouts | S | `handouts` | foundation | todo |
 | 13 | F-013 | Simple accounts | M | `accounts` | foundation | todo |
@@ -114,7 +114,7 @@ Design principles for every feature:
 **AC:** Layers: Map, Objects, Tokens, GM (top to bottom); GM can move a token between layers; GM layer and hidden tokens never sent to player clients (server filters); GM sees hidden items as translucent; "reveal" animates the token in for players; lock layer to prevent accidental drags.
 **Deps:** foundation tokens.
 
-### F-008 5e SRD character sheets — L — `sheets` — todo
+### F-008 5e SRD character sheets — L — `sheets` — done
 **Why:** The thing that keeps campaigns on a platform (Owlbear's biggest gap).
 **AC:** Sheet with ability scores (auto mods), proficiency bonus by level, saves, the 18 skills with proficiency/expertise, AC, HP, speed, hit dice, death saves, attacks, spells by level with slots, inventory, features, notes; SRD-only dropdown data (classes, races/species, backgrounds in SRD); every number clickable to roll in chat; player edits own sheet, GM edits all; JSON import/export; live sync. Split: (a) core stats & rolls, (b) spells & inventory.
 **Deps:** foundation dice/chat.
@@ -124,7 +124,7 @@ Design principles for every feature:
 **AC:** A room = campaign with multiple scenes (map + tokens + fog + drawings); GM scene list, create/rename/duplicate/delete; "Move players here" pulls everyone; GM can preview a scene without moving players; all state survives server restart; reopening a room code restores last active scene.
 **Deps:** foundation rooms.
 
-### F-010 Drawing & annotation — M — `draw` — todo
+### F-010 Drawing & annotation — M — `draw` — done
 **Why:** Fast sketching of improvised rooms and tactical plans.
 **AC:** Freehand, line, rect, ellipse, text tools; colour/width; eraser and "clear mine"/"clear all (GM)"; drawings on Map or GM layer; select and delete; smoothing; synced live; persisted per scene.
 **Deps:** foundation canvas.

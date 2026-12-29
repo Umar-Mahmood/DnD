@@ -401,6 +401,11 @@ test('scenes: drawings follow each viewer\'s scene and are copied when a scene i
   assert.equal(aliceView.mapId, map.id, 'Alice still looks at the main scene');
   assert.deepEqual(aliceView.drawings, []);
   await request(gm, 'draw:live', { phase: 'start', kind: 'line', color: '#fedcba', pts: [0, 0, 5, 5] });
+  // Removals on another scene are not sent to Alice either.
+  const tmp = await request(gm, 'draw:add', { drawings: [stroke()] });
+  await request(gm, 'draw:remove', { ids: tmp.ids });
+  await sleep(50);
+  assert.ok(!aliceLog.some((e) => e.event.startsWith('draw:')), 'Alice got events from a scene she is not on');
 
   // Duplicate the lair: the copy gets its own drawings.
   const dup = await request(gm, 'scene:duplicate', { id: lair.id });

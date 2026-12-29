@@ -625,6 +625,7 @@ export function init(ctx) {
   }
 
   function renderList() {
+    bus.emit('sheets:list', [...summaries.values()]);
     ui.clear(listBox);
     const all = [...summaries.values()].sort((a, b) => a.name.localeCompare(b.name));
     if (!all.length) {

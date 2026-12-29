@@ -113,7 +113,7 @@ select.sh-in:disabled { appearance: none; }
 
 .sh-hero { margin-bottom: 10px; }
 .sh-namebar { display: flex; align-items: center; gap: 10px; }
-.sh-namebar .sh-color { width: 30px; height: 30px; padding: 0; border-radius: 50%; overflow: hidden; border: 2px solid rgba(0, 0, 0, 0.5); flex: none; cursor: pointer; }
+.sh-namebar .sh-color { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; overflow: hidden; border: 2px solid rgba(0, 0, 0, 0.5); flex: none; cursor: pointer; }
 .sh-namebar .sh-color::-webkit-color-swatch-wrapper { padding: 0; }
 .sh-namebar .sh-color::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .sh-name {
@@ -200,7 +200,7 @@ select.sh-in:disabled { appearance: none; }
 .sh-checkrow { display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 4px; }
 .sh-checkrow:hover { background: rgba(255, 255, 255, 0.03); }
 .sh-checkrow .sh-roll { min-width: 42px; font-size: 0.82rem; padding: 1px 6px; }
-.sh-checkrow-name { flex: 1; font-size: 0.86rem; }
+.sh-checkrow-name { flex: 1; min-width: 0; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sh-checkrow-abl { font-size: 0.62rem; letter-spacing: 0.1em; color: var(--text-faint); }
 .sh-prof {
   width: 20px; height: 20px; flex: none; padding: 0; border: 0; background: transparent; cursor: pointer;
