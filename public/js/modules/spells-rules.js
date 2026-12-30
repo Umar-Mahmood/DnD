@@ -100,3 +100,78 @@ export function diceAt(entry, { slot, charLevel = 1 } = {}) {
   for (const s of steps) if (s <= want) pick = s;
   return entry.dice[String(pick)];
 }
+
+// ------------------------------------------------------------------ casting
+
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+export const ordinal = (n) => ORD[n] ?? `${n}th`;
+export const levelLabel = (n) => (n === 0 ? 'Cantrip' : `${ordinal(n)} level`);
+
+const withMod = (expr, mod) => (!expr ? '' : mod ? `${expr}${mod > 0 ? '+' : '-'}${Math.abs(mod)}` : expr);
+
+/**
+ * Slot choices for casting a spell of `level` from a sheet:
+ * [{ key: 'pact' | '1'..'9', level, left, label }] (only those with a slot left).
+ */
+export function slotChoices(data, level) {
+  if (level === 0) return [];
+  const out = [];
+  if (data.pact?.max > 0 && data.pact.level >= level) {
+    out.push({ key: 'pact', level: data.pact.level, left: data.pact.max - data.pact.used, label: `Pact slot (${ordinal(data.pact.level)})` });
+  }
+  for (let l = level; l <= 9; l++) {
+    const s = data.slots?.[l];
+    if (s && s.max > 0) out.push({ key: String(l), level: l, left: s.max - s.used, label: `${ordinal(l)} level` });
+  }
+  return out;
+}
+
+/**
+ * Plan casting `spell` (an SRD record, or null for a custom sheet row) from a
+ * sheet. `row` is the sheet's spell entry (may carry a custom `roll`).
+ * opts = { slot: 'pact' | '1'..'9' | null, ritual: bool, spellMod, spellAttack, spellDC, charLevel }.
+ * Returns { level, castLevel, ops (slot spend + concentration), slotLabel,
+ *   attack: { toHit, damage, damageType } | null,
+ *   save: { ability, dc, damage, damageType, half } | null,
+ *   heal: expr | '', damage: expr | '', damageType, concentration: name | null }.
+ * Throws Error(message) for a cast that is not allowed.
+ */
+export function planCast(data, spell, row, opts = {}) {
+  const level = spell ? spell.level : (row?.level ?? 0);
+  const name = spell?.name ?? row?.name ?? 'Spell';
+  const ops = [];
+  let castLevel = level;
+  let slotLabel = level === 0 ? 'Cantrip' : '';
+  if (level > 0) {
+    if (opts.ritual) {
+      if (!(spell?.ritual ?? row?.ritual)) throw new Error(`${name} is not a ritual`);
+      slotLabel = 'Ritual (no slot, +10 minutes)';
+    } else {
+      const key = opts.slot === undefined || opts.slot === null ? null : String(opts.slot);
+      const choices = slotChoices(data, level);
+      const pick = key ? choices.find((c) => c.key === key) : choices.find((c) => c.left > 0 && c.level === level) ?? choices.find((c) => c.left > 0);
+      if (!pick) throw new Error(key ? `You cannot cast ${name} with that slot` : `No spell slots of ${ordinal(level)} level or higher left`);
+      if (pick.left <= 0) throw new Error(`No ${pick.label.toLowerCase()} slots left`);
+      castLevel = pick.level;
+      if (pick.key === 'pact') ops.push({ op: 'set', path: ['pact', 'used'], value: data.pact.used + 1 });
+      else ops.push({ op: 'set', path: ['slots', pick.key, 'used'], value: data.slots[pick.key].used + 1 });
+      slotLabel = pick.key === 'pact' ? `Pact slot (${ordinal(castLevel)})` : `${ordinal(castLevel)}-level slot`;
+    }
+  }
+  const mod = opts.spellMod ?? 0;
+  const charLevel = opts.charLevel ?? data.level ?? 1;
+  let damage = '';
+  let damageType = '';
+  if (spell?.damage?.length) {
+    const parts = spell.damage.map((d) => withMod(diceAt(d, { slot: castLevel, charLevel }), d.mod ? mod : 0)).filter(Boolean);
+    damage = parts.join('+').replace(/\+-/g, '-');
+    damageType = [...new Set(spell.damage.map((d) => d.type))].join(' + ');
+  } else if (!spell && row?.roll && !row.notes?.match(/heal/i)) damage = row.roll;
+  const heal = spell?.heal ? withMod(diceAt(spell.heal, { slot: castLevel, charLevel }), spell.heal.mod ? mod : 0) : '';
+  const isAttack = spell ? !!spell.attack : !!row?.attack;
+  const attack = isAttack ? { toHit: opts.spellAttack ?? 0, damage, damageType } : null;
+  const save = spell?.save ? { ability: spell.save.ability, dc: opts.spellDC ?? 10, damage, damageType, half: spell.save.onSuccess === 'half' } : null;
+  const concentration = (spell?.concentration ?? row?.concentration) ? name : null;
+  if (concentration) ops.push({ op: 'set', path: ['concentration'], value: name.slice(0, 60) });
+  return { level, castLevel, ops, slotLabel, attack, save, heal, damage, damageType, concentration, ritual: !!opts.ritual };
+}
