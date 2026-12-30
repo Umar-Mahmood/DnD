@@ -291,6 +291,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     }
     const before = holders(room.code, h);
     const now = Date.now();
+    const wasAll = h.share.all;
     h.share.all = shareAll;
     h.share.allAt = shareAll ? h.share.allAt ?? now : null;
     h.share.players = ids;
@@ -304,6 +305,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     }
     touch(room.code, h);
     reshare(room.code, h, before);
+    if (shareAll && !wasAll) events.emit('handouts:sharedAll', { roomCode: room.code, id: h.id, title: h.title }); // F-059 webhooks
     return { handout: view(h, { role: 'gm' }) };
   });
 
@@ -313,6 +315,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
       h.share.all = true;
       h.share.allAt = Date.now();
       touch(room.code, h);
+      events.emit('handouts:sharedAll', { roomCode: room.code, id: h.id, title: h.title }); // F-059 webhooks
     }
     presenting.set(room.code, { id: h.id, by: player.name });
     // Everyone gets it as 'shown' (no separate seal reveal): the full-screen show is the reveal.
