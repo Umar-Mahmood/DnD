@@ -73,7 +73,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 3 | F-064 | Lighting perf & vision-aware filtering (QA P1, O11) | M | `lighting` + `visibility` | F-045, F-060 | in-progress |
 | 4 | F-033 | Rests & resource tracking | S | `resources` | F-008 | in-progress |
 | 5 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | done |
-| 6 | F-065 | Self-hosting & public deployment kit | M | `deploy` | F-042, F-036 | todo |
+| 6 | F-065 | Self-hosting & public deployment kit | M | `deploy` | F-042, F-036 | done |
 | 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | todo |
 | 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | todo |
 | 9 | F-066 | Load & soak testing: 100 concurrent rooms | M | `loadtest` | F-064, F-065 | todo |
@@ -494,7 +494,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **AC:** In the QA worst case, a token move costs ≤10 ms and a wall add ≤25 ms of server CPU (bounding-box reject, incremental explored raster, per-player caches). measure, draw, ping and journal use `services.visibility`, with per-player diffs when vision changes, and each has a leak test. docs/PERF.md gets a before/after section.
 **Deps:** F-045, F-060.
 
-### F-065 Self-hosting & public deployment kit — M — `deploy` (Dockerfile, compose, `docs/DEPLOY.md`, health routes) — todo
+### F-065 Self-hosting & public deployment kit — M — `deploy` (Dockerfile, compose, `docs/DEPLOY.md`, health routes) — done
 **Why:** Self-hosting pain is the top Foundry complaint, and without a public instance we are a repo, not a site. We need this ourselves to run the public instance.
 **AC:** A multi-stage Dockerfile (non-root, slim, HEALTHCHECK). `docker-compose.yml` with Caddy (automatic HTTPS), plus an nginx alternative (WebSocket upgrade, `client_max_body_size` matching upload limits, trust-proxy settings). An env var reference covering every variable the server reads, with defaults (data dir, `WEBHOOKS_SECRET`, rate limits, …). A persistent volume layout. Backups: a nightly snapshot script for the data dir (consistent online copy of any database), rotation, and a restore drill documented step by step. Upgrade procedure and data migration notes. `/healthz` and `/readyz` routes. A security checklist (secrets, CSP, exposed ports, optional fail2ban). Done when someone following the doc word for word on a clean VM has HTTPS play running in ≤15 minutes.
 **Deps:** F-042, F-036.

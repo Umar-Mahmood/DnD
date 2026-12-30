@@ -20,6 +20,7 @@
 // Board layers: darkness z 16 (above fog 15, below tokens 20), walls + door
 // icons z 27 (door clicks above tokens), wall tool z 88.
 
+import { isHex, isGridless, nearestHexVertex, snapDelta } from './hex-geometry.js';
 import {
   WALL_TYPES, isDoor, buildWallIndex, computeVisibility, newExplored, explorePolygon, decodeExplored,
   snapToCorner, distToSegment, TILE,
@@ -572,7 +573,14 @@ export function init(ctx) {
       if (Math.hypot(w.x1 - x, w.y1 - y) <= reach) return { x: w.x1, y: w.y1 };
       if (Math.hypot(w.x2 - x, w.y2 - y) <= reach) return { x: w.x2, y: w.y2 };
     }
-    return snapToCorner(x, y, gridOf());
+    // Hex scenes snap to hex corners, gridless scenes only round (F-035).
+    const g = gridOf();
+    if (isGridless(g)) return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    if (isHex(g)) {
+      const v = nearestHexVertex(g, x, y);
+      return { x: Math.round(v.x * 10) / 10, y: Math.round(v.y * 10) / 10 }; // the server keeps 0.1 px
+    }
+    return snapToCorner(x, y, g);
   };
 
   async function addWalls(segments) {
@@ -714,10 +722,7 @@ export function init(ctx) {
         const g = gridOf();
         let dx = q.x - anchor.x;
         let dy = q.y - anchor.y;
-        if (!e.event.shiftKey && g.size) {
-          dx = Math.round(dx / g.size) * g.size;
-          dy = Math.round(dy / g.size) * g.size;
-        }
+        if (!e.event.shiftKey && g.size) ({ x: dx, y: dy } = snapDelta(dx, dy, g)); // whole cells / hex steps (F-035)
         return { id: w.id, x1: w.x1 + dx, y1: w.y1 + dy, x2: w.x2 + dx, y2: w.y2 + dy };
       }, (ev) => ({ x: ev.x, y: ev.y }));
     },

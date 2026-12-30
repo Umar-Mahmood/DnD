@@ -1,0 +1,26 @@
+{
+ "generated": "2026-12-30T11:25:36.343Z",
+ "counts": {
+  "sections": 106,
+  "blocks": 474,
+  "tables": 8,
+  "exact": 471,
+  "shingle": 3,
+  "fixes": 2,
+  "decisions": 2,
+  "unresolved": 0
+ },
+ "decisions": [
+  {
+   "section": "grappled",
+   "field": "text",
+   "msg": "FIXES: \"thunder-wave spell\" -> \"thunderwave spell\" (PDF typo: the spell is \"thunderwave\" (one word everywhere else in the SRD))"
+  },
+  {
+   "section": "unconscious",
+   "field": "text",
+   "msg": "FIXES: \"unaware of its surroundings\" -> \"unaware of its surroundings.\" (PDF bullet lacks its full stop)"
+  }
+ ],
+ "unresolved": []
+}

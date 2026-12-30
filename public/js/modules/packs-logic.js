@@ -10,6 +10,11 @@
 // Because the anchor is an intersection and rotation is by quarter turns, a
 // token centred in a cell stays centred in a cell after any rotation.
 
+// Hex scenes (F-035): the anchor is a hex centre and `rot` counts 60° steps
+// (0-5), so hex centres and corners land on hex centres and corners again;
+// snapped token centres are re-snapped to the target's hex lattice.
+import { isHex, isGridless, pixelToHex, hexToPixel, snapTokenCenter } from './hex-geometry.js';
+
 export const PREFAB_VERSION = 1;
 export const PACK_FORMAT = 'rollhaven-pack';
 export const PACK_FORMAT_VERSION = 1;
@@ -63,8 +68,14 @@ export function rotate(x, y, rot) {
   }
 }
 
-/** Nearest grid intersection of (x, y). grid: { size, offsetX, offsetY }. */
+/** Nearest grid intersection of (x, y) (hex: nearest hex centre; gridless: unchanged). grid: { type?, size, offsetX, offsetY }. */
 export function snapToGrid(x, y, grid) {
+  if (isGridless(grid)) return [Number(x) || 0, Number(y) || 0];
+  if (isHex(grid)) {
+    const h = pixelToHex(grid, Number(x) || 0, Number(y) || 0);
+    const c = hexToPixel(grid, h.q, h.r);
+    return [c.x, c.y];
+  }
   const size = Number(grid?.size) > 0 ? Number(grid.size) : 70;
   const ox = Number(grid?.offsetX) || 0;
   const oy = Number(grid?.offsetY) || 0;
@@ -79,12 +90,29 @@ export function placement(prefab, { x, y, rot = 0, grid = null, snap = true }) {
   let px = Number(x) || 0;
   let py = Number(y) || 0;
   if (snap && grid) [px, py] = snapToGrid(px, py, grid);
+  if (isHex(grid)) {
+    const place = { x: px, y: py, rot: (((Math.round(Number(rot) || 0) % 6) + 6) % 6), scale, step: 60 };
+    // Only the fields snapTokenCenter needs: `place` goes back to the client as JSON.
+    if (snap) place.grid = { type: grid.type, size: Number(grid.size), offsetX: Number(grid.offsetX) || 0, offsetY: Number(grid.offsetY) || 0 };
+    return place;
+  }
   return { x: px, y: py, rot: normRot(rot), scale };
 }
 
+/** Degrees one `rot` step turns: 90 (square, gridless) or 60 (hex placements). */
+export const rotStep = (place) => (place?.step === 60 ? 60 : 90);
+
 /** Map a prefab-relative point to the scene. */
 export function mapPoint(px, py, place) {
-  const [rx, ry] = rotate(px * place.scale, py * place.scale, place.rot);
+  let rx;
+  let ry;
+  if (rotStep(place) === 60) {
+    const a = (place.rot * Math.PI) / 3;
+    const x = px * place.scale;
+    const y = py * place.scale;
+    rx = x * Math.cos(a) - y * Math.sin(a);
+    ry = x * Math.sin(a) + y * Math.cos(a);
+  } else [rx, ry] = rotate(px * place.scale, py * place.scale, place.rot);
   return [r1(place.x + rx), r1(place.y + ry)];
 }
 
@@ -95,8 +123,9 @@ export function mapPoint(px, py, place) {
 export function transformPrefab(prefab, place) {
   const pt = (x, y) => mapPoint(x, y, place);
   const tokens = (prefab.tokens ?? []).map((t) => {
-    const [x, y] = pt(t.x, t.y);
-    return { ...t, x, y };
+    let [x, y] = pt(t.x, t.y);
+    if (place.grid) ({ x, y } = snapTokenCenter(x, y, t.size ?? 1, place.grid)); // hex target: back onto hex centres/corners
+    return { ...t, x: r1(x), y: r1(y) };
   });
   const walls = (prefab.walls ?? []).map((w) => {
     const [x1, y1] = pt(w.x1, w.y1);
@@ -112,7 +141,7 @@ export function transformPrefab(prefab, place) {
   });
   const templates = (prefab.templates ?? []).map((t) => {
     const [x, y] = pt(t.x, t.y);
-    return { ...t, x, y, angle: (((Number(t.angle) || 0) + 90 * place.rot) % 360 + 360) % 360 };
+    return { ...t, x, y, angle: (((Number(t.angle) || 0) + rotStep(place) * place.rot) % 360 + 360) % 360 };
   });
   const pins = (prefab.pins ?? []).map((p) => {
     const [x, y] = pt(p.x, p.y);

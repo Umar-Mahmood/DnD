@@ -542,11 +542,7 @@ export function init(ctx) {
       blocks.forEach((blk, i) => {
         // One ghost token per creature, laid out like the compendium's spawn block.
         const r = (blk.cells * cell) / 2;
-        for (let k = 0; k < blk.count; k++) {
-          const c = k % blk.cols;
-          const row = Math.floor(k / blk.cols);
-          const x = blk.x + (c - Math.floor((blk.cols - 1) / 2)) * blk.step;
-          const y = blk.y + (row - Math.floor((blk.rows - 1) / 2)) * blk.step;
+        for (const { x, y } of blk.positions) {
           g.beginPath();
           g.arc(x, y, Math.max(4, r * 0.9), 0, Math.PI * 2);
           g.fillStyle = 'rgba(163, 36, 43, 0.28)';

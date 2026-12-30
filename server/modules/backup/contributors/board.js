@@ -10,7 +10,8 @@
 import { newId, obj, list, entries, each, timestamp, isId, rowsOf } from './util.js';
 
 const COORD = 100000;
-const DEFAULT_GRID = { enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 }; // maps
+const GRID_TYPES = ['square', 'hex-pointy', 'hex-flat', 'none']; // maps (hex-geometry.js, F-035)
+const DEFAULT_GRID = { type: 'square', enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 }; // maps
 const MAX_MAPS = 50; // maps
 const MAX_MAP_BYTES = 20 * 1024 * 1024; // maps
 const MAX_THUMB_BYTES = 512 * 1024; // scenes
@@ -34,6 +35,7 @@ export function registerBoardContributors(register) {
   const cleanGrid = (validate, g) => {
     const src = obj(g) ?? {};
     const out = { ...DEFAULT_GRID };
+    if (GRID_TYPES.includes(src.type)) out.type = src.type; // missing/unknown (pre-F-035 archives): square
     if ('enabled' in src) out.enabled = validate.bool(src.enabled);
     if ('snap' in src) out.snap = validate.bool(src.snap);
     const r2 = (v) => Math.round(v * 100) / 100; // maps keeps 2 decimals (F-026 calibration)

@@ -12,6 +12,8 @@
 //      awarded the *base* XP, split evenly.
 
 /** XP value of each challenge rating. */
+import { isHex, hexSpawnPositions, snapDelta, snapTokenCenter } from './hex-geometry.js';
+
 export const CR_XP = Object.freeze({
   0: 10, '1/8': 25, '1/4': 50, '1/2': 100, 1: 200, 2: 450, 3: 700, 4: 1100, 5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900,
   11: 7200, 12: 8400, 13: 10000, 14: 11500, 15: 13000, 16: 15000, 17: 18000, 18: 20000, 19: 22000, 20: 25000, 21: 33000,
@@ -225,6 +227,7 @@ export function generateEncounter({ candidates, levels, difficulty, rng = Math.r
  *   groups: [{ cells, count }]  grid: { size, snap, offsetX, offsetY }
  */
 export function formation(groups, x, y, cellPx, grid = null, perRow = 3) {
+  if (isHex(grid)) return hexFormation(groups, x, y, cellPx, grid, perRow);
   const blocks = groups.map((g) => {
     const cells = Math.max(0.25, Number(g.cells) || 1);
     const count = Math.max(1, Math.trunc(g.count) || 1);
@@ -250,7 +253,13 @@ export function formation(groups, x, y, cellPx, grid = null, perRow = 3) {
       if (grid?.snap) ({ x: ax, y: ay } = snapCenter(ax, ay, b.cells, grid));
       const dx = ax - (left + b.step / 2 + Math.floor((b.cols - 1) / 2) * b.step);
       const dy = ay - (bTop + b.step / 2 + Math.floor((b.rows - 1) / 2) * b.step);
-      out.push({ x: ax, y: ay, rect: { x: left + dx, y: bTop + dy, w: b.w, h: b.h }, step: b.step, cols: b.cols, rows: b.rows, count: b.count, cells: b.cells });
+      const positions = [];
+      for (let k = 0; k < b.count; k++) {
+        const c = k % b.cols;
+        const r = Math.floor(k / b.cols);
+        positions.push({ x: ax + (c - Math.floor((b.cols - 1) / 2)) * b.step, y: ay + (r - Math.floor((b.rows - 1) / 2)) * b.step });
+      }
+      out.push({ x: ax, y: ay, rect: { x: left + dx, y: bTop + dy, w: b.w, h: b.h }, step: b.step, cols: b.cols, rows: b.rows, count: b.count, cells: b.cells, positions });
       left += b.w + gap;
     }
     top += rowH[ri] + gap;
@@ -258,17 +267,57 @@ export function formation(groups, x, y, cellPx, grid = null, perRow = 3) {
   return out;
 }
 
-/** Snap a token centre like the tokens module: corners for even footprints, cell centres for odd ones. */
+/**
+ * Hex scenes (F-035): every group is the compendium's hex pack
+ * (hexSpawnPositions) laid out at a snapped anchor; its block is the bounding
+ * box of the footprints. Blocks are placed like the square formation, then
+ * moved by whole lattice vectors (snapDelta), so the spawn the server lays out
+ * from the anchor is exactly the ghost.
+ */
+function hexFormation(groups, x, y, cellPx, grid, perRow) {
+  const g = { ...grid, size: cellPx };
+  const blocks = groups.map((gr) => {
+    const cells = Math.max(0.25, Number(gr.cells) || 1);
+    const count = Math.max(1, Math.trunc(gr.count) || 1);
+    const anchor = snapTokenCenter(x, y, cells, g);
+    const positions = hexSpawnPositions(anchor.x, anchor.y, count, cells, g);
+    const rad = (Math.max(1, cells) * cellPx) / 2;
+    const x1 = Math.min(...positions.map((p) => p.x)) - rad;
+    const y1 = Math.min(...positions.map((p) => p.y)) - rad;
+    const x2 = Math.max(...positions.map((p) => p.x)) + rad;
+    const y2 = Math.max(...positions.map((p) => p.y)) + rad;
+    return { cells, count, anchor, positions, x1, y1, w: x2 - x1, h: y2 - y1, step: Math.max(1, cells) * cellPx };
+  });
+  const gap = cellPx;
+  const rowsOf = [];
+  for (let i = 0; i < blocks.length; i += perRow) rowsOf.push(blocks.slice(i, i + perRow));
+  const rowH = rowsOf.map((r) => Math.max(...r.map((b) => b.h)));
+  const totalH = rowH.reduce((a, b) => a + b, 0) + gap * Math.max(0, rowsOf.length - 1);
+  const out = [];
+  let top = y - totalH / 2;
+  rowsOf.forEach((row, ri) => {
+    const rowW = row.reduce((a, b) => a + b.w, 0) + gap * (row.length - 1);
+    let left = x - rowW / 2;
+    for (const b of row) {
+      const bTop = top + (rowH[ri] - b.h) / 2;
+      const raw = { x: left - b.x1, y: bTop - b.y1 };
+      const d = grid?.snap === false ? raw : snapDelta(raw.x, raw.y, g);
+      out.push({
+        x: b.anchor.x + d.x, y: b.anchor.y + d.y,
+        rect: { x: b.x1 + d.x, y: b.y1 + d.y, w: b.w, h: b.h },
+        step: b.step, cols: b.count, rows: 1, count: b.count, cells: b.cells,
+        positions: b.positions.map((p) => ({ x: p.x + d.x, y: p.y + d.y })),
+      });
+      left += b.w + gap;
+    }
+    top += rowH[ri] + gap;
+  });
+  return out;
+}
+
+/** Snap a token centre like the tokens module (square: corners for even footprints, cell centres for odd; hex: F-035). */
 export function snapCenter(x, y, cells, grid) {
-  const size = Number(grid?.size) || 70;
-  const ox = Number(grid?.offsetX) || 0;
-  const oy = Number(grid?.offsetY) || 0;
-  const r = (cells * size) / 2;
-  const step = cells < 1 ? size * cells : size;
-  return {
-    x: Math.round((x - r - ox) / step) * step + ox + r,
-    y: Math.round((y - r - oy) / step) * step + oy + r,
-  };
+  return snapTokenCenter(x, y, cells, grid);
 }
 
 /** "3× Goblin, Bugbear" style summary of groups [{ name, count }]. */

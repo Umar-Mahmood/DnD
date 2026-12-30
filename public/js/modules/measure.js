@@ -30,6 +30,7 @@ import {
   sizeFromReach,
   cellCenter,
 } from './measure-geometry.js';
+import { isHex, isGridless, hexCorners, pixelToHex, cellWord } from './hex-geometry.js';
 
 const PALETTE = ['#f3d77a', '#e5534b', '#4fb3e8', '#5fd08a', '#c77dff', '#ff9f43', '#ff6fb5', '#3fd6c6', '#a3e635', '#f8f4e8'];
 const RULER_SEND_MS = 60;
@@ -125,8 +126,9 @@ export function init(ctx) {
   const activeMapId = () => ctx.state.map?.active?.id ?? null;
   const settings = () => ({ ...DEFAULT_SETTINGS, ...settingsByMap[activeMapId() ?? '_'] });
   const ppf = () => pxPerFoot(grid(), settings().feetPerSquare);
-  const usesGridRule = () => grid().enabled && settings().diagonal !== 'euclid';
-  const snapping = (ev) => grid().enabled && grid().snap && !ev?.shiftKey;
+  // Gridless scenes (F-035): straight-line feet, no snapping, no highlighted cells.
+  const usesGridRule = () => grid().enabled && !isGridless(grid()) && settings().diagonal !== 'euclid';
+  const snapping = (ev) => grid().enabled && grid().snap && !isGridless(grid()) && !ev?.shiftKey;
   const myColor = () => colors[ctx.me?.id] ?? defaultColor(ctx.me?.id ?? '');
   const playerName = (id) => ctx.players.find((p) => p.id === id)?.name ?? 'Someone';
   const visibleTemplates = () => [...templates.values()].filter((t) => t.mapId === activeMapId());
@@ -136,9 +138,9 @@ export function init(ctx) {
 
   function cellsFor(t) {
     const g = grid();
-    if (!g.enabled) return [];
+    if (!g.enabled || isGridless(g)) return [];
     const fps = settings().feetPerSquare;
-    const key = [t.shape, t.x, t.y, t.angle, t.size, t.width, g.size, g.offsetX, g.offsetY, fps].join('|');
+    const key = [t.shape, t.x, t.y, t.angle, t.size, t.width, g.type, g.size, g.offsetX, g.offsetY, fps].join('|');
     if (t.id) {
       const hit = cellCache.get(t.id);
       if (hit?.key === key) return hit.cells;
@@ -535,7 +537,15 @@ export function init(ctx) {
     if (cells.length && grid().size * s >= 4) {
       const size = grid().size;
       g.beginPath();
+      const hex = isHex(grid());
       for (const c of cells) {
+        if (hex) {
+          const pts = hexCorners(grid(), c.q, c.r);
+          g.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < 6; i++) g.lineTo(pts[i].x, pts[i].y);
+          g.closePath();
+          continue;
+        }
         const cc = cellCenter(c.col, c.row, grid());
         g.rect(cc.x - size / 2, cc.y - size / 2, size, size);
       }
@@ -638,9 +648,16 @@ export function init(ctx) {
     // Start and end squares.
     if (usesGridRule()) {
       const size = grid().size;
+      const hex = isHex(grid());
       for (const q of [pts[0], pts.at(-1)]) {
         g.beginPath();
-        g.rect(q.x - size / 2, q.y - size / 2, size, size);
+        if (hex) {
+          const cell = pixelToHex(grid(), q.x, q.y);
+          const h = hexCorners(grid(), cell.q, cell.r);
+          g.moveTo(h[0].x, h[0].y);
+          for (let i = 1; i < 6; i++) g.lineTo(h[i].x, h[i].y);
+          g.closePath();
+        } else g.rect(q.x - size / 2, q.y - size / 2, size, size);
         g.fillStyle = rgba(color, 0.14);
         g.fill();
         g.strokeStyle = rgba(color, 0.7);
@@ -873,7 +890,10 @@ export function init(ctx) {
   // Scale (GM edits, everyone sees the summary above)
   let renderScale = () => {
     const s = settings();
-    scaleSummary.textContent = `1 square = ${formatFeet(s.feetPerSquare)} ft · ${DIAGONAL_LABELS[s.diagonal] ?? s.diagonal}${grid().enabled ? '' : ' · grid off: straight-line distance'}`;
+    const gr = grid();
+    if (isGridless(gr)) scaleSummary.textContent = `Gridless: ${formatFeet(gr.size)} px = ${formatFeet(s.feetPerSquare)} ft · straight-line distance`;
+    else if (isHex(gr)) scaleSummary.textContent = `1 hex = ${formatFeet(s.feetPerSquare)} ft · hex steps${gr.enabled ? '' : ' · grid off: straight-line distance'}`;
+    else scaleSummary.textContent = `1 square = ${formatFeet(s.feetPerSquare)} ft · ${DIAGONAL_LABELS[s.diagonal] ?? s.diagonal}${gr.enabled ? '' : ' · grid off: straight-line distance'}`;
   };
   if (ctx.isGM()) {
     const scaleBody = ui.section('measure', { id: 'scale', order: 20, title: 'Scale (this map)' });
@@ -999,7 +1019,7 @@ export function init(ctx) {
     if (sel) {
       const n = cellsFor(sel).length;
       const round = sel.shape === 'sphere' || sel.shape === 'cylinder';
-      editorStats.textContent = `${describeTemplate(sel)}${round ? '' : ` · facing ${Math.round(sel.angle)}°`}${grid().enabled ? ` · ${n} square${n === 1 ? '' : 's'} affected` : ''}`;
+      editorStats.textContent = `${describeTemplate(sel)}${round ? '' : ` · facing ${Math.round(sel.angle)}°`}${grid().enabled && !isGridless(grid()) ? ` · ${n} ${cellWord(grid(), n)} affected` : ''}`;
     } else {
       editorStats.textContent = 'Press T, then click the map to place. Drag while placing to aim and size it.';
     }

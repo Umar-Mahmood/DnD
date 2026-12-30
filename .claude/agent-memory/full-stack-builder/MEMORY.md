@@ -13,3 +13,4 @@
 - [Table mode](project_tablemode.md) — F-058: display = spectator link, canvas-only rotation, hot-seat iframe framing, ui.tab group/roles nav
 - [Lighting perf + visibility](project_lighting_perf.md) — P1/O11: cache invariants, wallAffects soundness, differential test, bench, visibility:changed
 - [Nav/UX pass](project_nav_ux.md) — section rail + nav-logic registration, ui.shortcut registry (H/Shift+H), visibility presets, autoApply
+- [Deploy kit](project_deploy_kit.md) — F-065: TRUST_PROXY rule, env-doc test, ops scripts on throw-away copy, local docker gotchas

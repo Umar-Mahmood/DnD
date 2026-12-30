@@ -382,7 +382,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     const place = placement(prefab, {
       x: validate.clampNumber(b.x, -COORD, COORD, { field: 'x' }),
       y: validate.clampNumber(b.y, -COORD, COORD, { field: 'y' }),
-      rot: validate.clampInt(b.rot ?? 0, -3, 3, { field: 'rotation' }),
+      rot: validate.clampInt(b.rot ?? 0, -5, 5, { field: 'rotation' }), // quarter turns, or 60° steps on hex scenes (F-035)
       grid: services.maps.gridOf(code, mapId),
       snap: b.snap === undefined ? true : validate.bool(b.snap),
     });

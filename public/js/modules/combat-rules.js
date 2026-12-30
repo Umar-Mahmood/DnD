@@ -3,6 +3,7 @@
 // It is a helper of combat.js; it is NOT listed in index.json.
 
 import { containsPoint, pxPerFoot } from './measure-geometry.js';
+import { isHex, tokenHexes, hexToPixel } from './hex-geometry.js';
 import { critExpression } from './sheets-rules.js';
 
 export { critExpression };
@@ -72,6 +73,13 @@ export function tokenInTemplate(t, token, grid, feetPerSquare) {
   if (containsPoint(t, token.x, token.y, ppf)) return true;
   const n = Math.max(1, Math.round(Number(token.size) || 1));
   if (n <= 1) return false;
+  if (isHex(g)) {
+    // Hex scenes (F-035): any hex of the token's cluster (3 for large, 7 for huge...).
+    return tokenHexes(g, token.x, token.y, n).some((h) => {
+      const c = hexToPixel(g, h.q, h.r);
+      return containsPoint(t, c.x, c.y, ppf);
+    });
+  }
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < n; j++) {
       const x = token.x + (i - (n - 1) / 2) * g.size;

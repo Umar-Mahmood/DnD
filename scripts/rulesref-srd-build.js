@@ -189,7 +189,7 @@ const SECTIONS = [
     tables: [
       { id: 'object-ac', caption: 'Object Armor Class', first: 'Object Armor Class', last: 'Adamantine 23', columns: ['Substance', 'AC'],
         rows: [['Cloth, paper, rope', '11'], ['Crystal, glass, ice', '13'], ['Wood, bone', '15'], ['Stone', '17'], ['Iron, steel', '19'], ['Mithral', '21'], ['Adamantine', '23']] },
-      { id: 'object-hp', caption: 'Object Hit Points', first: 'Object Hit Points', last: null, columns: ['Size', 'Fragile', 'Resilient'],
+      { id: 'object-hp', caption: 'Object Hit Points', first: 'Object Hit Points', last: 'Large (cart, 10-ft.-by-10-ft. window) 5 (1d10) 27 (5d10)', columns: ['Size', 'Fragile', 'Resilient'],
         rows: [['Tiny (bottle, lock)', '2 (1d4)', '5 (2d4)'], ['Small (chest, lute)', '3 (1d6)', '10 (3d6)'], ['Medium (barrel, chandelier)', '4 (1d8)', '18 (4d8)'], ['Large (cart, 10-ft.-by-10-ft. window)', '5 (1d10)', '27 (5d10)']] },
     ],
   },
@@ -217,7 +217,7 @@ const FIXES = [
 
 // Paragraphs with run-in titles ("Forced March. The Travel Pace table…") get a
 // `lead`: the bold run-in as printed. Only Title Case phrases of up to 6 words.
-const RUN_IN = /^((?:[A-Z][\w’'()-]*|\d+\w*)(?: (?:[A-Z][\w’'()-]*|of|and|or|the|a|an|in|to|with|on|at|by|for|into|out|vs\.)){0,6}\.) (?=[A-Z0-9“(])/;
+const RUN_IN = /^((?:[A-Z][\w’'()-]*)(?: (?:[A-Z][\w’'()-]*|of|and|or|the|a|an|in|to|with|on|at|by|for|into|out|vs\.)){0,6}\.) (?=[A-Z0-9“(])/;
 const NOT_RUN_IN = new Set(['Yes.', 'No.', 'Thus.', 'Otherwise.', 'However.', 'Similarly.', 'Finally.']);
 
 // ---------------------------------------------------------------- text utils
@@ -226,6 +226,7 @@ export const cleanLine = (s) =>
     .replace(/[\t\r ]+/g, ' ')
     .replace(/-?[­‐‑]+/g, '-')
     .replace(/ʼ/g, '’')
+    .replace(/\u0336/g, '—') // the PDF sets some em dashes as a combining long stroke
     .replace(/ +/g, ' ')
     .trim();
 /** Presentation-insensitive form for comparing text from different extractions. */
@@ -259,6 +260,31 @@ function args(argv) {
   return out;
 }
 
+// ---------------------------------------------------------------- tables
+/**
+ * Why a hand-structured table does not match the PDF lines it was cut from
+ * (null when it matches). Raw mode prints a table row by row, so the rows,
+ * joined in order, must be ONE contiguous run of the region's text: a wrong,
+ * missing, extra or swapped cell breaks it. Column headers and the caption
+ * must occur as phrases too.
+ */
+export function tableProblem(table, regionText) {
+  const hay = ` ${cmp(regionText)} `;
+  const body = cmp(table.rows.map((r) => r.join(' ')).join(' '));
+  if (!hay.includes(` ${body} `)) {
+    // Name the first row that is off, for the report.
+    let run = '';
+    for (const row of table.rows) {
+      run = cmp(`${run} ${row.join(' ')}`);
+      if (!hay.includes(` ${run}`)) return `rows differ from the PDF from: ${row.join(' | ')}`;
+    }
+    return 'rows differ from the PDF';
+  }
+  for (const c of table.columns) if (!hay.includes(` ${cmp(c)} `)) return `column "${c}" not in the PDF table`;
+  if (!table.captionIsHeading && !hay.includes(` ${cmp(table.caption)} `)) return `caption "${table.caption}" not in the PDF`;
+  return null;
+}
+
 // ---------------------------------------------------------------- build
 export function build({ rawText, pdfText, verbose = false }) {
   const rawLines = rawText.split('\n');
@@ -279,7 +305,10 @@ export function build({ rawText, pdfText, verbose = false }) {
     return -1;
   };
 
-  const pdfCmp = cmp(pdfText.split('\n').map(cleanLine).join(' '));
+  // The reading-order text as one string: footers and page numbers dropped,
+  // words split at a line-end hyphen or dash rejoined (as the raw cut does).
+  const joinLines = (list) => list.map(cleanLine).filter((t) => t && !FOOTER.test(t) && !/^\d+$/.test(t)).reduce((acc, t) => (/[-—]$/.test(acc) ? acc + t : `${acc} ${t}`), '');
+  const pdfCmp = cmp(joinLines(pdfText.split('\n')));
   const pdfShingles = pdfCmp; // substring checks
   const rawCmp = cmp(rawLines.map(cleanLine).join(' '));
 
@@ -311,31 +340,10 @@ export function build({ rawText, pdfText, verbose = false }) {
     return false;
   }
 
-  /** Cells must appear in order (row-major) in the table's own PDF lines. */
   function verifyTable(id, table, regionText) {
-    const hay = cmp(regionText).split(' ');
-    const cells = table.rows.flat();
-    const needle = [...cmp(table.caption).split(' '), ...table.columns.flatMap((c) => cmp(c).split(' ')), ...cells.flatMap((c) => cmp(c).split(' '))].filter(Boolean);
-    let j = 0;
-    for (const word of hay) if (j < needle.length && word === needle[j]) j++;
-    // Row-major order failed: try each row on its own (multi-line cells wrap differently in raw mode).
-    if (j === needle.length) return true;
-    let pos = 0;
-    for (const row of table.rows) {
-      const rw = row.flatMap((c) => cmp(c).split(' ')).filter(Boolean);
-      let k = 0;
-      // Each row's words must occur in order, and every cell must be found as a whole phrase.
-      for (; pos < hay.length && k < rw.length; pos++) if (hay[pos] === rw[k]) k++;
-      if (k < rw.length || !row.every((c) => cmp(regionText).includes(cmp(c)))) {
-        unresolved.push({ section: id, field: `table ${table.id}`, msg: `row not found in the PDF table: ${row.join(' | ')}` });
-        return false;
-      }
-    }
-    if (!table.captionIsHeading && !cmp(regionText).includes(cmp(table.caption))) {
-      unresolved.push({ section: id, field: `table ${table.id}`, msg: `caption "${table.caption}" not in the PDF` });
-      return false;
-    }
-    return true;
+    const problem = tableProblem(table, regionText);
+    if (problem) unresolved.push({ section: id, field: `table ${table.id}`, msg: problem });
+    return !problem;
   }
 
   const out = [];
@@ -400,7 +408,8 @@ export function build({ rawText, pdfText, verbose = false }) {
         blocks.push({ t: 'h', text: l.text });
         return;
       }
-      if (l.text.startsWith('•')) {
+      if (l.text.startsWith('•') || /^\d\. [A-Z]/.test(l.text)) {
+        // Bullets and numbered steps ("1. Determine surprise.") are list items.
         flush();
         cur = { t: 'li', text: '' };
         append(l.text.replace(/^•\s*/, ''));

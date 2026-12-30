@@ -18,6 +18,15 @@
 //   sheets:meta    { id, private?, ownerId? (GM) }         -> { summary }
 //   sheets:remove  { id }
 //   sheets:roll    { id, kind, key?, mode?, crit?, visibility? } -> { roll | hidden, label }
+// Sheets v3 (builder, level-up, rests; rules in public/js/modules/sheets-build.js):
+//   sheets:srd           {}                      -> { srd }   SRD 5.1 classes / species / backgrounds / feats / items
+//   sheets:rollAbilities {}                      -> { scores: [6 totals], rolls }  4d6 drop lowest x6, posted to chat;
+//                        kept per player (in memory) for the 'roll' method of sheets:build
+//   sheets:build         { choices, ownerId? (GM) } -> { sheet }   wizard: validated, HP rolled here when asked
+//   sheets:levelup       { id, choice }          -> { summary }  (choice: see levelUpOps)
+//   sheets:rest          { id, kind: 'short' | 'long', spend?: { d8: 2, ... } } -> { summary }
+//   sheets:partyRest     { kind } (GM)           -> { count }   every player-owned sheet
+//   Rests and level-ups post a chat summary.
 // Server -> client: sheets:list { sheets }, sheets:upsert { sheet: summary },
 //   sheets:changed { id, rev, ops, client }, sheets:replaced { sheet }, sheets:removed { id }.
 //
@@ -42,6 +51,21 @@ import {
   LIMITS,
   ROLL_KINDS,
 } from '../../../public/js/modules/sheets-rules.js';
+import {
+  buildCharacter,
+  levelUpOps,
+  shortRestOps,
+  longRestOps,
+  restSummaryText,
+  BuildError,
+} from '../../../public/js/modules/sheets-build.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRD_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'srd-character.json');
+/** SRD 5.1 character options (built + audited by scripts/sheets-srd-build.js). */
+export const loadSrdCharacter = () => JSON.parse(fs.readFileSync(SRD_FILE, 'utf8'));
 
 const MAX_SHEETS_PER_ROOM = 200;
 const MAX_SHEETS_PER_PLAYER = 12;
@@ -156,12 +180,12 @@ export function register({ db, rooms, services, events, validate, UserError, log
   };
 
   // --------------------------------------------------------------- edits
-  const SUMMARY_FIELDS = new Set(['name', 'cls', 'subclass', 'level', 'species', 'color', 'hp', 'hpMax', 'hpTemp', 'ac', 'abilities', 'initBonus', 'jack']);
+  const SUMMARY_FIELDS = new Set(['name', 'cls', 'subclass', 'level', 'species', 'color', 'hp', 'hpMax', 'hpTemp', 'ac', 'abilities', 'initBonus', 'jack', 'classes', 'concentration']);
 
   /** Apply ops atomically (all or nothing), persist and relay. Returns { rev, ops }. */
-  function applyOps(code, sheet, rawOps, { client = null } = {}) {
+  function applyOps(code, sheet, rawOps, { client = null, maxOps = LIMITS.opsPerUpdate } = {}) {
     if (!Array.isArray(rawOps) || rawOps.length === 0) throw new UserError('Nothing to change');
-    if (rawOps.length > LIMITS.opsPerUpdate) throw new UserError('Too many changes at once');
+    if (rawOps.length > maxOps) throw new UserError('Too many changes at once');
     const draft = structuredClone(sheet.data);
     const clean = [];
     try {
@@ -348,6 +372,99 @@ export function register({ db, rooms, services, events, validate, UserError, log
     const effects = result.hidden ? [] : rollEffects(sheet.data, built, roll);
     if (effects.length) applyOps(room.code, sheet, effects);
     return { ...result, label: built.label, effects: effects.length };
+  });
+
+  // --------------------------------------------------- Sheets v3: builder, level-up, rests
+  const srd = loadSrdCharacter();
+  const spellList = () => services.spells?.all?.() ?? [];
+  const rolledScores = new Map(); // `${roomCode}:${playerId}` -> [six totals]
+  events.on('room:deleted', ({ roomCode }) => {
+    for (const k of rolledScores.keys()) if (k.startsWith(`${roomCode}:`)) rolledScores.delete(k);
+  });
+  const diceRoll = (expr) => {
+    if (!services.dice) throw new UserError('Dice are not available', 503);
+    const r = services.dice.roll(expr);
+    return { total: r.total, text: r.text, roll: r };
+  };
+  const ruled = (fn) => {
+    try {
+      return fn();
+    } catch (err) {
+      if (err instanceof BuildError || err instanceof SheetError) throw new UserError(err.message);
+      throw err;
+    }
+  };
+  const say = (code, text) => services.chat?.system?.(code, text.slice(0, 1000));
+
+  rooms.on('sheets:srd', { rate: 3 }, () => ({ srd }));
+
+  rooms.on('sheets:rollAbilities', { rate: 2 }, ({ room, player }) => {
+    const rolls = Array.from({ length: 6 }, () => diceRoll('4d6dl1'));
+    const scores = rolls.map((r) => r.total);
+    rolledScores.set(`${room.code}:${player.id}`, scores);
+    say(room.code, `${player.name} rolls ability scores (4d6, drop lowest): ${scores.join(', ')}`);
+    return { scores, rolls: rolls.map((r) => r.text) };
+  });
+
+  rooms.on('sheets:build', { rate: 2 }, ({ room, player, data }) => {
+    let ownerId = player.id;
+    if (isGM(player) && data.ownerId !== undefined) {
+      ownerId = data.ownerId === null || data.ownerId === '' ? null : validate.cleanId(data.ownerId, 'owner');
+      if (ownerId !== null && !room.players.has(ownerId)) throw new UserError('Unknown player');
+    } else {
+      const owned = [...roomSheets(room.code).values()].filter((s) => s.ownerId === player.id).length;
+      if (owned >= MAX_SHEETS_PER_PLAYER) throw new UserError(`You can have at most ${MAX_SHEETS_PER_PLAYER} sheets here`);
+    }
+    const choices = validate.asObject(data.choices);
+    if (JSON.stringify(choices).length > 20_000) throw new UserError('Too many choices');
+    const key = `${room.code}:${player.id}`;
+    const { data: sheetData, hpRolls } = ruled(() => buildCharacter(srd, spellList(), choices, { rolledScores: rolledScores.get(key) ?? null, roll: diceRoll }));
+    if (choices.abilityMethod === 'roll') rolledScores.delete(key); // one character per set of rolls
+    const sheet = createSheet(room.code, { ownerId, isPrivate: ownerId === null, data: sheetData });
+    const d = sheet.data;
+    say(room.code, `${player.name} created ${d.name}, a level ${d.level} ${d.species} ${d.cls}${hpRolls.length ? ` (HP rolls: ${hpRolls.join(', ')})` : ''}.`);
+    return { sheet: fullOf(room.code, sheet) };
+  });
+
+  rooms.on('sheets:levelup', { rate: 2 }, ({ room, player, data }) => {
+    const sheet = requireSheet(room.code, data.id);
+    if (!canEdit(sheet, player)) throw new UserError('You can only level up your own sheets', 403);
+    const choice = validate.asObject(data.choice);
+    const { ops, summary } = ruled(() => levelUpOps(srd, spellList(), sheet.data, choice, { roll: diceRoll }));
+    // Level-ups can exceed one update's op budget (features + spells): apply in one atomic draft.
+    applyOps(room.code, sheet, ops, { maxOps: 400 });
+    say(room.code, `${sheet.data.name} reaches level ${sheet.data.level}! ${summary.lines.join(' · ')}`);
+    return { summary };
+  });
+
+  function rest(code, sheet, kind, spend) {
+    const res = ruled(() => (kind === 'short' ? shortRestOps(sheet.data, { spend, roll: diceRoll }) : longRestOps(sheet.data)));
+    if (res.ops.length) applyOps(code, sheet, res.ops, { maxOps: 400 });
+    return { ...res.summary, text: restSummaryText(sheet.data.name, kind, res.summary) };
+  }
+
+  rooms.on('sheets:rest', { rate: 3 }, ({ room, player, data }) => {
+    const sheet = requireSheet(room.code, data.id);
+    if (!canEdit(sheet, player)) throw new UserError('You can only rest your own characters', 403);
+    if (data.kind !== 'short' && data.kind !== 'long') throw new UserError('Pick a short or long rest');
+    const spend = {};
+    if (data.spend !== undefined && data.spend !== null) {
+      for (const [die, n] of Object.entries(validate.asObject(data.spend))) spend[die] = validate.clampInt(n, 0, 20, { field: 'hit dice' });
+    }
+    const summary = rest(room.code, sheet, data.kind, spend);
+    say(room.code, summary.text);
+    return { summary };
+  });
+
+  rooms.on('sheets:partyRest', { gm: true, rate: 1 }, ({ room, data }) => {
+    if (data.kind !== 'short' && data.kind !== 'long') throw new UserError('Pick a short or long rest');
+    const lines = [];
+    for (const sheet of roomSheets(room.code).values()) {
+      if (!sheet.ownerId) continue; // NPC sheets rest when the GM says so, one by one
+      lines.push(rest(room.code, sheet, data.kind, {}).text);
+    }
+    say(room.code, `The party takes a ${data.kind} rest.${lines.length ? `\n${lines.join('\n')}` : ' (No player characters.)'}`);
+    return { count: lines.length };
   });
 
   // ------------------------------------------------------------ services

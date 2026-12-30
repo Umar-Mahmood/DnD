@@ -2,6 +2,7 @@
 // Server events: tokens:state, token:added, token:moved, token:updated, token:removed,
 // tokens:diff { added, removed } (batched visibility change; fanned out to the per-token events).
 
+import { snapTokenCenter } from './hex-geometry.js';
 import { createCoalescer, circleInRect, expandRect } from '../core/perf-logic.js';
 
 const SIZES = [
@@ -47,14 +48,11 @@ export function init(ctx) {
   const locked = (t) => view().locked?.(t) ?? false;
   const playerName = (id) => ctx.players.find((p) => p.id === id)?.name ?? '—';
 
+  // Square cells, hex centres/corners by size, or free on gridless scenes (F-035).
   function snap(t, x, y) {
     const g = grid();
     if (!g.snap) return { x, y };
-    const r = radius(t);
-    const step = t.size < 1 ? g.size * t.size : g.size;
-    const sx = Math.round((x - r - g.offsetX) / step) * step + g.offsetX + r;
-    const sy = Math.round((y - r - g.offsetY) / step) * step + g.offsetY + r;
-    return { x: sx, y: sy };
+    return snapTokenCenter(x, y, t.size, g);
   }
 
   function upsert(t) {

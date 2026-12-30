@@ -253,8 +253,12 @@ Routes add stricter limits with `ctx.httpRateLimit(...)`:
 
 `key` is `'ip'`, `'player'`, `'room'` or `(req) => string | null`. Keys by IP
 exempt loopback by default (local development and tests); behind a reverse
-proxy on loopback, `req.ip` is the real client (`trust proxy 'loopback'`), so
-the limits still apply. A client's first 429 in a window is logged.
+proxy, `req.ip` is the real client, so the limits still apply. Which hops are
+trusted is `TRUST_PROXY` (default `loopback`; F-065, `core/clientip.js`).
+Sockets use the same compiled rule through `clientAddress()`, walking
+`X-Forwarded-For` right to left (never the client-controlled left-most entry),
+so `socket.data.ip` and `req.ip` always agree. New code must read the client
+address from `req.ip` / `socket.data.ip`, never from the header. A client's first 429 in a window is logged.
 
 Fog view and scene thumbnails allow 30/min, not the 10/min the backlog
 suggested. The GM client renders a fog view after 600 ms of no changes, and a
@@ -321,6 +325,8 @@ never delete one.
 
 ### Health, shutdown, logging
 
+- `GET /healthz` (liveness) and `GET /readyz` (DB answers; the Docker
+  `HEALTHCHECK`) return `{ ok }`, 503 while shutting down (F-065).
 - `GET /api/health` returns `{ ok, status: ok|degraded|shutting-down, version, uptime, modules, failed, checks }`.
   `checks` holds `db`, `rooms` (loaded rooms, sockets) and every
   `ctx.health.add` check (housekeeping: dry run, sources, folders, last sweep).

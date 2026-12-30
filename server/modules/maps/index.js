@@ -38,12 +38,14 @@
 //   urlInUse(code, url)              is an image URL still used by a scene?
 
 import crypto from 'node:crypto';
+import { GRID_TYPES } from '../../../public/js/modules/hex-geometry.js';
 
 const NS = 'maps';
 export const MAX_MAPS = 50;
 const MAX_MAP_BYTES = 20 * 1024 * 1024;
 
-export const DEFAULT_GRID = Object.freeze({ enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 });
+// type (F-035): 'square' | 'hex-pointy' | 'hex-flat' | 'none'; scenes saved before F-035 have none = square.
+export const DEFAULT_GRID = Object.freeze({ type: 'square', enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 });
 const round2 = (v) => Math.round(v * 100) / 100;
 const INITIAL = { maps: [], activeId: null, views: {}, gmViews: {}, grid: { ...DEFAULT_GRID } };
 
@@ -245,6 +247,10 @@ export function register({ app, rooms, uploads, events, services, validate, User
     update(room.code, (s) => {
       const map = mapId ? findMap(s, mapId) : null;
       const g = gridOf(s, map);
+      if ('type' in data) {
+        if (!GRID_TYPES.includes(data.type)) throw new UserError('Invalid grid type');
+        g.type = data.type;
+      }
       if ('enabled' in data) g.enabled = validate.bool(data.enabled);
       if ('snap' in data) g.snap = validate.bool(data.snap);
       // Size and offsets keep 2 decimals: calibrated cells are rarely whole pixels (F-026).

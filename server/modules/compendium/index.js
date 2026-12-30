@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isHex, hexSpawnPositions } from '../../../public/js/modules/hex-geometry.js';
 import { CR_XP, CRS, SIZE_CELLS, TYPES, SIZES, MONSTER_SCHEMA_VERSION, baseType, cleanHomebrew, crValue, migrateMonster, summary } from './schema.js';
 
 export const order = 130; // after tokens (100), layers (105), tokenstatus, scenes (120)
@@ -75,7 +76,9 @@ export function searchMonsters(list, query = {}) {
  * compact square block, offset by whole footprints so a grid-snapped (x, y)
  * keeps every token on the grid. The first token is at (x, y) when count = 1.
  */
-export function spawnPositions(x, y, count, cells, cellPx) {
+export function spawnPositions(x, y, count, cells, cellPx, grid = null) {
+  // Hex scenes (F-035): pack the footprints around (x, y) on the hex lattice instead.
+  if (isHex(grid)) return hexSpawnPositions(x, y, count, cells, { ...grid, size: cellPx });
   const step = Math.max(1, cells) * cellPx;
   const cols = Math.ceil(Math.sqrt(count));
   const rows = Math.ceil(count / cols);
@@ -189,7 +192,7 @@ export function register({ app, db, rooms, services, validate, UserError, log })
     const grid = services.maps?.gridOf?.(code, viewing) ?? { size: 70 };
     const cellPx = validate.clampNumber(o.cell ?? grid.size ?? 70, 10, 400, { field: 'cell' });
     const cells = SIZE_CELLS[monster.size] ?? 1;
-    const positions = spawnPositions(x, y, count, cells, cellPx);
+    const positions = spawnPositions(x, y, count, cells, cellPx, grid);
     const tokens = [];
     for (let i = 0; i < count; i++) {
       const name = count > 1 ? `${monster.name.slice(0, 28)} ${i + 1}` : monster.name.slice(0, 32);

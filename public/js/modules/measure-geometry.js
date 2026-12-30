@@ -7,6 +7,11 @@
 // Units: world coordinates are map pixels. Distances shown to players are in
 // feet: `feetPerSquare` feet per grid cell of `grid.size` pixels.
 
+// Grid modes (F-035): hex grids count hex steps and highlight hexes, gridless
+// scenes measure straight lines (grid.size = px per square) and highlight
+// nothing. The square code paths are unchanged.
+import { isHex, isGridless, pixelToHex, hexToPixel, hexStepsBetween, hexesWhere, nearestHexVertex, nearestHexPoint } from './hex-geometry.js';
+
 export const SHAPES = ['cone', 'line', 'sphere', 'cube', 'cylinder'];
 
 /** Diagonal rules: 5e PHB (every diagonal 5 ft), DMG variant (5/10/5...), straight-line distance. */
@@ -34,12 +39,19 @@ export function cellCenter(col, row, grid) {
 }
 
 export function snapToCellCenter(x, y, grid) {
+  if (isGridless(grid)) return { x, y };
+  if (isHex(grid)) {
+    const h = pixelToHex(grid, x, y);
+    return hexToPixel(grid, h.q, h.r);
+  }
   const c = cellOf(x, y, grid);
   return cellCenter(c.col, c.row, grid);
 }
 
 /** Nearest grid intersection. */
 export function snapToCorner(x, y, grid) {
+  if (isGridless(grid)) return { x, y };
+  if (isHex(grid)) return nearestHexVertex(grid, x, y);
   return {
     x: Math.round((x - grid.offsetX) / grid.size) * grid.size + grid.offsetX,
     y: Math.round((y - grid.offsetY) / grid.size) * grid.size + grid.offsetY,
@@ -48,6 +60,8 @@ export function snapToCorner(x, y, grid) {
 
 /** Nearest grid intersection or cell centre (a half-cell lattice). */
 export function snapToHalf(x, y, grid) {
+  if (isGridless(grid)) return { x, y };
+  if (isHex(grid)) return nearestHexPoint(grid, x, y);
   const h = grid.size / 2;
   return {
     x: Math.round((x - grid.offsetX) / h) * h + grid.offsetX,
@@ -81,12 +95,15 @@ export function measurePath(points, { grid, feetPerSquare = 5, diagonal = '5' })
   const cumulative = [0];
   let total = 0;
   let diagonals = 0;
-  const useGrid = diagonal !== 'euclid' && grid?.size > 0;
+  const useGrid = diagonal !== 'euclid' && grid?.size > 0 && !isGridless(grid);
+  const hex = useGrid && isHex(grid);
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
     let ft;
-    if (useGrid) {
+    if (hex) {
+      ft = hexStepsBetween(grid, a, b) * feetPerSquare; // every hex step is one cell, no diagonals
+    } else if (useGrid) {
       const ca = cellOf(a.x, a.y, grid);
       const cb = cellOf(b.x, b.y, grid);
       const dx = Math.abs(cb.col - ca.col);
@@ -189,12 +206,15 @@ export function templateBounds(t, ppf) {
 /**
  * Grid cells affected by a template: a cell counts when its centre lies
  * inside the template (the usual VTT reading of "at least half the square").
- * Returns [{ col, row }]; stops after `limit` cells.
+ * Returns [{ col, row }] (hex grids: [{ q, r }]; gridless: []); stops after
+ * `limit` cells.
  */
 export function affectedCells(t, grid, feetPerSquare, limit = 40000) {
-  if (!grid?.size) return [];
+  if (!grid?.size || isGridless(grid)) return [];
   const ppf = pxPerFoot(grid, feetPerSquare);
   const b = templateBounds(t, ppf);
+  // Hex grids: hexes whose centre is inside, as [{ q, r }].
+  if (isHex(grid)) return hexesWhere(grid, t.x, t.y, b.w / 2, (x, y) => containsPoint(t, x, y, ppf), limit);
   const c0 = cellOf(b.x, b.y, grid);
   const c1 = cellOf(b.x + b.w, b.y + b.h, grid);
   const out = [];
@@ -235,6 +255,9 @@ export function templateOutline(t, ppf) {
 
 /** Where a new template's origin snaps to on the grid, by shape. */
 export function snapOrigin(shape, x, y, grid, sizeFt, feetPerSquare) {
+  if (isGridless(grid)) return { x, y };
+  // Hex: lines and cubes start on a hex centre, cones/spheres on a centre or a corner.
+  if (isHex(grid)) return shape === 'line' || shape === 'cube' ? snapToCellCenter(x, y, grid) : snapToHalf(x, y, grid);
   if (shape === 'line') return snapToCellCenter(x, y, grid);
   if (shape === 'cube') {
     // Keep the cube's edges on grid lines: odd cell counts centre on a cell, even on a corner.

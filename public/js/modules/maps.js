@@ -3,10 +3,12 @@
 // bus event 'map:changed' for other modules (tokens use the grid for snapping).
 // The scene manager (upload, preview, move players) is the scenes module.
 
+import { GRID_TYPES, GRID_TYPE_LABELS, gridType, isHex, isGridless, traceHexGrid } from './hex-geometry.js';
+
 export function init(ctx) {
   const { el, ui, socket, bus, board } = ctx;
   ui.stylesheet('/css/modules/maps.css');
-  ctx.state.map = { active: null, grid: { enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 } };
+  ctx.state.map = { active: null, grid: { type: 'square', enabled: true, size: 70, snap: true, color: '#000000', opacity: 0.35, offsetX: 0, offsetY: 0 } };
   let fittedFor = null; // map id we already auto-fitted the view to
   // GM-only panels replace these renderers below; players keep the no-ops.
   let renderGrid = () => {};
@@ -61,7 +63,7 @@ export function init(ctx) {
     draw(g, b) {
       const { grid } = ctx.state.map;
       if (ctx.state.gridPreview) return; // the gridcal tool draws its proposal instead (F-026)
-      if (!grid.enabled || grid.size * b.view.scale < 6) return;
+      if (!grid.enabled || isGridless(grid) || grid.size * b.view.scale < 6) return;
       const img = mapImage();
       const vis = b.visibleRect();
       let area = img ? { x: 0, y: 0, ...mapSize(img) } : vis;
@@ -73,6 +75,22 @@ export function init(ctx) {
         const y2 = Math.min(area.y + area.h, vis.y + vis.h);
         if (x2 <= x || y2 <= y) return;
         area = { x, y, w: x2 - x, h: y2 - y };
+      }
+      if (isHex(grid)) {
+        // Hex grid (F-035): only the hexes touching the visible part of the map, clipped to it.
+        g.save();
+        g.beginPath();
+        g.rect(area.x, area.y, area.w, area.h);
+        g.clip();
+        g.beginPath();
+        traceHexGrid(g, grid, area);
+        g.strokeStyle = img ? grid.color : '#d4a937';
+        g.globalAlpha = img ? grid.opacity : 0.12;
+        g.lineWidth = 1 / b.view.scale;
+        g.lineJoin = 'round';
+        g.stroke();
+        g.restore();
+        return;
       }
       const s = grid.size;
       const ox = ((grid.offsetX % s) + s) % s;
@@ -146,7 +164,8 @@ export function init(ctx) {
     const { active, grid } = ctx.state.map;
     infoName.textContent = active ? active.name : 'No map';
     infoPreview.hidden = !ctx.state.map.preview;
-    infoName.title = grid.enabled ? `Grid ${grid.size}px${grid.snap ? ', snapping' : ''}` : 'Grid off';
+    const type = gridType(grid);
+    infoName.title = type === 'none' ? `Gridless, ${grid.size}px per square` : grid.enabled ? `${GRID_TYPE_LABELS[type]} grid ${grid.size}px${grid.snap ? ', snapping' : ''}` : 'Grid off';
   }
 
   if (!ctx.isGM()) {
@@ -165,6 +184,8 @@ export function init(ctx) {
 
   // --- grid (GM)
   const gridBody = ui.section('map', { id: 'grid', order: 40, title: 'Grid' });
+  const typeSel = el('select', { 'aria-label': 'Grid type' }, ...GRID_TYPES.map((t) => el('option', { value: t, text: GRID_TYPE_LABELS[t] })));
+  const sizeHint = el('small', { class: 'hint' });
   const enabled = el('input', { type: 'checkbox' });
   const snap = el('input', { type: 'checkbox' });
   const sizeRange = el('input', { type: 'range', min: 10, max: 400, step: 1 });
@@ -191,6 +212,10 @@ export function init(ctx) {
     }, 120);
   }
 
+  typeSel.addEventListener('change', () => {
+    sendGrid({ type: typeSel.value });
+    renderTypeHint();
+  });
   enabled.addEventListener('change', () => sendGrid({ enabled: enabled.checked }));
   snap.addEventListener('change', () => sendGrid({ snap: snap.checked }));
   sizeRange.addEventListener('input', () => {
@@ -208,9 +233,23 @@ export function init(ctx) {
   offX.addEventListener('change', () => sendGrid({ offsetX: r2(Number(offX.value) || 0) }));
   offY.addEventListener('change', () => sendGrid({ offsetY: r2(Number(offY.value) || 0) }));
 
+  const SIZE_HINTS = {
+    square: 'Match one square of your map image.',
+    'hex-pointy': 'Distance between neighbouring hex centres (one hex = 5 ft).',
+    'hex-flat': 'Distance between neighbouring hex centres (one hex = 5 ft).',
+    none: 'No grid: this many pixels count as one square (5 ft) for the ruler and templates.',
+  };
+  function renderTypeHint() {
+    const t = typeSel.value;
+    sizeHint.textContent = SIZE_HINTS[t] ?? SIZE_HINTS.square;
+    // Gridless scenes have nothing to show or snap to.
+    enabled.disabled = snap.disabled = t === 'none';
+  }
+
   gridBody.append(
+    ui.field('Grid type', typeSel, 'Square, hexes (rows or columns) or gridless (free movement).'),
     el('div', {}, el('label', { class: 'check' }, enabled, 'Show grid'), el('label', { class: 'check' }, snap, 'Snap tokens')),
-    ui.field('Cell size (px)', el('div', { class: 'inline grid-size' }, sizeRange, sizeNum), 'Match one square of your map image.'),
+    el('label', { class: 'field' }, el('span', { class: 'field-label', text: 'Cell size (px)' }), el('div', { class: 'inline grid-size' }, sizeRange, sizeNum), sizeHint),
     el('div', { class: 'inline' }, ui.field('Line opacity', opacity), ui.field('Color', color)),
     el('div', { class: 'inline' }, ui.field('Offset X', offX), ui.field('Offset Y', offY))
   );
@@ -218,6 +257,8 @@ export function init(ctx) {
   renderGrid = () => {
     if (Object.keys(pending).length) return; // don't fight the user's in-flight edits
     const gr = ctx.state.map.grid;
+    typeSel.value = gridType(gr);
+    renderTypeHint();
     enabled.checked = gr.enabled;
     snap.checked = gr.snap;
     sizeRange.value = gr.size;

@@ -109,6 +109,8 @@ export const typeLine = (m) => `${m.size} ${m.type}${m.subtype ? ` (${m.subtype}
 
 // ------------------------------------------------------------------ module
 
+import { snapTokenCenter } from './hex-geometry.js';
+
 export function init(ctx) {
   const { el, ui, socket, bus, board, api } = ctx;
   if (!ctx.isGM()) return; // the bestiary is GM prep material (and homebrew is secret)
@@ -585,12 +587,7 @@ export function init(ctx) {
   function snapCenter(x, y, cells) {
     const g = grid();
     if (!g.snap) return { x, y };
-    const r = (cells * g.size) / 2;
-    const step = cells < 1 ? g.size * cells : g.size;
-    return {
-      x: Math.round((x - r - (g.offsetX ?? 0)) / step) * step + (g.offsetX ?? 0) + r,
-      y: Math.round((y - r - (g.offsetY ?? 0)) / step) * step + (g.offsetY ?? 0) + r,
-    };
+    return snapTokenCenter(x, y, cells, g); // square / hex / gridless (F-035)
   }
 
   async function spawn(m, x, y) {

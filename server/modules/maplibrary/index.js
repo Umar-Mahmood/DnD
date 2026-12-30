@@ -617,6 +617,7 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     const g = d.grid && typeof d.grid === 'object' ? d.grid : {};
     const r2 = (v) => Math.round(v * 100) / 100;
     const grid = {
+      type: ['square', 'hex-pointy', 'hex-flat', 'none'].includes(g.type) ? g.type : 'square', // F-035
       enabled: g.enabled !== false, snap: g.snap !== false,
       size: r2(num(g.size, 10, 400, DEFAULT_GRID.size)), color: validate.cleanColor(g.color, DEFAULT_GRID.color),
       opacity: num(g.opacity, 0, 1, DEFAULT_GRID.opacity), offsetX: r2(num(g.offsetX, -400, 400, 0)), offsetY: r2(num(g.offsetY, -400, 400, 0)),

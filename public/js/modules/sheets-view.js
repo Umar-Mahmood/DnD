@@ -22,6 +22,11 @@ import {
   findClass,
   slotsFor,
   newId,
+  classesOf,
+  hitDicePools,
+  RECHARGES,
+  RECHARGE_LABELS,
+  LIMITS,
 } from './sheets-rules.js';
 
 const LEVEL_NAMES = ['Cantrips', '1st level', '2nd level', '3rd level', '4th level', '5th level', '6th level', '7th level', '8th level', '9th level'];
@@ -314,8 +319,34 @@ export function createSheetView(ctx, api) {
         { class: 'sh-inspiration', title: 'Inspiration' },
         check(['inspiration'], { title: 'Inspiration' }),
         el('span', { text: 'Inspiration' })
-      )
+      ),
+      (() => {
+        // Sheets v3: guided level-up (SRD class features, HP, slots, spells).
+        const b = el('button', { type: 'button', class: 'btn btn-sm btn-primary sh-levelup', text: 'Level up', title: 'Gain a level: hit points, class features, spells', onclick: () => api.levelUp?.() });
+        bind(b, () => (b.hidden = !editable() || !api.levelUp || data().level >= 20));
+        return b;
+      })()
     ),
+    (() => {
+      // Multiclass levels (Sheets v3) and concentration.
+      const line = el('div', { class: 'sh-heroline' });
+      const multi = el('span', { class: 'sh-multiclass', title: 'Class levels' });
+      const conc = el('span', { class: 'sh-conc', role: 'status' });
+      const concName = el('span');
+      const endConc = el('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', text: '✕', title: 'End concentration', 'aria-label': 'End concentration', onclick: () => api.endConcentration?.() });
+      conc.append(el('span', { class: 'sh-conc-label', text: 'Concentrating' }), concName, endConc);
+      line.append(multi, conc);
+      bind(line, () => {
+        const list = classesOf(data());
+        multi.textContent = list.length >= 2 ? list.map((c) => `${c.name} ${c.level}${c.subclass ? ` (${c.subclass})` : ''}`).join(' / ') : '';
+        multi.hidden = !multi.textContent;
+        concName.textContent = data().concentration;
+        conc.hidden = !data().concentration;
+        endConc.hidden = !editable();
+        line.hidden = multi.hidden && conc.hidden;
+      });
+      return line;
+    })(),
     el(
       'div',
       { class: 'sh-identity' },
@@ -495,7 +526,12 @@ export function createSheetView(ctx, api) {
       'div',
       { class: 'sh-hd-row' },
       el('span', { class: 'sh-hd-left' }, live(() => x.hitDiceLeft, 'strong'), live(() => ` / ${data().level}`, 'span')),
-      control(['hitDie'], { tag: 'select', cls: 'sh-hd-die', options: HIT_DICE.map((v) => ({ value: v, label: v })), label: 'Hit die' }),
+      (() => {
+        const sel = control(['hitDie'], { tag: 'select', cls: 'sh-hd-die', options: HIT_DICE.map((v) => ({ value: v, label: v })), label: 'Hit die' });
+        bind(sel, () => (sel.hidden = classesOf(data()).length >= 2));
+        return sel;
+      })(),
+      live(() => (classesOf(data()).length >= 2 ? hitDicePools(data()).map((p) => `${p.die} ${p.total - p.used}/${p.total}`).join(' · ') : ''), 'span', 'sh-hd-pools'),
       rollBtn(() => 'Spend', { kind: 'hitdie' }, { cls: 'sh-roll-wide', title: 'Roll a hit die + CON and heal that much', label: 'Spend a hit die' })
     ),
     el('label', { class: 'sh-mini' }, 'used ', num(['hitDiceUsed'], { cls: 'sh-tiny', attrs: { min: 0, max: 20 }, label: 'Hit dice used' }))
@@ -628,11 +664,68 @@ export function createSheetView(ctx, api) {
     attacksList
   );
 
+  // ------------------------------------------------ rests & resources (F-033)
+  function resourceRow(id) {
+    const path = (f) => ['resources', id, f];
+    const r = () => getPath(data(), ['resources', id]) ?? { name: '', max: 0, used: 0, recharge: 'long', die: '' };
+    const left = live(() => `${r().max - r().used}`, 'strong', 'sh-res-left');
+    const spend = el('button', { type: 'button', class: 'btn btn-sm btn-ghost sh-res-btn', text: '−', title: 'Use one', 'aria-label': 'Use one', onclick: () => r().used < r().max && api.set(path('used'), r().used + 1) });
+    const back = el('button', { type: 'button', class: 'btn btn-sm btn-ghost sh-res-btn', text: '+', title: 'Regain one', 'aria-label': 'Regain one', onclick: () => r().used > 0 && api.set(path('used'), r().used - 1) });
+    const pipBox = pips(() => r().max - r().used, () => (r().max <= 10 ? r().max : 0), (avail) => api.set(path('used'), r().max - avail), { cls: 'res', label: 'Use' });
+    const count = el('span', { class: 'sh-res-count' }, spend, left, live(() => ` / ${r().max}`, 'span'), back);
+    bind(count, () => {
+      count.hidden = r().max <= 10;
+      spend.disabled = back.disabled = !editable();
+    });
+    const details = el(
+      'div',
+      { class: 'sh-res-details', hidden: true },
+      control(path('name'), { cls: 'sh-res-name-in', attrs: { maxlength: 40 }, label: 'Resource name' }),
+      el('label', { class: 'sh-mini' }, 'max ', num(path('max'), { cls: 'sh-tiny', attrs: { min: 0, max: 999 }, label: 'Maximum' })),
+      control(path('recharge'), { tag: 'select', options: RECHARGES.map((v) => ({ value: v, label: RECHARGE_LABELS[v] })), label: 'Recharge' }),
+      el('label', { class: 'sh-mini' }, 'die ', control(path('die'), { cls: 'sh-tiny', attrs: { maxlength: 6, placeholder: 'd6' }, label: 'Die' })),
+      confirmBtn('Delete', 'Really delete?', () => api.ops([{ op: 'remove', path: ['resources'], id }]), 'btn btn-sm btn-ghost sh-del')
+    );
+    const edit = el('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm', text: '✎', title: 'Edit resource', 'aria-label': 'Edit resource', onclick: () => (details.hidden = !details.hidden) });
+    bind(edit, () => (edit.hidden = !editable()));
+    const rech = live(() => (r().recharge === 'short' ? 'SR' : r().recharge === 'long' ? 'LR' : ''), 'span', 'sh-res-recharge');
+    bind(rech, () => (rech.title = RECHARGE_LABELS[r().recharge] ?? ''));
+    return el(
+      'li',
+      { class: 'sh-res' },
+      el('div', { class: 'sh-res-main' }, live(() => `${r().name}${r().die ? ` (${r().die})` : ''}`, 'span', 'sh-res-name'), rech, pipBox, count, edit),
+      details
+    );
+  }
+  function resourcesBox() {
+    const add = el('button', {
+      type: 'button',
+      class: 'btn btn-sm btn-ghost',
+      text: '+ Tracker',
+      title: 'Track a limited-use feature (Ki, Rage, a magic item charge...)',
+      onclick: () => data().resources.length < LIMITS.resources && api.ops([{ op: 'add', path: ['resources'], item: { name: 'New resource', max: 1, recharge: 'long' } }]),
+    });
+    const shortBtn = el('button', { type: 'button', class: 'btn btn-sm btn-secondary', text: 'Short rest', title: 'Spend hit dice; short-rest features and Pact Magic come back', onclick: () => api.rest?.('short') });
+    const longBtn = el('button', { type: 'button', class: 'btn btn-sm btn-secondary', text: 'Long rest', title: 'Regain HP, half your hit dice, spell slots and features', onclick: () => api.rest?.('long') });
+    const buttons = el('div', { class: 'sh-rest-buttons' }, shortBtn, longBtn, add);
+    bind(buttons, () => {
+      buttons.hidden = !editable();
+      shortBtn.hidden = longBtn.hidden = !api.rest;
+    });
+    return el(
+      'div',
+      { class: 'sh-box sh-resources' },
+      el('h4', { class: 'sh-box-title', text: 'Resources & rests' }),
+      keyedList(el('ul', { class: 'sh-res-list' }), () => data().resources, resourceRow, 'No limited-use features tracked.'),
+      buttons
+    );
+  }
+
   const mainTab = el(
     'div',
     { class: 'sh-main' },
     el('div', { class: 'sh-col sh-col-left' }, abilities, saves),
-    el('div', { class: 'sh-col sh-col-mid' }, stats, hp, el('div', { class: 'sh-pair' }, hitDice, death), conditions, attacks),
+    el('div', { class: 'sh-col sh-col-mid' }, stats, hp, el('div', { class: 'sh-pair' }, hitDice, death), resourcesBox(), conditions, attacks),
     el('div', { class: 'sh-col sh-col-right' }, skills)
   );
 
@@ -702,11 +795,29 @@ export function createSheetView(ctx, api) {
     })()
   );
 
+  // Warlock Pact Magic (Sheets v3): all slots of one level, back on a short rest.
+  const pactBox = el(
+    'div',
+    { class: 'sh-box sh-pact' },
+    el('h4', { class: 'sh-box-title', text: 'Pact Magic', title: 'Warlock slots: all of one level, recovered on a short or long rest' }),
+    el(
+      'div',
+      { class: 'sh-slot' },
+      live(() => `${data().pact.level || '—'}`, 'span', 'sh-slot-level'),
+      pips(() => data().pact.max - data().pact.used, () => data().pact.max, (avail) => api.set(['pact', 'used'], data().pact.max - avail), { cls: 'slots pact', label: 'Pact slot' }),
+      el('label', { class: 'sh-mini' }, 'level ', num(['pact', 'level'], { cls: 'sh-tiny', attrs: { min: 0, max: 5 }, label: 'Pact slot level' })),
+      el('label', { class: 'sh-mini' }, 'max ', num(['pact', 'max'], { cls: 'sh-tiny', attrs: { min: 0, max: 4 }, label: 'Pact slots' }))
+    )
+  );
+  bind(pactBox, () => (pactBox.hidden = data().pact.max === 0 && !/warlock/i.test(classesOf(data()).map((c) => c.name).join(' '))));
+
   function spellRow(id) {
     const path = (f) => ['spells', id, f];
     const s = () => getPath(data(), ['spells', id]) ?? { level: 0 };
-    const cast = el('button', { type: 'button', class: 'btn btn-sm btn-ghost sh-cast', text: 'Cast', title: 'Spend a slot of this level' });
+    // Sheets v3: Cast opens the cast dialog (slot / upcast, attack or save, concentration).
+    const cast = el('button', { type: 'button', class: 'btn btn-sm btn-ghost sh-cast', text: 'Cast', title: 'Cast: spend a slot (choose the level), roll or ask for saves' });
     cast.addEventListener('click', () => {
+      if (api.cast) return void api.cast(id);
       const lvl = String(s().level);
       const slot = data().slots[lvl];
       if (!slot || slot.used >= slot.max) return api.toast(`No level ${lvl} slots left`, { type: 'error' });
@@ -714,8 +825,10 @@ export function createSheetView(ctx, api) {
       api.toast(`${s().name}: spent a level ${lvl} slot`);
     });
     bind(cast, () => {
-      cast.hidden = s().level === 0 || !editable();
+      cast.hidden = (s().level === 0 && !s().srd && !s().attack && !s().roll) || !editable();
     });
+    const info = el('button', { type: 'button', class: 'btn btn-ghost btn-icon btn-sm sh-spell-info', text: 'i', title: 'Spell description', 'aria-label': 'Spell description', onclick: () => api.spellInfo?.(s().srd) });
+    bind(info, () => (info.hidden = !s().srd || !api.spellInfo));
     const atk = rollBtn(() => (x.spellAttack === null ? 'Atk' : `Atk ${fmtMod(x.spellAttack)}`), { kind: 'spellattack', key: id }, { cls: 'sh-spell-atk', label: 'Spell attack roll' });
     bind(atk, () => (atk.hidden = !s().attack));
     const rollDice = rollBtn(() => s().roll || '', (ev) => ({ kind: 'spell', key: id, crit: ev.shiftKey, mode: 'normal' }), {
@@ -746,9 +859,9 @@ export function createSheetView(ctx, api) {
     });
     const tags = el('span', { class: 'sh-spell-tags' });
     bind(tags, () => {
-      const t = [s().ritual ? 'R' : '', s().concentration ? 'C' : ''].filter(Boolean).join(' ');
+      const t = [s().always ? 'A' : '', s().ritual ? 'R' : '', s().concentration ? 'C' : ''].filter(Boolean).join(' ');
       if (tags.textContent !== t) tags.textContent = t;
-      tags.title = [s().ritual ? 'Ritual' : '', s().concentration ? 'Concentration' : ''].filter(Boolean).join(', ');
+      tags.title = [s().always ? `Always prepared${s().source ? ` (${s().source})` : ''}` : '', s().ritual ? 'Ritual' : '', s().concentration ? 'Concentration' : ''].filter(Boolean).join(', ');
     });
     const notes = live(() => s().notes || '', 'span', 'sh-spell-notes');
     return el(
@@ -761,6 +874,7 @@ export function createSheetView(ctx, api) {
         control(path('name'), { cls: 'sh-spell-name', attrs: { maxlength: 60 }, label: 'Spell name' }),
         tags,
         notes,
+        info,
         atk,
         rollDice,
         cast,
@@ -794,10 +908,14 @@ export function createSheetView(ctx, api) {
     newSpellName.focus();
   };
   newSpellName.addEventListener('keydown', (ev) => ev.key === 'Enter' && addSpell());
-  const spellAdder = el('div', { class: 'sh-adder' }, newSpellLevel, newSpellName, el('button', { type: 'button', class: 'btn btn-sm btn-secondary', text: '+ Spell', onclick: addSpell }));
-  bind(spellAdder, () => (spellAdder.hidden = !editable()));
+  const browseBtn = el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: 'Browse SRD spells', title: 'Search the SRD 5.1 spell list and add spells (B)', onclick: () => api.browse?.() });
+  const spellAdder = el('div', { class: 'sh-adder' }, browseBtn, newSpellLevel, newSpellName, el('button', { type: 'button', class: 'btn btn-sm btn-secondary', text: '+ Custom', onclick: addSpell }));
+  bind(spellAdder, () => {
+    spellAdder.hidden = !editable();
+    browseBtn.hidden = !api.browse;
+  });
 
-  const spellsTab = el('div', { class: 'sh-spellstab' }, spellHead, slotsBox, el('div', { class: 'sh-box' }, el('h4', { class: 'sh-box-title', text: 'Spells' }), spellAdder, spellsEmpty, spellGroups));
+  const spellsTab = el('div', { class: 'sh-spellstab' }, spellHead, slotsBox, pactBox, el('div', { class: 'sh-box' }, el('h4', { class: 'sh-box-title', text: 'Spells' }), spellAdder, spellsEmpty, spellGroups));
 
   // -------------------------------------------------------- inventory tab
   const currency = el(
@@ -853,9 +971,26 @@ export function createSheetView(ctx, api) {
   // ------------------------------------------------------- features tab
   const area = (path, title, placeholder, rows) =>
     el('label', { class: 'sh-box sh-area' }, el('h4', { class: 'sh-box-title', text: title }), control(path, { tag: 'textarea', cls: 'sh-textarea', attrs: { rows, placeholder, maxlength: path[0] === 'proficiencies' ? 4000 : 12000 }, label: title }));
+  // SRD features & traits (Sheets v3: added by the builder and level-up).
+  function featureRow(id) {
+    const f = () => getPath(data(), ['featureList', id]) ?? { name: '', text: '' };
+    const body = live(() => f().text, 'div', 'sh-feature-text');
+    const head = el('summary', { class: 'sh-feature-head' }, live(() => f().name, 'strong'), live(() => (f().source ? ` · ${f().source}` : ''), 'span', 'sh-feature-src'));
+    const del = confirmBtn('Remove', 'Really remove?', () => api.ops([{ op: 'remove', path: ['featureList'], id }]), 'btn btn-sm btn-ghost sh-del');
+    bind(del, () => (del.hidden = !editable()));
+    return el('li', { class: 'sh-feature' }, el('details', {}, head, body, del));
+  }
+  const featureCards = el(
+    'div',
+    { class: 'sh-box sh-features' },
+    el('h4', { class: 'sh-box-title', text: 'Class features & traits (SRD)' }),
+    keyedList(el('ul', { class: 'sh-feature-list' }), () => data().featureList, featureRow)
+  );
+  bind(featureCards, () => (featureCards.hidden = data().featureList.length === 0));
   const featuresTab = el(
     'div',
     { class: 'sh-feattab' },
+    featureCards,
     area(['features'], 'Features & traits', 'Class features, species traits, feats…', 12),
     area(['proficiencies'], 'Proficiencies & languages', 'Armor, weapons, tools, languages…', 5),
     area(['notes'], 'Notes', 'Backstory, allies, quests, anything else…', 10)

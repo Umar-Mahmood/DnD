@@ -5,7 +5,7 @@
 //   journal pins) is saved as a prefab in your library (account, else this
 //   browser: same device token as the map library).
 // - Prefab library window: sketches, counts, source attribution; Stamp shows
-//   a ghost that follows the pointer: R / Shift+R turn it 90°, Alt places
+//   a ghost that follows the pointer: R / Shift+R turn it 90° (60° on hex scenes), Alt places
 //   off-grid, click places (Shift+click keeps stamping), Esc cancels. The last
 //   stamp can be undone.
 // - Content packs: export a curated .rhpack (licence + attribution), import a
@@ -13,6 +13,7 @@
 //   rename / skip / replace per item; the built-in "Roadside Encounters".
 
 import { store } from '../core/store.js';
+import { isHex } from './hex-geometry.js';
 import { LICENSES, KINDS, KIND_INFO, transformPrefab, placement, countsLabel, packFileName } from './packs-logic.js';
 
 const DEVICE_KEY = 'rollhaven:maplibrary:device'; // shared with the map library: one guest library per browser
@@ -456,7 +457,7 @@ export function init(ctx) {
     if (!stamping) return;
     ui.clear(stampBanner).append(
       el('span', { text: 'Stamping ' }), el('strong', { text: stamping.name }),
-      el('span', { class: 'pk-meta', text: ` · ${rot * 90}° · click to place (Shift: keep going, Alt: off-grid) ` }),
+      el('span', { class: 'pk-meta', text: ` · ${rot * rotDeg()}° · click to place (Shift: keep going, Alt: off-grid) ` }),
       btn('⟲', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }),
       btn('⟳', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }),
       btn('Cancel', { onclick: () => stopStamp() })
@@ -484,8 +485,11 @@ export function init(ctx) {
     bus.emit('board:tool', { id: 'packs-stamp', active: false });
     board.requestRender('packs-stamp');
   }
+  // Hex scenes turn in 60° steps (F-035), the rest in quarter turns.
+  const rotDeg = () => (isHex(grid()) ? 60 : 90);
   function turn(d) {
-    rot = (((rot + d) % 4) + 4) % 4;
+    const n = 360 / rotDeg();
+    rot = (((rot + d) % n) + n) % n;
     renderStampBanner();
     board.requestRender('packs-stamp');
   }

@@ -14,10 +14,12 @@
 //     Shift on damage = critical. Initiative goes into the tracker when the
 //     token is in combat.
 // Server events: sheetlink:link, sheetlink:unlink; receives sheetlink:state { links, ac }.
-// Shared hook: ctx.state.sheetLinks = { sheetOf(tokenId), tokensOf(sheetId), acOf(tokenId), openMenu(tokenId) }.
+// Shared hook: ctx.state.sheetLinks = { sheetOf(tokenId), tokensOf(sheetId), acOf(tokenId), openMenu(tokenId), place(sheetId, x, y) }.
 
 const DRAG_TYPE = 'application/x-rollhaven-sheet';
 const DBL_SELECT_MS = 700;
+
+import { snapTokenCenter } from './hex-geometry.js';
 
 export function init(ctx) {
   const { el, ui, socket, bus, board } = ctx;
@@ -91,6 +93,7 @@ export function init(ctx) {
     tokensOf: (sheetId) => [...links].filter(([, s]) => s === sheetId).map(([t]) => t),
     acOf: (tokenId) => acs.get(tokenId) ?? null,
     openMenu: (tokenId) => openMenu(tokenId),
+    place: (sheetId, x, y) => placeLinked(sheetId, x, y), // Sheets v3 builder: "place a linked token"
   };
 
   // ---------------------------------------------------------- requests
@@ -236,12 +239,7 @@ export function init(ctx) {
   function snapPoint(size, x, y) {
     const g = grid();
     if (!g.snap) return { x, y };
-    const r = (size * g.size) / 2;
-    const step = size < 1 ? g.size * size : g.size;
-    return {
-      x: Math.round((x - r - g.offsetX) / step) * step + g.offsetX + r,
-      y: Math.round((y - r - g.offsetY) / step) * step + g.offsetY + r,
-    };
+    return snapTokenCenter(x, y, size, g); // square / hex / gridless (F-035)
   }
 
   /** Place a new token for a sheet and link it. */
