@@ -4,6 +4,7 @@ import { store } from './core/store.js';
 import { createApi } from './core/api.js';
 import { el, clear } from './core/dom.js';
 import { mountLanding as mountAccounts } from './modules/accounts.js';
+import { mountLanding as mountSchedule } from './modules/schedule-landing.js';
 
 const api = createApi();
 const $ = (sel) => document.querySelector(sel);
@@ -235,7 +236,7 @@ function renderRecent() {
     list.append(
       el(
         'li',
-        {},
+        { 'data-room': r.code },
         el(
           'a',
           { class: 'recent-item', href: `/table.html?room=${encodeURIComponent(r.code)}` },
@@ -268,3 +269,6 @@ renderRecent();
 
 // Optional accounts (F-013): sign-in button, "My tables", settings.
 mountAccounts().catch(() => {});
+
+// Next session on the table lists (F-047).
+mountSchedule();

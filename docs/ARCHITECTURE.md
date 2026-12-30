@@ -288,7 +288,7 @@ never delete one.
   never deleted.
 - **Never swept:** the data dir itself, `backups/` (snapshot zips are managed by
   the backup module and removed on `room:deleted`), and any unregistered folder.
-  Registered today: `uploads` (core), `handouts`, `audio`, `maplibrary` (F-020 blobs).
+  Registered today: `uploads` (core), `handouts`, `audio`, `maplibrary` (F-020 blobs), `packs` (F-051 prefab portraits).
 - **Room deleted:** the files the room's data mentioned (`room:deleted.files`)
   are deleted right away (no grace period) if no other room references them.
 - **Usage:** `housekeeping:usage` (GM) returns `{ files, bytes, dirs: { uploads, handouts, audio } }`
@@ -575,6 +575,10 @@ shown as final).
 - **Modules:** nothing to do. If you keep per-player GM-only caches, listen to `player:role`.
   Don't treat "has a seat in room_players" as "may join": bans keep the seat.
 - **Backup:** policy + bans mapped with `ids.player`; never invite tokens, IP hashes or account ids.
+
+## Prefabs & content packs (F-051)
+
+Module `packs` (order 190). Like the map library it is per-**owner** (`a:<accountId>` or `d:<sha256(X-Library-Device)>`, the same device token), so it has no room state and no backup contributor. A prefab is plain data relative to a grid-intersection anchor (format in `server/modules/packs/prefab.js`; placement maths — quarter-turn rotation, snapping, scaling by target/source cell size — in the shared pure `public/js/modules/packs-logic.js`, used for the client's ghost too). **Stamping never writes another module's state**: it calls that module's handler with `rooms.invoke` or its trusted service, so validation, limits, broadcasts and fresh ids all come from the owner. A module that adds new per-scene objects and wants them in prefabs extends `capture()` / `stamp()` / `cleanPrefab()` there. Packs (`.rhpack`, `pack.js`) reuse backup's `zip.js`; `readPack()` re-validates everything and file refs must match their content hash and sniff as images. Imports of room content go through `compendium:homebrew:save`, `encounter:save`, `journal:create`/`update`, `handouts:create`/`update` + `services.handouts.setImage`, `gen:fav:add`; maps through `services.maplibrary.importItem` (it owns the cleaning of its format).
 
 ## Procedural dungeons (F-057)
 

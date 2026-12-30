@@ -81,7 +81,7 @@ In-progress items first, then todo by rank, then shipped.
 | 35 | F-050 | Combat log & encounter replay | M | `combatlog` | F-002, F-001 | done |
 | 36 | F-034 | Session log export & recap | S | `logexport` | foundation | todo |
 | 37 | F-039 | Focus/theater mode & themes | S | `theme` | foundation | todo |
-| 38 | F-051 | Prefabs & content packs | M | `prefabs` | F-036, F-009 | todo |
+| 38 | F-051 | Prefabs & content packs | M | `packs` | F-036, F-009 | done |
 | 39 | F-038 | Safety tools & moderation | S | `safety` | foundation | todo |
 | 40 | F-025 | Token art tools (auto-crop/ring) | S | `tokenart` | foundation | todo |
 | 41 | F-032 | Token auras & vision radius | S | `auras` | foundation | todo |
@@ -374,7 +374,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** While combat runs, record a timeline per round/turn: token positions (sampled at turn end), HP changes with source, conditions applied/removed, rolls (respecting each roll's visibility). After combat: summary (damage dealt/taken per combatant, crits, KOs, MVP) postable to chat or journal; "Replay" scrubber re-plays token movement and HP on the board for the GM and (public events only) players. Stored per scene, max 50 encounters per room. Hidden/GM-only events never enter a player's replay (test).
 **Deps:** F-002, F-001; enriches F-034.
 
-### F-051 Prefabs & content packs (share scenes, encounters, monsters) — M — `prefabs` — todo
+### F-051 Prefabs & content packs (share scenes, encounters, monsters) — M — `packs` — done
 **Why:** Reusable prep is how GMs save hours, and sharing it builds a community. This promotes the "Homebrew workshop" idea in a scoped, licence-safe form.
 **AC:** Save as prefab: a token group (with HP, conditions, sheet link templates), a full scene (map, grid, walls, fog, tokens, notes), an encounter (F-016), a homebrew monster, a random table. Prefabs live in a personal library (F-013 account or browser-local for guests) and can be exported/imported as a versioned `.rollhaven-pack` (zip: JSON + images). Import validates against each module's schema and image magic bytes, and every pack carries an author + licence field (CC-BY/CC0/personal); packs containing SRD data keep the SRD attribution. No public marketplace in this item.
 **Deps:** F-036 (same serialisation), F-009.

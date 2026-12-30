@@ -578,7 +578,7 @@ export function init(ctx) {
 
   board.addLayer({
     id: 'packs-stamp',
-    z: 96,
+    z: 94, // tool overlays: wall tool 88, encounter deploy 95, cinematic 96
     pointerDown(e) {
       if (!stamping || e.button !== 0) return null;
       e.event.preventDefault?.();

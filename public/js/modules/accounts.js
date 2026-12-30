@@ -242,7 +242,7 @@ export async function mountLanding() {
       list.append(
         el(
           'li',
-          {},
+          { 'data-room': t.code, 'data-player': t.playerId },
           el(
             'button',
             { class: 'recent-item account-open', type: 'button', title: `Open ${t.name} as ${t.playerName}`, onclick: (ev) => openTable(t, ev.currentTarget) },

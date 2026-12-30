@@ -1,0 +1,38 @@
+/* Session scheduling (F-047): header chip + "Next session" in the Players tab. */
+.sched-chip { flex: none; font: inherit; font-size: 0.72rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-gold, var(--gold-lo)); background: rgba(212, 169, 55, 0.08); color: var(--gold-hi); cursor: pointer; white-space: nowrap; }
+.sched-chip:hover { background: rgba(212, 169, 55, 0.16); }
+.sched-chip.soon { border-color: var(--gold-hi); }
+.sched-chip.live { color: var(--emerald); border-color: var(--emerald); background: rgba(80, 180, 120, 0.1); }
+@media (max-width: 720px) { .sched-chip { display: none; } }
+.schedule .sched-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--panel-2); }
+.schedule .sched-title { font-family: var(--font-display); font-size: 1rem; color: var(--gold-hi); margin-bottom: 2px; }
+.schedule .sched-when { font-size: 0.85rem; }
+.schedule .sched-meta, .schedule .sched-tz, .schedule .sched-tally { font-size: 0.75rem; margin-top: 2px; }
+.schedule .sched-note { font-size: 0.8rem; margin: 6px 0 0; white-space: pre-wrap; }
+.schedule .sched-rsvp { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.schedule .sched-label { font-size: 0.8rem; color: var(--text-dim); }
+.schedule .sched-votes { display: inline-flex; gap: 4px; }
+.schedule .sched-vote { min-width: 52px; border: 1px solid var(--line); background: transparent; color: var(--text-dim); }
+.schedule .sched-vote.on.sched-yes { background: rgba(80, 180, 120, 0.25); border-color: var(--emerald); color: var(--text); }
+.schedule .sched-vote.on.sched-maybe { background: rgba(212, 169, 55, 0.22); border-color: var(--gold); color: var(--text); }
+.schedule .sched-vote.on.sched-no { background: rgba(180, 60, 60, 0.25); border-color: var(--crimson-hi); color: var(--text); }
+.schedule .sched-people { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 6px 0 0; }
+.schedule .sched-people li { font-size: 0.72rem; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.schedule .sched-people li.sched-yes { border-color: var(--emerald); }
+.schedule .sched-people li.sched-maybe { border-color: var(--gold); border-style: dashed; }
+.schedule .sched-people li.sched-no { color: var(--text-faint); text-decoration: line-through; }
+.schedule .sched-cal, .schedule .sched-gm { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.schedule .sched-options { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 8px; }
+.schedule .sched-option { border-top: 1px solid var(--line); padding-top: 6px; display: grid; gap: 4px; justify-items: start; }
+.schedule .sched-form { display: grid; gap: 6px; border: 1px solid var(--gold-lo); border-radius: 8px; padding: 8px 10px; margin-top: 6px; }
+.schedule .sched-field { display: grid; gap: 2px; font-size: 0.75rem; color: var(--text-dim); flex: 1; }
+.schedule .sched-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.schedule .sched-dates { display: grid; gap: 4px; }
+.schedule .sched-date { display: flex; gap: 4px; }
+.schedule .sched-date .input { flex: 1; min-width: 0; }
+.schedule .sched-check { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; }
+.schedule .sched-check input { width: 16px; height: 16px; margin: 0; }
+.schedule .sched-empty { font-size: 0.85rem; margin: 0 0 8px; }
+/* Landing page: next session on recent tables / My tables. */
+.recent-meta .tag-next { color: #bfe3cc; border-color: rgba(80, 180, 120, 0.6); text-transform: none; letter-spacing: 0; }
+.recent-meta .tag-next.soon { color: #fff2c4; border-color: var(--gold-hi); }

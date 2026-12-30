@@ -1,0 +1,17 @@
+/* Discord webhooks (F-059): GM section in the Players tab. */
+.webhooks .webhooks-hint { font-size: 0.8rem; margin: 0 0 8px; }
+.webhooks .webhooks-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.webhooks .webhooks-row .input { flex: 1; min-width: 0; }
+.webhooks .webhooks-mask { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-dim); }
+.webhooks .tag { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; border: 1px solid var(--line); }
+.webhooks .tag-live { color: var(--emerald); border-color: var(--emerald); }
+.webhooks .webhooks-off { color: var(--text-faint); }
+.webhooks .webhooks-warn { margin: 0 0 6px; font-size: 0.8rem; color: var(--crimson-hi); }
+.webhooks .webhooks-meta { margin: 0 0 8px; font-size: 0.75rem; }
+.webhooks .webhooks-replace { margin: 4px 0 8px; font-size: 0.8rem; }
+.webhooks .webhooks-replace summary { cursor: pointer; color: var(--text-dim); margin-bottom: 6px; }
+.webhooks .webhooks-events { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px 8px; margin: 6px 0 8px; }
+.webhooks .webhooks-events legend { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-hi); padding: 0 4px; }
+.webhooks .webhooks-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; padding: 2px 0; cursor: pointer; }
+.webhooks .webhooks-check input { width: 16px; height: 16px; margin: 0; flex: none; }
+.webhooks .webhooks-recap h4 { margin: 8px 0 4px; font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-hi); }
