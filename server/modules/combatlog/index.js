@@ -746,6 +746,10 @@ export function register({ db, rooms, services, events, validate, UserError, log
     async import(ctx, data, ids) {
       const list = Array.isArray(data?.encounters) ? data.encounters.slice(0, MAX) : [];
       let skipped = 0;
+      // QA2: at most ONE encounter may stay open (the newest), and only when the
+      // restored initiative tracker is still running; any other "open" one (a
+      // hostile or inconsistent archive) is closed, or a later fight would resume it.
+      const restored = [];
       for (const raw of list) {
         try {
           const enc = await sanitizeEncounter(ctx, raw, ids);
@@ -753,6 +757,17 @@ export function register({ db, rooms, services, events, validate, UserError, log
             skipped++;
             continue;
           }
+          restored.push(enc);
+        } catch (err) {
+          skipped++;
+          ctx.log?.warn?.('[combatlog] import skipped an encounter', err);
+        }
+      }
+      const running = !!ctx.rooms.getState(ctx.code, 'initiative', null)?.active;
+      const open = restored.filter((e) => e.endedAt === null).sort((a, b) => b.startedAt - a.startedAt);
+      for (const enc of open.slice(running ? 1 : 0)) enc.endedAt = enc.events.at(-1)?.t ?? enc.startedAt;
+      for (const enc of restored) {
+        try {
           write(ctx.code, enc);
         } catch (err) {
           skipped++;
@@ -803,7 +818,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
     const events = [];
     for (const e of raw.events.slice(0, LIMITS.events)) {
       if (!e || typeof e !== 'object' || !KIND_SET.has(e.k)) continue;
-      const o = { i: events.length, t: num(e.t, 0, 1e15) ?? 0, r: num(e.r, 0, 9999) ?? 0, k: e.k };
+      const o = { i: events.length, t: num(e.t, 0, Date.now()) ?? 0, r: num(e.r, 0, 9999) ?? 0, k: e.k };
       for (const f of TOKEN_FIELDS) if (e[f] !== undefined && e[f] !== null) o[f] = tok(e[f]);
       for (const [f, n] of Object.entries(STR_FIELDS)) if (typeof e[f] === 'string') o[f] = clip(e[f], n);
       for (const f of BOOL_FIELDS) if (typeof e[f] === 'boolean') o[f] = e[f];
@@ -829,9 +844,9 @@ export function register({ db, rooms, services, events, validate, UserError, log
         }
         toks.push(o);
       }
-      frames.push({ i: num(f.i, -1, LIMITS.events) ?? 0, r: num(f.r, 0, 9999) ?? 0, t: num(f.t, 0, 1e15) ?? 0, turn: f.turn ? tok(f.turn) : null, turnSeen: plist(f.turnSeen), toks });
+      frames.push({ i: num(f.i, -1, LIMITS.events) ?? 0, r: num(f.r, 0, 9999) ?? 0, t: num(f.t, 0, Date.now()) ?? 0, turn: f.turn ? tok(f.turn) : null, turnSeen: plist(f.turnSeen), toks });
     }
-    const startedAt = num(raw.startedAt, 0, 1e15) ?? Date.now();
+    const startedAt = num(raw.startedAt, 0, Date.now()) ?? Date.now();
     return {
       id: newId(),
       v: 1,
@@ -839,7 +854,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
       mapId: typeof raw.mapId === 'string' ? (ids.get('map', raw.mapId) ?? null) : null,
       startedAt,
       // A fight that was running at export stays open: the restored tracker is still active and resumes it.
-      endedAt: raw.endedAt === null || raw.endedAt === undefined ? null : (num(raw.endedAt, 0, 1e15) ?? startedAt),
+      endedAt: raw.endedAt === null || raw.endedAt === undefined ? null : (num(raw.endedAt, startedAt, Date.now()) ?? startedAt),
       shared: raw.shared === true,
       truncated: raw.truncated === true,
       tokens,

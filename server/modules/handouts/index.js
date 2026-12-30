@@ -330,6 +330,30 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     if (h) rooms.emitToGM(room.code, 'handouts:upsert', { handout: view(h, { role: 'gm' }), reason: 'updated' });
   });
 
+  /** Store `buffer` (magic-byte checked) as handout `id`'s image; { w, h } are optional pixel dimensions. */
+  async function setImage(code, id, buffer, dims = {}) {
+    const h = find(code, id);
+    if (!Buffer.isBuffer(buffer) || !buffer.length) throw new UserError('No file uploaded');
+    if (buffer.length > MAX_IMAGE_BYTES) throw new UserError('Image too large', 413);
+    const kind = sniffImage(buffer);
+    if (!kind) throw new UserError('Only PNG, JPEG and WebP images are allowed', 415);
+    const file = `${crypto.randomBytes(18).toString('base64url')}.${kind.ext}`;
+    await fs.promises.writeFile(path.join(imageDir, file), buffer, { flag: 'wx' });
+    // The handout may have been deleted while the file was being written.
+    if (all(code).get(h.id) !== h) {
+      deleteImage(file);
+      throw new UserError('Handout not found', 404);
+    }
+    const old = h.image?.file;
+    const w = validate.clampInt(dims.w, 0, 20000, { fallback: 0 }) || null;
+    const hgt = validate.clampInt(dims.h, 0, 20000, { fallback: 0 }) || null;
+    h.image = { file, rev: (h.image?.rev ?? 0) + 1, w, h: hgt, bytes: buffer.length };
+    touch(code, h, { content: true });
+    deleteImage(old);
+    broadcast(code, h, 'updated');
+    return h;
+  }
+
   // ---------------------------------------------------------------- HTTP
   const imageRoute = '/api/rooms/:code/handouts/:id/image';
 
@@ -338,25 +362,8 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     next();
   }, uploads.single({ field: 'file', maxBytes: MAX_IMAGE_BYTES }), async (req, res, next) => {
     try {
-      const code = req.room.code;
-      const h = find(code, req.params.id);
       if (!req.file?.buffer?.length) throw new UserError('No file uploaded');
-      const kind = sniffImage(req.file.buffer);
-      if (!kind) throw new UserError('Only PNG, JPEG and WebP images are allowed', 415);
-      const file = `${crypto.randomBytes(18).toString('base64url')}.${kind.ext}`;
-      await fs.promises.writeFile(path.join(imageDir, file), req.file.buffer, { flag: 'wx' });
-      // The handout may have been deleted while the file was being written.
-      if (all(code).get(h.id) !== h) {
-        deleteImage(file);
-        throw new UserError('Handout not found', 404);
-      }
-      const old = h.image?.file;
-      const w = validate.clampInt(req.body?.w, 0, 20000, { fallback: 0 }) || null;
-      const hgt = validate.clampInt(req.body?.h, 0, 20000, { fallback: 0 }) || null;
-      h.image = { file, rev: (h.image?.rev ?? 0) + 1, w, h: hgt, bytes: req.file.buffer.length };
-      touch(code, h, { content: true });
-      deleteImage(old);
-      broadcast(code, h, 'updated');
+      const h = await setImage(req.room.code, req.params.id, req.file.buffer, req.body ?? {});
       res.status(201).json({ ok: true, handout: view(h, req.player) });
     } catch (err) {
       next(err);
@@ -410,5 +417,9 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
       return h ? structuredClone(h) : null;
     },
     canView: (code, id, player) => canView(all(code).get(id), player),
+    /** Trusted (F-051 content packs): set a handout's image from a buffer (magic-byte checked). */
+    setImage: async (code, id, buffer, dims) => view(await setImage(code, id, buffer, dims), { role: 'gm' }),
+    /** Absolute path of a stored handout image file name, or null. */
+    imagePath: (file) => (typeof file === 'string' ? imagePath(file) : null),
   };
 }

@@ -96,13 +96,20 @@ async function main() {
   // Seat link (F-036 backup restore): /table.html?room=CODE#key=... resumes an imported
   // player's identity. The key lives in the fragment, so it is never sent in a request.
   const seatKey = spectating ? null : new URLSearchParams(location.hash.slice(1)).get('key');
+  // QA2: a seat link resumes a named seat, so don't ask for a name (and don't rename the
+  // seat to this device's name): join with no name, keep the seat's own.
+  let seatName = null;
+  let seatLink = false;
   if (seatKey !== null) {
-    if (/^[A-Za-z0-9_-]{16,128}$/.test(seatKey)) store.setKey(code, seatKey);
+    if (/^[A-Za-z0-9_-]{16,128}$/.test(seatKey)) {
+      store.setKey(code, seatKey);
+      seatLink = true;
+    }
     history.replaceState(null, '', `${location.pathname}${location.search}`);
   }
 
   let name = store.getName();
-  if (!name && !spectating) {
+  if (!name && !spectating && !seatLink) {
     name = await askName();
     store.setName(name);
   }
@@ -177,12 +184,19 @@ async function main() {
     if (waiting) return;
     setStatus('joining');
     let res;
-    const joinName = store.getName() || name;
+    const joinName = seatLink ? (seatName ?? '') : store.getName() || name;
     try {
       res = spectating
         ? await socket.request('spectator:join', { token: watchToken })
         : await socket.request('room:join', { code, name: joinName, key: store.getKey(code), invite: invite ?? undefined, approval: approval ?? undefined });
     } catch (err) {
+      if (seatLink && !seatName && (err.code === 'approval_required' || /name/i.test(err.message))) {
+        // The seat link's key no longer works (the GM issued a new one): join as a newcomer.
+        seatLink = false;
+        name = store.getName() || (await askName());
+        store.setName(name);
+        return joinRoom();
+      }
       if (err.code === 'approval_required') {
         waiting = true;
         setStatus('connecting', 'Waiting for the GM…');
@@ -219,6 +233,10 @@ async function main() {
       return;
     }
     if (res.key) store.setKey(code, res.key);
+    if (seatLink && !seatName) {
+      seatName = res.me.name; // reconnects keep the seat's name
+      if (!store.getName()) store.setName(seatName);
+    }
     invite = null;
     approval = null;
     ctx.room = res.room;

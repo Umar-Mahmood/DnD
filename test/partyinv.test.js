@@ -20,8 +20,8 @@ const quiet = { log() {}, info() {}, warn() {}, error() {} };
 
 test('coins: SRD exchange rates, consolidate, exchange', () => {
   assert.equal(coinValueCp({ cp: 1, sp: 1, ep: 1, gp: 1, pp: 1 }), 1 + 10 + 50 + 100 + 1000);
-  assert.deepEqual(consolidate({ cp: 1234, sp: 0, ep: 3, gp: 0, pp: 0 }), { cp: 4, sp: 3, ep: 0, gp: 3, pp: 1 });
-  assert.deepEqual(consolidate({ cp: 150, sp: 0, ep: 0, gp: 0, pp: 0 }, { ep: true }), { cp: 0, sp: 0, ep: 3, gp: 0, pp: 0 });
+  assert.deepEqual(consolidate({ cp: 1234, sp: 0, ep: 3, gp: 0, pp: 0 }), { cp: 4, sp: 8, ep: 0, gp: 3, pp: 1 });
+  assert.deepEqual(consolidate({ cp: 150, sp: 0, ep: 0, gp: 0, pp: 0 }, { ep: true }), { cp: 0, sp: 0, ep: 1, gp: 1, pp: 0 });
   assert.deepEqual(consolidate({ cp: 0, sp: 0, ep: 0, gp: 25, pp: 0 }, { pp: false }), { cp: 0, sp: 0, ep: 0, gp: 25, pp: 0 });
   assert.deepEqual(exchange('gp', 'sp', 3), { cp: 0, sp: 30, ep: 0, gp: -3, pp: 0 });
   assert.deepEqual(exchange('ep', 'gp', 4), { cp: 0, sp: 0, ep: -4, gp: 2, pp: 0 });
@@ -303,15 +303,16 @@ test('hidden and unidentified items never leak to players or spectators', async 
   await ok(gm, 'partyinv:loot', { text: '1x Hidden Wand of Wonder', hidden: true });
 
   // Spectator view too.
-  const { token } = await ok(gm, 'spectator:link', {}).catch(() => ({}));
-  let spec = null;
-  if (token) {
-    spec = await client();
-    await request(spec, 'spectator:join', { token });
-  }
+  const { invite } = await ok(gm, 'spectator:invite:create', {});
+  const spec = await client();
+  const sj = await request(spec, 'spectator:join', { token: invite.token });
+  assert.equal(sj.ok, true, sj.error);
+  const specSeen = record(spec);
+  await request(spec, 'room:sync');
 
   const views = [await state(alice.s)];
-  if (spec) views.push((await request(spec, 'partyinv:get')).state);
+  views.push((await request(spec, 'partyinv:get')).state);
+  views.push(specSeen.find((e) => e.event === 'partyinv:state').data);
   for (const st of views) {
     const blob = JSON.stringify(st);
     for (const secret of ['Secret Crown', 'very evil', 'Potion of Poison', 'deadly', 'potion-of-poison', 'Wand of Wonder', hidden.id]) assert.ok(!blob.includes(secret), `leaked ${secret}`);

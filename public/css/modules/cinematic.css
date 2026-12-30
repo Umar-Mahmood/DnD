@@ -1,0 +1,57 @@
+/* Cinematic mode (F-055). The picture is drawn on the board layer 'cinematic'; this file hides the
+   table chrome while one plays and styles the GM editor. */
+
+/* While playing: board UI hidden, the board fills the window. */
+body.cine-on .topbar,
+body.cine-on .side-panel,
+body.cine-on [data-floating-window],
+body.cine-on .toasts,
+body.cine-on #board > :not(canvas) { display: none !important; }
+body.cine-on .table-layout { height: 100dvh; }
+body.cine-on .board-canvas { cursor: none; }
+
+.cine-shield {
+  position: fixed; inset: 0; z-index: 1250; /* above floating windows and toasts, below the onboarding tour */
+  background: transparent; touch-action: none;
+}
+.cine-shield[hidden] { display: none; }
+.cine-skip {
+  position: absolute; right: 18px; bottom: 18px;
+  background: rgba(10, 8, 6, 0.55); border-color: rgba(212, 169, 55, 0.35); color: var(--parchment, #ece1c8);
+  opacity: 0.55; transition: opacity 0.2s;
+}
+.cine-skip:hover, .cine-skip:focus-visible { opacity: 1; }
+.cine-skip[hidden] { display: none; }
+.cine-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- GM panel */
+.cine-empty { font-size: 0.86rem; font-style: italic; }
+.cine-status { margin-bottom: 10px; padding: 8px 10px; border: 1px solid rgba(212, 169, 55, 0.4); border-radius: 8px; background: rgba(212, 169, 55, 0.08); }
+.cine-status[hidden] { display: none; }
+.cine-watch-count { margin: 4px 0; font-size: 0.84rem; }
+.cine-watchers { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 2px; font-size: 0.84rem; }
+.cine-w { display: flex; justify-content: space-between; gap: 8px; }
+.cine-w-state { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; }
+.cine-w.watching .cine-w-state { color: #8fd18f; }
+.cine-w.skipped .cine-w-state, .cine-w.offline .cine-w-state { color: var(--text-dim); }
+.cine-item { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.cine-item-head { font-size: 0.9rem; margin-bottom: 6px; }
+.cine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cine-play-opts { margin-top: 8px; padding: 8px; border-radius: 8px; background: var(--panel-2, rgba(255, 255, 255, 0.03)); }
+.cine-players { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-left: 24px; }
+.cine-check { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 0.86rem; cursor: pointer; }
+.cine-check input { width: 16px; height: 16px; margin: 0; }
+.cine-editor { display: grid; gap: 8px; }
+.cine-field { display: grid; gap: 2px; font-size: 0.8rem; color: var(--text-dim); }
+.cine-grid { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.cine-grid > label { display: grid; gap: 2px; font-size: 0.76rem; color: var(--text-dim); }
+.cine-num { width: 80px; }
+.cine-input { width: 100%; }
+.cine-select { min-height: 30px; padding: 2px 8px; font-size: 0.84rem; }
+.cine-shots { display: grid; gap: 8px; }
+.cine-shot { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.cine-shot-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.cine-shot-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.cine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cine-thumb { width: 56px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); }
+.cine-file { max-width: 100%; font-size: 0.8rem; }

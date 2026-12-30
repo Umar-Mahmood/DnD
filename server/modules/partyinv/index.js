@@ -33,7 +33,8 @@
 //   partyinv:take { pile, id, qty, sheetId }       to a sheet's inventory (players: own sheet + "take" / "claim")
 //   partyinv:give { sheetId, itemId, qty }         sheet -> stash (players: own sheet + "add")
 //   partyinv:coins { op, pile?, coins?, sheetId?, from?, to?, amount? }
-//        op: adjust (GM, signed), deposit (sheet -> purse), withdraw (purse -> sheet), exchange, consolidate
+//        op: adjust (GM, signed), deposit (sheet -> purse), withdraw (purse -> sheet), exchange, consolidate,
+//            collect (pending loot coins -> purse; GM or players with "claim")
 //   partyinv:split { pile, sheetIds, convert }  (GM) coins split evenly onto sheets, remainder stays
 //   partyinv:distribute { plan: [{ id, qty, sheetId }] } (GM) pending items onto sheets (fair-split helper)
 //   partyinv:loot { text? | recipe? | items?, coins?, hidden? } (GM) into the pending pile
@@ -76,7 +77,7 @@ export function srdItems() {
   const byName = new Map();
   for (const it of data.items) {
     byKey.set(it.k, it);
-    byName.set(it.n.toLowerCase(), it);
+    if (!byName.has(it.n.toLowerCase())) byName.set(it.n.toLowerCase(), it); // gear before magic items ("Potion of healing")
   }
   srdCache = { list: data.items, byKey, byName };
   return srdCache;
@@ -675,6 +676,15 @@ export function register({ rooms, services, events, validate, UserError, log: lo
         text = `${player.name} exchanged ${name} into ${formatCoins(next)}`;
       }
       const rec = execute(code, player, [{ t: 'coins', pile, delta }], { gm: text, pub: text });
+      return { log: rec.id };
+    }
+    if (op === 'collect') {
+      // Pending loot coins -> party purse (GM, or players allowed to claim).
+      requirePerm(code, player, 'claim', 'claim loot');
+      const coins = { ...s.pendingCoins };
+      if (isZero(coins)) throw new UserError('There are no loot coins');
+      const text = `${player.name} put ${formatCoins(coins)} from the loot into the party purse`;
+      const rec = execute(code, player, [{ t: 'coins', pile: 'pending', delta: negate(coins) }, { t: 'coins', pile: 'stash', delta: coins }], { gm: text, pub: text, card: { kind: 'collect', gm: { title: text, lines: [] }, pub: { title: text, lines: [] } } });
       return { log: rec.id };
     }
     throw new UserError('Unknown coin action');

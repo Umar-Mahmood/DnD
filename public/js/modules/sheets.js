@@ -418,7 +418,7 @@ export function init(ctx) {
       el('div', { class: 'shw-buttons' }, menuBtn, maxBtn, closeBtn),
       menu
     );
-    const win = el('div', { class: 'shw', role: 'dialog', 'aria-label': 'Character sheet', tabindex: '-1', 'data-no-board-keys': true }, head, el('div', { class: 'shw-scroll' }, view.node));
+    const win = el('div', { class: 'shw', role: 'dialog', 'aria-label': 'Character sheet', tabindex: '-1', 'data-no-board-keys': true, dataset: { sheetId: id } }, head, el('div', { class: 'shw-scroll' }, view.node));
 
     // Default: over the board, so the side panel (chat, where rolls land) stays visible.
     const pos = loadPos();

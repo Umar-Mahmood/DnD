@@ -1,0 +1,18 @@
+/* Weather & atmosphere (F-054): GM controls and the viewer preference. The effects draw on the board layer 'weather'. */
+
+.wx-scene { margin: 0 0 8px; font-size: 0.86rem; }
+.wx-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; margin-bottom: 8px; }
+.wx-preset { justify-content: center; font-size: 0.8rem; }
+.wx-preset.active { border-color: var(--gold); color: var(--gold-hi); background: rgba(212, 169, 55, 0.14); }
+.wx-sub { margin: 12px 0 4px; font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
+.wx-effects { display: grid; gap: 2px; }
+.wx-effect { display: grid; grid-template-columns: 18px 1fr 110px; align-items: center; gap: 8px; font-size: 0.86rem; cursor: pointer; }
+.wx-effect input[type='checkbox'], .wx-check input[type='checkbox'] { width: 16px; height: 16px; margin: 0; }
+.wx-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.wx-label { flex: 0 0 66px; font-size: 0.82rem; color: var(--text-dim); }
+.wx-range { flex: 1 1 auto; min-width: 60px; width: 100%; padding: 0; accent-color: var(--gold); box-shadow: none !important; }
+.wx-arrow { display: inline-block; width: 18px; text-align: center; color: var(--gold-hi); transition: transform 0.15s; }
+.wx-select { min-height: 30px; padding: 2px 8px; font-size: 0.84rem; }
+.wx-check { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 0.86rem; cursor: pointer; }
+.wx-actions { display: flex; gap: 6px; margin-top: 8px; }
+.wx-status { margin: 6px 0 0; font-size: 0.8rem; min-height: 1em; }

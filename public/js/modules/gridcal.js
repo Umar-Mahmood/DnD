@@ -597,6 +597,9 @@ export function init(ctx) {
     if (tool && proposal && proposal.mapId !== map?.id) closeTool();
     if (!map?.url || isSeen(map.id) || tool || cardFor === map.id) return;
     if (!(Date.now() - (map.createdAt ?? 0) < FRESH_MS)) return;
+    // Scenes from the map library (F-020) bring their saved grid (starters are exact by
+    // construction): no auto prompt (QA2: "No grid found" appeared on starter maps).
+    if (map.lib) return markSeen(map.id);
     runDetect({ auto: true });
   });
 

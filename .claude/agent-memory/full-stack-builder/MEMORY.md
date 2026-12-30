@@ -6,3 +6,4 @@
 - [Dungeon generator](project_dungeon.md) — F-057: shared pure gen/render, recipe-only server, gridcal:seen hook, perf numbers
 - [PWA/reconnect](project_pwa_reconnect.md) — F-053: socket ready gate + PRE_JOIN_EVENTS, _rid idempotency, SW cache rules, SW e2e gotchas
 - [Big-map perf](project_perf_f040.md) — F-040 cached bands/requestRender(ids), sprites while zooming, secondTap, bench recipe + SW/CDP gotchas
+- [Party inventory](project_partyinv.md) — F-049: effect engine + undo, services.partyinv.execute, SRD item text from PDF, drag e2e gotchas

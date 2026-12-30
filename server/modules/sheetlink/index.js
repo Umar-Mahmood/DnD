@@ -385,7 +385,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
   services.sheetlink = {
     sheetOf,
     tokensOf: tokensOfSheet,
-    link: (code, tokenId, sheetId) => link(code, tokenId, sheetId),
+    link: (code, tokenId, sheetId, opts) => link(code, tokenId, sheetId, opts), // opts.auto: removed with its last token (F-051)
     unlink: (code, tokenId) => unlink(code, tokenId),
     acOf: (code, tokenId) => {
       const sheetId = sheetOf(code, tokenId);

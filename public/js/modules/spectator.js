@@ -384,10 +384,12 @@ function streamView(ctx) {
   });
   socket.on('token:moved', wake);
   socket.on('tokens:diff', wake);
+  bus.on('cinematic:playing', (e) => !e?.playing && wake());
 
   const gridSize = () => ctx.state.map?.grid?.size || 70;
   function target(now) {
     if (opts.follow === 'off') return null;
+    if (ctx.state.cinematic?.playing) return null; // F-055 drives the camera meanwhile
     if (focus && now < focus.until) return { x: focus.x, y: focus.y, scale: board.view.scale };
     focus = null;
     if (directorCam && (opts.follow === 'auto' || opts.follow === 'director')) return { x: directorCam.x, y: directorCam.y, scale: board.size.w / directorCam.w };

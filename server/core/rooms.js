@@ -584,7 +584,8 @@ export class RoomManager {
     let player = room ? this.authenticate(room.code, key) : null;
     this.checkJoin({ phase: 'join', room, player, socket, ip: socket.data?.ip ?? null, request });
     if (!room) throw notFound('Room not found');
-    const cleanedName = cleanName(name, 'your name');
+    // A known seat may rejoin without a name (seat links): it keeps its own (QA2).
+    const cleanedName = player && (name === undefined || name === null || name === '') ? player.name : cleanName(name, 'your name');
     if (socket.data.roomCode) this.leave(socket);
 
     let newKey = null;

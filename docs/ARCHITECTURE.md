@@ -618,6 +618,10 @@ The board only draws when asked, and caches slow-changing layers (details and nu
 - **Token drags** are sent through `createCoalescer` from `public/js/core/perf-logic.js` (pure helpers, tested in `test/perf.test.js`).
 - **Perf HUD:** `?perf=1` on the table URL (module `perf`, dev only). `board.stats`, `board.profile` and `board.caching` back it.
 
+## Party inventory (F-049)
+
+Module `partyinv` (server order 175), room state `partyinv` = `{ settings, items, pending, coins, pendingCoins, log }`. Pure rules (coin math at SRD rates, `splitCoins`, `fairSplitItems`, `encumbrance`, loot parsing, `itemView` redaction) are in `public/js/modules/partyinv-logic.js`. Every change is a list of **effects** (`item`, `edit`, `coins`, `sheetItem`, `sheetCoins`) run by `execute()`: stash effects on a copy, sheet effects turned into sheet ops and validated with `applyOp` on a copy of each sheet, then committed through `services.sheets.update`. Undo = the inverse effects through the same path. `services.partyinv.execute(code, player, effects, { gm, pub })` lets other modules (F-033 rests, shops) move items/coins with logging. Players get `itemView` (hidden items dropped, unidentified ones reduced to the placeholder); log entries and chat cards (type `partyinv`) carry a separate public text or none. SRD items live server-side in `server/modules/partyinv/srd-items.json` (served via `partyinv:srd:search/get`, not shipped to the client). Drag MIME types: `application/x-rollhaven-partyitem` (drop on any `[data-sheet-id]`: party cards, sheet cards, sheet windows) and `application/x-rollhaven-sheetitem` (drop on the stash).
+
 ## Touch & mobile (F-015)
 
 The `mobile` client module owns phone/tablet behaviour; feature modules rarely need touch code of their own:

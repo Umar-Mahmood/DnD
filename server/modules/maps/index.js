@@ -82,6 +82,7 @@ export function register({ app, rooms, uploads, events, services, validate, User
     // Only the fields a viewer needs: thumbnails (unfogged!) and other scenes stay on the server.
     let active = map && { id: map.id, name: map.name, url: map.url, createdAt: map.createdAt };
     if (active && !forGM) for (const view of playerViews) active = view(code, active);
+    if (active && forGM && map.libHash) active.lib = true; // from the map library (F-020): grid known
     const out = { active, grid: gridOf(s, map) };
     if (forGM) out.preview = !!map && map.id !== s.activeId;
     return out;

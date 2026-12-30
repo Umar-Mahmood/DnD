@@ -1,21 +1,22 @@
-// Weather & atmosphere (F-054): the particle renderer. Draws in screen space on
-// its own overlay canvas (not a board layer), so an animated sky never forces
-// the board to re-render: the board stays idle and its cached bands untouched.
+// Weather & atmosphere (F-054): the particle renderer. Draws in screen space
+// into the board's context from an UNCACHED board layer (weather.js), so an
+// animated sky re-draws only that layer (requestRender('weather')): cached
+// bands are just copied, and nothing runs while no effect is animating.
 //
-//   const r = createWeatherRenderer(canvas);
+//   const r = createWeatherRenderer();
 //   r.set(weather);                       // or null
-//   r.resize(cssW, cssH, resolution);     // canvas px per CSS px
-//   r.draw({ dt, now, serverNow, clip, view, quality, animate }) -> ms spent
+//   r.resize(cssW, cssH);                 // screen size in CSS px (particle budgets)
+//   r.draw(g, { dt, now, serverNow, clip, view, dpr, animate, tint }) -> ms spent
 //
 // Particles live in typed arrays and wrap around the screen; panning the map
 // shifts them by the camera delta (with depth parallax) so the weather feels
 // attached to the world. Everything is batched: one path per effect and depth
-// band, sprites pre-rendered once, the colour grade is a blended DOM element
-// (see weather.js), so a heavy storm costs well under 1 ms at 1080p.
+// band, sprites pre-rendered once, the colour grade is one blended fill.
 
-import { particleCount, windVector, strikesBetween, flashAlpha } from './weather-logic.js';
+import { particleCount, windVector, strikesBetween, flashAlpha, TINT_STYLES } from './weather-logic.js';
 
 const TAU = Math.PI * 2;
+const SOFT = 3; // soft effects render at 1/3 resolution
 const rand = (a, b) => a + Math.random() * (b - a);
 
 function canvas2d(w, h) {
@@ -373,17 +374,16 @@ const EFFECTS = {
   },
 };
 
-export function createWeatherRenderer(canvas) {
-  const g = canvas.getContext('2d');
+export function createWeatherRenderer() {
   let weather = null;
   let w = 0;
   let h = 0;
-  let res = 1;
   let quality = 1;
   const pools = new Map(); // effect type -> pool
   let lastView = null;
   const thunderPlayed = new Set();
   let patternCache = null;
+  let soft = null; // { c, g } low-resolution canvas for fog/caustics/haze
 
   function rebuild() {
     const want = new Map();
@@ -416,9 +416,9 @@ export function createWeatherRenderer(canvas) {
     }
   }
 
-  function drawCaustics(e, c) {
+  function drawCaustics(g, e, c) {
     const tile = causticTile();
-    patternCache ??= g.createPattern(tile, 'repeat');
+    patternCache ??= g.createPattern(tile, 'repeat'); // created on the soft canvas' context
     const pat = patternCache;
     if (!pat) return;
     g.globalCompositeOperation = 'lighter';
@@ -444,16 +444,9 @@ export function createWeatherRenderer(canvas) {
       weather = next;
       rebuild();
     },
-    resize(cssW, cssH, resolution = 1) {
+    resize(cssW, cssH) {
       const nw = Math.max(1, Math.round(cssW));
       const nh = Math.max(1, Math.round(cssH));
-      res = resolution;
-      const cw = Math.max(1, Math.round(nw * res));
-      const ch = Math.max(1, Math.round(nh * res));
-      if (canvas.width !== cw || canvas.height !== ch) {
-        canvas.width = cw;
-        canvas.height = ch;
-      }
       if (nw !== w || nh !== h) {
         w = nw;
         h = nh;
@@ -469,18 +462,13 @@ export function createWeatherRenderer(canvas) {
     get quality() {
       return quality;
     },
-    clear() {
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, canvas.width, canvas.height);
-    },
     /**
      * One frame. `clip` = map rectangle in CSS px (weather only over the map), `view` = board view.
      * animate=false draws a still picture (reduced motion). Returns the time spent (ms).
      * onThunder(volume) is called when a strike's thunder is due.
      */
-    draw({ dt = 0, now = performance.now(), serverNow = Date.now(), clip, view, animate = true, onThunder = null }) {
+    draw(g, { dt = 0, now = performance.now(), serverNow = Date.now(), clip, view, dpr = 1, animate = true, onThunder = null }) {
       const t0 = performance.now();
-      api.clear();
       if (!weather || !clip || clip.w <= 0 || clip.h <= 0) return 0;
       // The camera moved: shift particles so the weather sticks to the map (depth parallax).
       if (view && lastView && (view.x !== lastView.x || view.y !== lastView.y)) {
@@ -499,29 +487,52 @@ export function createWeatherRenderer(canvas) {
       }
       lastView = view ? { x: view.x, y: view.y } : null;
 
-      g.setTransform(res, 0, 0, res, 0, 0);
       g.save();
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); // screen space (CSS px)
       g.beginPath();
       g.rect(clip.x, clip.y, clip.w, clip.h);
       g.clip();
       const dir = windVector(weather.wind);
       const unit = Math.max(0.6, Math.min(1.8, h / 1080)) ** 0.5; // sizes follow the screen a little
       const base = { dt: animate ? Math.min(0.1, dt) : 0, t: now, w, h, dir, windSpeed: weather.windSpeed ?? 0.3, unit, view };
-      // Draw order: caustics/fog low, then particles, rain on top.
-      const order = ['caustics', 'fog', 'sandstorm', 'sandfog', 'ash', 'embers', 'snow', 'leaves', 'rain'];
+      // Draw order: caustics/fog low, then particles, rain on top. The soft, fill-heavy
+      // effects (caustics, fog, sand haze) are drawn at 1/SOFT resolution into one
+      // offscreen canvas and blitted once: a fraction of the fill cost, same look.
       const byType = new Map((weather.effects ?? []).map((e) => [e.type, e]));
       if (byType.has('sandstorm')) byType.set('sandfog', byType.get('sandstorm'));
-      for (const type of order) {
+      const softTypes = ['caustics', 'fog', 'sandfog'].filter((t) => byType.has(t));
+      if (softTypes.length) {
+        const sw = Math.max(1, Math.ceil(w / SOFT));
+        const sh = Math.max(1, Math.ceil(h / SOFT));
+        if (!soft || soft.c.width !== sw || soft.c.height !== sh) {
+          soft = canvas2d(sw, sh);
+          patternCache = null;
+        }
+        const sg = soft.g;
+        sg.setTransform(1, 0, 0, 1, 0, 0);
+        sg.clearRect(0, 0, sw, sh);
+        sg.setTransform(1 / SOFT, 0, 0, 1 / SOFT, 0, 0);
+        for (const type of softTypes) {
+          const e = byType.get(type);
+          const c = { ...base, intensity: e.intensity, type };
+          if (type === 'caustics') {
+            drawCaustics(sg, e, { ...c, t: animate ? now : 0 });
+            continue;
+          }
+          const P = pools.get(type);
+          if (!P) continue;
+          if (base.dt > 0) EFFECTS.fog.step(P, c);
+          EFFECTS.fog.draw(sg, P, c);
+        }
+        g.drawImage(soft.c, 0, 0, sw * SOFT, sh * SOFT);
+      }
+      for (const type of ['sandstorm', 'ash', 'embers', 'snow', 'leaves', 'rain']) {
         const e = byType.get(type);
         if (!e) continue;
         const c = { ...base, intensity: e.intensity, type };
-        if (type === 'caustics') {
-          drawCaustics(e, { ...c, t: animate ? now : 0 });
-          continue;
-        }
         const P = pools.get(type);
         if (!P) continue;
-        const fx = EFFECTS[type === 'sandfog' ? 'fog' : type];
+        const fx = EFFECTS[type];
         if (base.dt > 0) fx.step(P, c);
         fx.draw(g, P, c);
       }
@@ -543,6 +554,18 @@ export function createWeatherRenderer(canvas) {
       }
       g.restore();
       return performance.now() - t0;
+    },
+    /** The colour grade: one blended fill over the map (drawn under the particles). */
+    drawTint(g, { clip, dpr = 1 }) {
+      const style = weather && weather.tint !== 'none' && weather.tintStrength > 0 ? TINT_STYLES[weather.tint] : null;
+      if (!style || !clip) return;
+      g.save();
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.globalCompositeOperation = style.blend;
+      g.globalAlpha = Math.min(0.9, weather.tintStrength);
+      g.fillStyle = style.color;
+      g.fillRect(clip.x, clip.y, clip.w, clip.h);
+      g.restore();
     },
     /** Remember thunder already heard (e.g. strikes before a reconnect) without playing it. */
     primeThunder(serverNow) {

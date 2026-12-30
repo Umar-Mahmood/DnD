@@ -1,0 +1,112 @@
+/* Shared party inventory (F-049): purse, stash, pending loot, party load, log. */
+
+.tab-party .section-body { display: flex; flex-direction: column; gap: 8px; }
+.pinv-coins { display: flex; flex-wrap: wrap; gap: 4px; }
+.pinv-coin {
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 0.8rem; color: var(--text-dim);
+  background: var(--panel-2);
+}
+.pinv-coin strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.pinv-coin.zero { opacity: 0.45; }
+.pinv-coin.coin-pp strong { color: #dfe6ee; }
+.pinv-coin.coin-gp strong { color: var(--gold-hi); }
+.pinv-coin.coin-ep strong { color: #c9d39a; }
+.pinv-coin.coin-sp strong { color: #c8ccd2; }
+.pinv-coin.coin-cp strong { color: #d39a6a; }
+.pinv-hint { margin: 0; font-size: 0.76rem; color: var(--text-faint); }
+.pinv-form { display: flex; flex-direction: column; gap: 6px; }
+.pinv-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.pinv-coin-inputs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.pinv-coin-in, .pinv-qty-in, .pinv-num-in { min-height: 30px; padding: 3px 6px; font-size: 0.84rem; min-width: 0; }
+.pinv-qty-in { width: 4.5em; }
+.pinv-num-in { width: 5.5em; }
+.pinv-in { flex: 1 1 140px; min-width: 0; min-height: 30px; padding: 3px 8px; font-size: 0.84rem; }
+textarea.pinv-in { resize: vertical; font-family: var(--font-body); width: 100%; }
+.pinv-select { min-height: 30px; padding: 3px 8px; font-size: 0.84rem; flex: 1 1 110px; min-width: 0; }
+.pinv-select.pinv-sm { flex: 0 1 auto; width: auto; }
+.pinv-exchange .pinv-qty-in { width: 5em; flex: none; }
+.pinv-check { width: 16px; height: 16px; flex: none; }
+.pinv-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 0.82rem; color: var(--text-dim); }
+.pinv-setting { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; }
+.pinv-more > summary { cursor: pointer; font-size: 0.8rem; color: var(--text-dim); }
+.pinv-more[open] { display: flex; flex-direction: column; gap: 6px; }
+.pinv-split-box { display: flex; flex-direction: column; gap: 4px; }
+.pinv-split-box:empty { display: none; }
+.pinv-split-who { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.pinv-empty { list-style: none; margin: 0; font-size: 0.84rem; font-style: italic; color: var(--text-faint); }
+
+.pinv-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-height: 28px; border-radius: var(--radius-sm); }
+.pinv-stash-drop.drag-over, .pinv-member.drag-over { outline: 1px dashed var(--gold); }
+.pinv-item {
+  display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 2px 6px; align-items: center; padding: 4px 6px;
+  border: 1px solid transparent; border-radius: var(--radius-sm); cursor: grab;
+}
+.pinv-item:hover { border-color: var(--line); background: rgba(255, 255, 255, 0.03); }
+.pinv-item.is-hidden { opacity: 0.6; border-style: dashed; border-color: var(--line); }
+.pinv-qty { color: var(--gold); font-variant-numeric: tabular-nums; text-align: right; font-size: 0.86rem; }
+.pinv-main { min-width: 0; }
+.pinv-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.pinv-name { color: var(--text); overflow-wrap: anywhere; font-size: 0.88rem; }
+.pinv-sub { color: var(--text-faint); font-size: 0.74rem; overflow-wrap: anywhere; }
+.pinv-badges { display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.pinv-badge, .pinv-tag { font-size: 0.68rem; border-radius: 999px; padding: 0 6px; border: 1px solid var(--line); color: var(--text-faint); }
+.pinv-badge.hidden { border-color: var(--crimson); color: var(--crimson-hi); }
+.pinv-badge.unid { border-color: var(--arcane); color: #aab3f0; }
+.pinv-tools { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px; justify-content: flex-start; }
+.pinv-tools:empty { display: none; }
+.pinv-tools .btn-icon { width: 26px; min-height: 26px; }
+.pinv-loot-coins { display: flex; flex-direction: column; gap: 6px; }
+.pinv-loot-coins:empty { display: none; }
+.pinv-fair:empty { display: none; }
+.pinv-fair { border: 1px solid var(--line-gold); border-radius: var(--radius-sm); padding: 6px 8px; background: var(--panel-2); }
+.pinv-sub-title { margin: 0 0 4px; font: 600 0.86rem var(--font-display); color: var(--gold-hi); }
+.pinv-fair-list { margin: 0 0 6px; padding-left: 1.1em; font-size: 0.82rem; }
+
+.pinv-party { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pinv-member { border: 1px solid var(--line); border-left: 3px solid var(--member-color); border-radius: var(--radius-sm); padding: 4px 6px; }
+.pinv-member-head { display: flex; align-items: center; gap: 6px; }
+.pinv-expand { flex: 1; justify-content: flex-start; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pinv-online { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+.pinv-online.on { background: var(--emerald); }
+.pinv-load { font-size: 0.78rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pinv-bar { position: relative; height: 6px; border-radius: 3px; background: var(--bg-2); overflow: hidden; margin: 4px 0 2px; }
+.pinv-bar > span { display: block; height: 100%; background: var(--emerald); }
+.status-encumbered .pinv-bar > span { background: var(--gold); }
+.status-heavy .pinv-bar > span, .status-over .pinv-bar > span, .status-immobile .pinv-bar > span { background: var(--crimson-hi); }
+.pinv-mark { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.35); }
+.pinv-status { margin: 0; font-size: 0.74rem; color: var(--gold-hi); }
+.status-heavy .pinv-status, .status-over .pinv-status, .status-immobile .pinv-status { color: var(--crimson-hi); }
+.pinv-sheet-items { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.pinv-sheet-item { display: grid; grid-template-columns: 3em 1fr auto auto; gap: 6px; align-items: center; font-size: 0.82rem; padding: 2px 0; }
+.pinv-sheet-item[draggable='true'] { cursor: grab; }
+
+.pinv-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
+.pinv-log li { display: grid; grid-template-columns: 3.6em 1fr auto; gap: 6px; align-items: start; font-size: 0.8rem; padding: 2px 0; border-top: 1px solid rgba(255, 255, 255, 0.04); }
+.pinv-log time { color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.pinv-log-text { overflow-wrap: anywhere; color: var(--text-dim); }
+.pinv-log li.undone .pinv-log-text { text-decoration: line-through; opacity: 0.6; }
+
+.pinv-dialog { border: 1px solid var(--line-gold); border-radius: var(--radius); background: var(--panel); color: var(--text); max-width: min(420px, 94vw); box-shadow: var(--shadow); }
+.pinv-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.pinv-dialog form { display: flex; flex-direction: column; gap: 8px; }
+.pinv-dialog h3 { margin: 0; font: 700 1rem var(--font-display); color: var(--gold-hi); }
+
+.pinv-rules {
+  position: fixed; right: 16px; top: 72px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 100px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line-gold); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 12px;
+}
+.pinv-rules-head { display: flex; align-items: center; gap: 8px; }
+.pinv-rules-head h3 { flex: 1; margin: 0; font: 700 1rem var(--font-display); color: var(--gold-hi); }
+.pinv-rules-meta { margin: 4px 0; font-size: 0.76rem; color: var(--text-faint); }
+.pinv-rules-text p { margin: 0 0 6px; font-size: 0.86rem; line-height: 1.45; }
+.pinv-attrib { margin: 6px 0 0; font-size: 0.68rem; color: var(--text-faint); }
+
+.pinv-card { display: flex; flex-direction: column; gap: 3px; border-left: 3px solid var(--gold-lo); padding: 2px 0 2px 8px; }
+.pinv-card.kind-loot { border-left-color: var(--gold); }
+.pinv-card-title { font-weight: 600; color: var(--gold-hi); font-size: 0.88rem; }
+.pinv-card-icon { margin-right: 4px; }
+.pinv-card-lines { margin: 0; padding-left: 1.1em; font-size: 0.82rem; color: var(--text-dim); }
+
+@media (max-width: 720px) {
+  .pinv-item { grid-template-columns: 2.6em minmax(0, 1fr); }
+}

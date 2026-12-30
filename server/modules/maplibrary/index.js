@@ -245,6 +245,9 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
           q.putStarter.run(m.id, STARTER_VERSION, image.file, thumb.file, m.w, m.h);
           starterRows.set(m.id, q.starters.all().find((r) => r.id === m.id));
         });
+        // QA2: a failed store must not be an unhandled rejection (that crashes the server);
+        // the 'exit' handler below still sees it through `chain`.
+        chain.catch(() => {});
       });
       worker.once('error', reject);
       worker.once('exit', (code) => (code === 0 ? chain.then(resolve, reject) : reject(new Error(`starter worker exited with ${code}`))));
@@ -592,5 +595,129 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     log.warn?.('[maplibrary] orphan check failed', err);
   }
 
-  services.maplibrary = { ensureStarters, usage: (owner) => usageOf(owner).bytes, dir };
+  // ------------------------------------------------------------ content packs (F-051)
+  // Trusted helpers for the packs module: read an item (or starter) with its
+  // file bytes, and add an item from UNTRUSTED pack data (every field cleaned
+  // here, every image magic-byte checked by storeBuffer, quota enforced).
+  const WALL_T = ['wall', 'door', 'secret', 'window', 'oneway', 'illusion']; // lighting-geometry WALL_TYPES
+  const DOOR_S = ['closed', 'open', 'locked'];
+  const TOKEN_LAYERS = ['map', 'objects', 'tokens', 'gm'];
+  const num = (v, lo, hi, fb) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb);
+  function cleanItemData(raw, portraitFile) {
+    const d = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const g = d.grid && typeof d.grid === 'object' ? d.grid : {};
+    const r2 = (v) => Math.round(v * 100) / 100;
+    const grid = {
+      enabled: g.enabled !== false, snap: g.snap !== false,
+      size: r2(num(g.size, 10, 400, DEFAULT_GRID.size)), color: validate.cleanColor(g.color, DEFAULT_GRID.color),
+      opacity: num(g.opacity, 0, 1, DEFAULT_GRID.opacity), offsetX: r2(num(g.offsetX, -400, 400, 0)), offsetY: r2(num(g.offsetY, -400, 400, 0)),
+    };
+    const out = { grid };
+    const walls = [];
+    for (const w of Array.isArray(d.walls) ? d.walls.slice(0, LIMITS.maxWalls) : []) {
+      if (!w || typeof w !== 'object' || !WALL_T.includes(w.t ?? 'wall')) continue;
+      const c = ['x1', 'y1', 'x2', 'y2'].map((k) => num(w[k], -100000, 100000, NaN));
+      if (c.some(Number.isNaN) || (c[0] === c[2] && c[1] === c[3])) continue;
+      const wall = { x1: c[0], y1: c[1], x2: c[2], y2: c[3], t: w.t ?? 'wall' };
+      if (wall.t === 'door' || wall.t === 'secret') wall.s = DOOR_S.includes(w.s) ? w.s : 'closed';
+      walls.push(wall);
+    }
+    if (walls.length) out.walls = walls;
+    if (d.lighting && typeof d.lighting === 'object') {
+      const l = d.lighting;
+      out.lighting = { enabled: l.enabled === true, light: l.light === 'dark' ? 'dark' : 'bright', explore: l.explore !== false, party: l.party === true };
+    }
+    const tokens = [];
+    for (const t of Array.isArray(d.tokens) ? d.tokens.slice(0, LIMITS.maxTokens) : []) {
+      if (!t || typeof t !== 'object') continue;
+      tokens.push({
+        name: validate.cleanString(t.name, { max: 32, allowEmpty: true }) || 'Token',
+        color: validate.cleanColor(t.color, '#8b1e1e'),
+        image: portraitFile(t.image),
+        x: num(t.x, -100000, 100000, 0), y: num(t.y, -100000, 100000, 0), size: num(t.size, 0.25, 10, 1),
+        layer: TOKEN_LAYERS.includes(t.layer) ? t.layer : 'tokens', hidden: t.hidden === true,
+      });
+    }
+    if (tokens.length) out.tokens = tokens;
+    return out;
+  }
+
+  /** Item `id` (or a starter) with its bytes: { name, folder, tags, notes, w, h, data, image, thumb, portraits: { file: Buffer } }. */
+  async function exportItem(lib, id) {
+    const found = findItem(id, lib);
+    let src;
+    if (found.starter) {
+      await ensureStarters();
+      const row = starterRows.get(found.starter.id);
+      if (!row) throw new UserError('Starter maps are not ready yet, try again shortly', 503);
+      const s = found.starter;
+      src = { name: s.name, folder: '', tags: [...s.tags], notes: s.notes, w: row.w, h: row.h, image: row.image, thumb: row.thumb, data: { grid: s.grid, walls: s.walls, lighting: s.lighting } };
+    } else {
+      const r = found.row;
+      const data = parse(r.data, {});
+      delete data.fog; // fog presets stay private to the library
+      src = { name: r.name, folder: r.folder, tags: parse(r.tags, []), notes: r.notes, w: r.w, h: r.h, image: r.image, thumb: r.thumb, data };
+    }
+    const read = (f) => fs.promises.readFile(blobPath(f));
+    const portraits = {};
+    for (const t of src.data.tokens ?? []) {
+      if (typeof t.image === 'string' && BLOB_RE.test(t.image) && !portraits[t.image]) portraits[t.image] = await read(t.image).catch(() => null);
+    }
+    return { ...src, image: await read(src.image), thumb: src.thumb ? await read(src.thumb).catch(() => null) : null, portraits };
+  }
+
+  /**
+   * Add an item from untrusted data. item: { name, folder?, tags?, notes?, w?, h?, data, image: Buffer,
+   * thumb?: Buffer, portraits?: Map(key -> Buffer) } where data.tokens[].image is a key of `portraits`.
+   */
+  async function importItem(lib, item) {
+    if (!lib) throw new UserError('Sign in (or allow this browser\'s library) to keep maps', 401);
+    if (q.itemCount.get(lib.owner).n >= LIMITS.maxItems) throw new UserError(`Your map library is full (max ${LIMITS.maxItems} maps)`, 413);
+    const meta = cleanMeta({ name: item.name, folder: item.folder ?? '', tags: item.tags ?? [], notes: item.notes ?? '' }, {});
+    const stored = [];
+    try {
+      const image = await storeBuffer(item.image);
+      stored.push(image.file);
+      let thumb = null;
+      if (item.thumb) thumb = await storeBuffer(item.thumb, { maxBytes: LIMITS.maxThumbBytes }).catch(() => null);
+      if (thumb) stored.push(thumb.file);
+      const portraitFiles = new Map();
+      for (const [key, buf] of item.portraits ?? []) {
+        const p = await storeBuffer(buf, { maxBytes: LIMITS.maxTokenImageBytes }).catch(() => null);
+        if (p) {
+          portraitFiles.set(key, p.file);
+          stored.push(p.file);
+        }
+      }
+      const data = cleanItemData(item.data, (key) => portraitFiles.get(key) ?? null);
+      const { bytes: used, files: mine } = usageOf(lib.owner);
+      let added = 0;
+      for (const f of new Set(stored)) if (!mine.has(f)) added += q.blob.get(f)?.bytes ?? 0;
+      if (used + added > lib.quota) throw new UserError(`Not enough map library space for "${meta.name}"`, 413);
+      const id = `l_${crypto.randomBytes(9).toString('base64url')}`;
+      const now = Date.now();
+      const w = validate.clampInt(item.w ?? 0, 0, 30000, { fallback: 0 });
+      const h = validate.clampInt(item.h ?? 0, 0, 30000, { fallback: 0 });
+      q.insert.run(id, lib.owner, meta.name, meta.folder, JSON.stringify(meta.tags), meta.notes, image.file, thumb?.file ?? null,
+        JSON.stringify([...new Set(stored)]), JSON.stringify(data), w, h, now, now);
+      return itemMeta(q.item.get(id));
+    } catch (err) {
+      await gcBlobs(stored);
+      throw err;
+    }
+  }
+
+  async function removeItem(lib, id) {
+    const { row } = findItem(id, lib);
+    if (!row) throw new UserError('Starter maps cannot be deleted', 400);
+    q.remove.run(row.id);
+    await gcBlobs(parse(row.files, []));
+  }
+
+  services.maplibrary = {
+    ensureStarters, usage: (owner) => usageOf(owner).bytes, dir,
+    // F-051 content packs
+    identify, items: (lib) => (lib ? q.items.all(lib.owner).map(itemMeta) : []), starters: () => STARTERS.map(starterMeta),
+    exportItem, importItem, removeItem,
+  };
 }

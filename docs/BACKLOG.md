@@ -73,7 +73,7 @@ In-progress items first, then todo by rank, then shipped.
 | 27 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
 | 28 | F-027 | Presence polish: avatars, typing, kick | S | `presence` | foundation | todo |
 | 29 | F-054 | Weather & particle effects | S | `weather` | F-009 | todo |
-| 30 | F-049 | Shared party inventory & loot | S | `partyloot` | F-008 | todo |
+| 30 | F-049 | Shared party inventory & loot | S | `partyinv` | F-008 | done |
 | 31 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | todo |
 | 32 | F-033 | Rests & resource tracking | S | `resources` | F-008 | todo |
 | 33 | F-021 | Dynamic lighting phase b: lights & darkvision | L | `lighting` | F-045 | todo |
@@ -364,7 +364,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Generators: NPC (name by culture list, appearance, trait, ideal, bond, flaw; all original or SRD), tavern/inn (name, owner, menu, rumour), shop inventory with SRD equipment prices, individual & hoard treasure by CR (SRD tables), trinket, weather, quick dungeon dressing. Each result card in a GM panel can be sent to chat, saved as a journal entry (F-017) or (NPC) turned into a token + NPC sheet. Seeded RNG so a result can be re-rolled per field ("lock" a field). `/gen npc`, `/gen loot cr5` chat commands. Data files carry SRD attribution.
 **Deps:** F-017, F-008 (optional). Shares the weighted-table engine with F-037 (whichever ships first owns `services.tables`).
 
-### F-049 Shared party inventory & loot distribution — S — `partyloot` — todo
+### F-049 Shared party inventory & loot distribution — S — `partyinv` — done
 **Why:** "Who has the rope?" and splitting gold are constant bookkeeping. No mainstream VTT does a shared party stash well.
 **AC:** Room-wide party stash (items with qty, weight, value, notes; coins); GM drops loot into a "Pending loot" pool (from F-048 treasure or by hand); players claim items or the GM assigns them; "Split coins evenly" across present players; moving an item to a player adds it to their linked sheet's inventory (via `services.sheets.update`) and logs it to chat; GM-hidden items (unidentified) show a placeholder name to players until identified. Permissions enforced server-side.
 **Deps:** F-008.
