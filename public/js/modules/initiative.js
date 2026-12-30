@@ -385,7 +385,7 @@ export function init(ctx) {
                   class: 'btn btn-ghost btn-sm btn-icon init-roll',
                   type: 'button',
                   title: isGM && !mine(e) ? 'Roll initiative (secret)' : 'Roll initiative',
-                  'aria-label': `Roll initiative for ${d.name}`,
+                  'aria-label': `Roll d20 initiative for ${d.name}`, // F-023: the name includes the visible text "d20"
                   text: 'd20',
                   onclick: () => call('initiative:roll', { id: e.id }),
                 })

@@ -14,7 +14,7 @@ import { writeZip, readZip } from '../server/modules/backup/zip.js';
 import {
   PRESETS, LIMITS, cleanCalendar, cleanEvent, convertMoment, dateOf, dayIndex, eraOf, formatDate, formatDuration, formatYear,
   isLeap, isNight, minutesToDawn, moonPhase, monthLength, occurrences, passed, presetCalendar, skyAt, sunAt, timeline,
-  toMinutes, upcoming, viewFor, yearLength, yearName, yearOfDay, yearStart,
+  toMinutes, upcoming, viewFor, moonDays, yearLength, yearName, yearOfDay, yearStart,
 } from '../public/js/modules/calendar-logic.js';
 
 const quiet = { log() {}, info() {}, warn() {}, error() {} };
@@ -162,6 +162,14 @@ test('moon phases: real moon, multiple moons, cycles and offsets', () => {
   assert.equal(moonPhase(G, m, -2 * 1440).index, 4, 'negative time wraps');
   assert.equal(moonPhase(G, m, 10 * 1440).index, 0);
   assert.equal(T.moons.length, 3);
+  // Month grid marks, once per cycle. The preset uses the mean lunar month, so it can be up to a day
+  // off the true astronomical moment (full 13 January 2025 22:27 UTC, new 29 January 12:36 UTC).
+  const marks = moonDays(G, 2025, 0);
+  const days = (kind) => marks.map((ms, i) => (ms.some((x) => x.kind === kind) ? i + 1 : null)).filter(Boolean);
+  assert.equal(days('full').length, 1);
+  assert.ok([13, 14].includes(days('full')[0]), String(days('full')));
+  assert.equal(days('new').length, 1);
+  assert.ok([28, 29, 30].includes(days('new')[0]), String(days('new')));
   const c = cleanCalendar({ months: [{ name: 'A', days: 10 }], moons: [{ cycle: 5 }, { cycle: 6 }, { cycle: 7 }, { cycle: 8 }] });
   assert.equal(c.moons.length, LIMITS.moons);
 });
@@ -215,6 +223,7 @@ test('recurring events: yearly (leap day), monthly (clamped), weekly, every N da
   const evs = [{ ...fest, title: 'Lantern festival' }, { ...every, title: 'Market' }];
   const up = upcoming(E, evs, dayIndex(E, 1024, 0, 5), { limit: 3 });
   assert.deepEqual(up.map((u) => u.ev.title), ['Market', 'Market', 'Market']);
+  assert.deepEqual(upcoming(E, evs, dayIndex(E, 1024, 0, 5), { perEvent: 1 }).map((u) => u.ev.title), ['Market', 'Lantern festival']);
   const p = passed(E, evs, dayIndex(E, 1024, 5, 29), dayIndex(E, 1024, 6, 2));
   assert.deepEqual(p.map((x) => x.ev.title).sort(), ['Lantern festival', 'Market'], 'market on day 180 too');
 });

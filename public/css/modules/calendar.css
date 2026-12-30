@@ -60,3 +60,6 @@
 .calendar .cal-tl::before { content: ''; position: absolute; left: -18px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
 .calendar .cal-tl-session::before { background: var(--gold-hi); }
 .calendar .cal-tl-event::before { background: #9fb3e6; }
+.calendar .cal-row > .input, .calendar .cal-row > select { width: auto; flex: 0 1 auto; }
+.calendar .cal-row .cal-field .input { width: 100%; }
+.calendar .cal-fieldset { min-width: 0; max-width: 100%; box-sizing: border-box; } .calendar .cal-fieldset > span { display: block; overflow-wrap: anywhere; }

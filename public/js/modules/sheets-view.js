@@ -146,6 +146,8 @@ export function createSheetView(ctx, api) {
     bind(btn, () => {
       const t = String(textFn());
       if (btn.textContent !== t) btn.textContent = t;
+      // F-023: the accessible name contains the visible text ("Strength check +2").
+      if (label && btn.getAttribute('aria-label') !== `${label} ${t}`) btn.setAttribute('aria-label', `${label} ${t}`);
       btn.disabled = !editable();
     });
     return btn;
@@ -202,7 +204,7 @@ export function createSheetView(ctx, api) {
   /** Keyed list rendering: rows are created once per item id and kept in order. */
   function keyedList(container, itemsFn, renderRow, emptyText) {
     const rows = new Map();
-    const empty = emptyText ? el('p', { class: 'empty-note', text: emptyText }) : null;
+    const empty = emptyText ? el(/^(UL|OL)$/.test(container.tagName) ? 'li' : 'p', { class: 'empty-note', text: emptyText }) : null;
     bind(container, () => {
       const items = itemsFn();
       const ids = new Set(items.map((i) => i.id));
@@ -243,7 +245,7 @@ export function createSheetView(ctx, api) {
     ['normal', 'Normal', 'Normal rolls'],
     ['adv', 'Adv', 'Roll with advantage (or hold Shift)'],
   ]) {
-    const b = el('button', { type: 'button', class: `sh-mode-btn mode-${value}`, text, title, role: 'radio' });
+    const b = el('button', { type: 'button', class: `sh-mode-btn mode-${value}`, text, title, role: 'radio', 'aria-checked': 'false' });
     b.addEventListener('click', () => {
       mode = value;
       for (const c of modeBar.children) {

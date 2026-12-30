@@ -693,6 +693,15 @@ Module `dungeon` (order 180). Layout (`public/js/modules/dungeon-gen.js`) and ar
 - **Cinematic contract.** While one plays, `ctx.state.cinematic.playing` is true, the body has class `cine-on` (chrome hidden by `css/modules/cinematic.css`), and bus `cinematic:playing` fires on start and stop. Modules that move the camera on their own (the stream camera does) should stand down meanwhile.
 - **Events.** Weather: `weather:get` (spectator-safe), `weather:set` / `weather:clear` (GM); server to client `weather:state { mapId, weather, now }` to the viewers of that scene. Cinematic: `cinematic:time` / `cinematic:get` (spectator-safe), `cinematic:skip` (viewer), `cinematic:list` / `save` / `remove` / `play` / `stop` (GM); server to client `cinematic:start` (audience), `cinematic:end`, and GM-only `cinematic:library` and `cinematic:status`.
 
+## In-world calendar (F-072)
+
+Module `calendar` (server order 187, room state `calendar`) tracks time **inside the game world**; real-world sessions stay in `schedule`. All maths is the pure `public/js/modules/calendar-logic.js` (server, client, tests): the moment is an integer `now` = minutes since day 0 (first day of year 1; negative allowed), and year / month / weekday / season / sunrise / moon phase / event occurrences are derived. **Never do calendar maths by hand**; use `dateOf`, `toMinutes`, `formatDate`, `occurrences`, `moonPhase`, `sunAt`, `isNight`.
+
+- **Visibility.** Events and timeline entries are `vis: 'gm' | 'all'`; players and spectators get `viewFor(state, { gm: false })` (shared items only, no GM settings) and journal links only when `services.journal.canView` allows. `calendar:get` is spectator read-only. GM-only events reached by an advance go to GMs as `calendar:notice`.
+- **Hooks.** `services.calendar.advance(code, minutes, { label })` (trusted; announcements, events, daylight) for travel (F-073); `now/date/format/view`. Client: `ctx.state.calendar`, bus `calendar:changed { view }`. Rests use `sheets:partyRest` through `rooms.invoke` only if it exists.
+- **Daylight.** The tint is client layer `calendar-sky` (z 69, uncached, screen space, redraws only when the sky phase changes); it yields to a weather colour grade and to scenes in `settings.indoor`. Mode `lighting` switches `lighting:settings { light: 'dark' | 'bright' }` on outdoor scenes with vision at sunrise/sunset only (stored `lastNight`), so a GM's manual change survives until the next transition.
+- **Events (socket, GM unless noted):** `calendar:get` (member, spectator), `calendar:setup { preset, year? }`, `calendar:define { calendar }`, `calendar:set`, `calendar:advance { by? | minutes, applyRest? }`, `calendar:event:save` / `remove`, `calendar:log:add { title, kind?, vis?, entryId?, recap? }` / `update` / `remove`, `calendar:settings`. Server to client: `calendar:state { calendar }` (per viewer), `calendar:notice`. Backup contributor `calendar` (v1, order 82). Optional Discord post per new in-game day: webhook kind `calendar`.
+
 ## Discord webhooks & session scheduling (F-059 / F-047)
 
 **Outbound requests** exist only in module `webhooks` (order 185). Rules for anything that calls out:

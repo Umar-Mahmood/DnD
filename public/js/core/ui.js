@@ -55,10 +55,10 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
 
   const searchBtn = el(
     'button',
-    { class: 'tab nav-group nav-search', type: 'button', title: 'Find any tool (Ctrl+K)', 'aria-label': 'Find any tool (Ctrl+K)', onclick: () => openPalette() },
+    { class: 'tab nav-group nav-search', type: 'button', title: 'Find any tool (Ctrl+K)', 'aria-keyshortcuts': 'Control+K Meta+K', onclick: () => openPalette() },
     el('span', { class: 'nav-icon', 'aria-hidden': 'true', text: '⌕' }),
     el('span', { class: 'nav-label', text: 'Find' }),
-    el('kbd', { class: 'nav-kbd', text: navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K' })
+    el('kbd', { class: 'nav-kbd', 'aria-hidden': 'true', text: navigator.platform?.startsWith('Mac') ? '⌘K' : 'Ctrl K' })
   );
   const groupNodes = new Map();
   for (const g of GROUPS) {
@@ -124,6 +124,7 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
     t.badgeNode.textContent = b ?? '';
     t.badgeNode.classList.toggle('dot', b === '');
     t.button.title = t.label;
+    t.headingNode.textContent = t.label;
   }
 
   function activate(id, { user = false } = {}) {
@@ -185,13 +186,16 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
     const badgeNode = el('span', { class: 'nav-badge', hidden: true });
     const button = el(
       'button',
-      { class: 'tab nav-chip', type: 'button', role: 'tab', 'aria-selected': 'false', tabindex: '-1', dataset: { tab: realId }, onclick: () => activate(realId, { user: true }) },
+      { class: 'tab nav-chip', type: 'button', role: 'tab', id: `tab-btn-${realId}`, 'aria-controls': `tab-panel-${realId}`, 'aria-selected': 'false', tabindex: '-1', dataset: { tab: realId }, onclick: () => activate(realId, { user: true }) },
       icon ? el('span', { class: 'tab-icon', 'aria-hidden': 'true', text: icon }) : null,
       labelNode,
       countNode,
       badgeNode
     );
-    const panel = el('div', { class: `tab-panel tab-${realId}${aliased ? ` tab-${id}` : ''}`, role: 'tabpanel', hidden: true, dataset: { tab: realId } });
+    // F-023: labelled by its chip, focusable (panels scroll), and headed by an h2 so the h3 section titles nest.
+    const panel = el('div', { class: `tab-panel tab-${realId}${aliased ? ` tab-${id}` : ''}`, role: 'tabpanel', id: `tab-panel-${realId}`, 'aria-labelledby': `tab-btn-${realId}`, tabindex: '0', hidden: true, dataset: { tab: realId } });
+    const headingNode = el('h2', { class: 'sr-only tab-panel-heading' });
+    panel.append(headingNode);
     t = {
       id: realId,
       order: home.order,
@@ -207,6 +211,7 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
       labelNode,
       countNode,
       badgeNode,
+      headingNode,
       sections: new Map(),
     };
     tabs.set(realId, t);

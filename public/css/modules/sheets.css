@@ -256,9 +256,9 @@ select.sh-in:disabled { appearance: none; }
 .sh-death-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .sh-death-label { font-size: 0.78rem; color: var(--text-dim); }
 .sh-death.dying { border-color: rgba(208, 67, 74, 0.6); box-shadow: 0 0 14px rgba(163, 36, 43, 0.25); }
-.sh-pips { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.sh-pips { display: inline-flex; gap: 6px; flex-wrap: wrap; } /* F-023: 26 px pitch (WCAG 2.5.8 target spacing) */
 .sh-pip {
-  width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
+  width: 20px; height: 20px; padding: 0; border-radius: 50%; cursor: pointer;
   border: 1px solid var(--line-gold); background: rgba(0, 0, 0, 0.35); transition: background 0.15s, box-shadow 0.15s;
 }
 .sh-pip:disabled { cursor: default; }

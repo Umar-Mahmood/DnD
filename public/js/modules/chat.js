@@ -24,7 +24,9 @@ export function init(ctx) {
 
   // ----- log
   const logBody = ui.section('chat', { id: 'log', order: 10, grow: true });
-  const log = el('ol', { class: 'chat-log', 'aria-live': 'polite', 'aria-label': 'Chat messages' });
+  // F-023: not a live region itself (it would read 100 messages on join, and dice before they land);
+  // the a11y module announces new messages once they are revealed.
+  const log = el('ol', { class: 'chat-log', role: 'log', 'aria-live': 'off', 'aria-label': 'Chat messages', tabindex: '0' });
   logBody.append(log);
 
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -298,8 +300,7 @@ export function init(ctx) {
     maxlength: 1000,
     placeholder: 'Message the table… (/w name to whisper, /help)',
     'aria-label': 'Chat message',
-    'aria-autocomplete': 'list',
-    'aria-expanded': 'false',
+    'aria-autocomplete': 'list', // F-023: no aria-expanded (not allowed on a textbox); the listbox is announced via aria-activedescendant
   });
   const sendBtn = el('button', { class: 'btn btn-primary', type: 'submit', text: 'Send' });
   const suggest = el('ul', { class: 'whisper-suggest', role: 'listbox', id: `${visName}-suggest`, 'aria-label': 'Whisper to', hidden: true });
@@ -334,7 +335,6 @@ export function init(ctx) {
   function closeSuggest() {
     matches = [];
     suggest.hidden = true;
-    input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
   }
 
@@ -364,7 +364,6 @@ export function init(ctx) {
       suggest.append(item);
     });
     suggest.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
     input.setAttribute('aria-activedescendant', `${suggest.id}-${active}`);
   }
 

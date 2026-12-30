@@ -199,13 +199,25 @@ export function moonPhase(cal, moon, t) {
 }
 export const moonPhases = (cal, t) => (cal.moons ?? []).map((m) => ({ moon: m.name, color: m.color, ...moonPhase(cal, m, t) }));
 
-/** Phase index of each moon at the middle of each day of a month (for the month grid). */
+/**
+ * Per day of a month, the moons that turn new or full during that day:
+ * [[{ k (moon index), kind: 'new' | 'full' }]] (for the month grid).
+ */
 export function moonDays(cal, year, month) {
+  const dm = dayMinutes(cal);
   const start = dayIndex(cal, year, month, 1);
   const n = monthLength(cal, year, month);
-  const half = dayMinutes(cal) / 2;
   const out = [];
-  for (let i = 0; i < n; i++) out.push((cal.moons ?? []).map((m) => moonPhase(cal, m, (start + i) * dayMinutes(cal) + half).index));
+  for (let i = 0; i < n; i++) {
+    const marks = [];
+    (cal.moons ?? []).forEach((m, k) => {
+      const f0 = moonPhase(cal, m, (start + i) * dm).fraction;
+      const f1 = moonPhase(cal, m, (start + i + 1) * dm).fraction;
+      if (f1 < f0) marks.push({ k, kind: 'new' }); // wrapped past 0 during the day
+      else if (f0 < 0.5 && f1 >= 0.5) marks.push({ k, kind: 'full' });
+    });
+    out.push(marks);
+  }
   return out;
 }
 
@@ -352,10 +364,11 @@ export function eventsOn(cal, events, day) {
 }
 
 /** The next `limit` occurrences starting after `day` (exclusive) within `horizon` days, sorted. */
-export function upcoming(cal, events, day, { horizon = 400, limit = 8 } = {}) {
+export function upcoming(cal, events, day, { horizon = 400, limit = 8, perEvent = limit } = {}) {
   const out = [];
   for (const ev of events) {
-    for (const s of occurrences(cal, ev, day + 1, day + horizon, limit)) if (s > day) out.push({ ev, start: s });
+    let n = 0;
+    for (const s of occurrences(cal, ev, day + 1, day + horizon, limit)) if (s > day && n++ < perEvent) out.push({ ev, start: s });
   }
   return out.sort((a, b) => a.start - b.start || a.ev.title.localeCompare(b.ev.title)).slice(0, limit);
 }

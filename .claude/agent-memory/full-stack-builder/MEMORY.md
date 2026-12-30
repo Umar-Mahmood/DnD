@@ -18,3 +18,4 @@
 - [Rules ref & GM screen](project_rulesref.md) — F-028/F-071: PDF-only rules build gotchas, rulesref card, data-condition hover, GM screen layout/watch
 - [Condition effects](project_conditions.md) — F-067: conditions-rules.js, reason redaction, rollAdjusters hook, SRD auto-crit choice, test gotchas
 - [Sheets v3](project_sheets_v3.md) — F-063/F-033: SRD spell+character data builds, pure build rules, server-only rolls, cast via combat, append gotcha
+- [In-world calendar](project_calendar.md) — F-072: minutes-since-day-0 model, services.calendar.advance for travel, sky layer redraw, moon precision

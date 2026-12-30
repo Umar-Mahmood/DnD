@@ -249,31 +249,32 @@ export function init(ctx) {
       stack.append(
         el(
           'li',
-          {
-            class: `row layer-row layer-${l.id}${active ? ' active' : ''}${isLocked ? ' locked' : ''}`,
-            role: 'radio',
-            tabindex: active ? '0' : '-1',
-            'aria-checked': active ? 'true' : 'false',
-            title: `Place new tokens on the ${l.label} layer`,
-            onclick: (ev) => {
-              if (!ev.target.closest('button')) setActive(l.id);
+          // F-023: the radio is the button inside the row (a radio must not contain the lock button).
+          { class: `row layer-row layer-${l.id}${active ? ' active' : ''}${isLocked ? ' locked' : ''}`, role: 'none', onclick: (ev) => !ev.target.closest('button') && setActive(l.id) },
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'layer-pick',
+              role: 'radio',
+              tabindex: active ? '0' : '-1',
+              'aria-checked': active ? 'true' : 'false',
+              title: `Place new tokens on the ${l.label} layer`,
+              onclick: () => setActive(l.id),
+              onkeydown: (ev) => {
+                const i = LAYERS.findIndex((x) => x.id === activeLayer);
+                if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                  ev.preventDefault();
+                  const next = LAYERS[(i + (ev.key === 'ArrowDown' ? 1 : LAYERS.length - 1)) % LAYERS.length];
+                  setActive(next.id);
+                  stack.querySelector('[aria-checked="true"]')?.focus();
+                }
+              },
             },
-            onkeydown: (ev) => {
-              const i = LAYERS.findIndex((x) => x.id === activeLayer);
-              if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-                ev.preventDefault();
-                const next = LAYERS[(i + (ev.key === 'ArrowDown' ? 1 : LAYERS.length - 1)) % LAYERS.length];
-                setActive(next.id);
-                stack.querySelector('[aria-checked="true"]')?.focus();
-              } else if (ev.key === ' ' || ev.key === 'Enter') {
-                ev.preventDefault();
-                setActive(l.id);
-              }
-            },
-          },
-          el('span', { class: 'layer-icon', 'aria-hidden': 'true', text: l.icon }),
-          el('span', { class: 'row-main' }, el('span', { class: 'layer-name', text: l.label }), el('small', { class: 'layer-hint', text: l.hint })),
-          el('span', { class: 'layer-count', title: 'Tokens on this map', text: String(counts[l.id]) }),
+            el('span', { class: 'layer-icon', 'aria-hidden': 'true', text: l.icon }),
+            el('span', { class: 'row-main' }, el('span', { class: 'layer-name', text: l.label }), el('small', { class: 'layer-hint', text: l.hint })),
+            el('span', { class: 'layer-count', title: 'Tokens on this map', text: String(counts[l.id]) })
+          ),
           el('button', {
             class: `btn btn-ghost btn-sm btn-icon layer-lock${isLocked ? ' is-on' : ''}`,
             type: 'button',

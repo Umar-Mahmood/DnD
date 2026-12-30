@@ -218,8 +218,8 @@ export function init(ctx) {
     for (let i = 0; i < n; i++) {
       const dayN = first + i;
       const evs = eventsOn(c, view.events, dayN);
-      const marks = moons[i].map((idx, k) => (idx === 0 || idx === 4 ? { k, idx } : null)).filter(Boolean);
-      const label = `${i + 1} ${c.months[month].name}${evs.length ? `: ${evs.map((e) => e.ev.title).join(', ')}` : ''}${marks.map((m) => `, ${c.moons[m.k].name} ${m.idx === 4 ? 'full' : 'new'}`).join('')}`;
+      const marks = moons[i];
+      const label = `${i + 1} ${c.months[month].name}${evs.length ? `: ${evs.map((e) => e.ev.title).join(', ')}` : ''}${marks.map((m) => `, ${c.moons[m.k].name} ${m.kind}`).join('')}`;
       grid.append(el('button', {
         type: 'button',
         class: `cal-cell${dayN === todayDay ? ' today' : ''}${dayN === selectedDay ? ' sel' : ''}${evs.length ? ' has-ev' : ''}`,
@@ -230,7 +230,7 @@ export function init(ctx) {
       el('span', { class: 'cal-n', text: String(i + 1) }),
       el('span', { class: 'cal-dots' },
         evs.slice(0, 3).map((e) => el('span', { class: 'cal-dot', style: { background: e.ev.color } })),
-        marks.map((m) => moonIcon(m.idx === 4 ? 0.5 : 0.001, c.moons[m.k].color, 9)))));
+        marks.map((m) => moonIcon(m.kind === 'full' ? 0.5 : 0, c.moons[m.k].color, 10)))));
     }
     monthBox.append(
       el('div', { class: 'cal-nav' },
@@ -285,7 +285,7 @@ export function init(ctx) {
     const c = cal();
     const day = Math.floor(view.now / dayMinutes(c));
     const today = eventsOn(c, view.events, day);
-    const next = upcoming(c, view.events, day, { horizon: 2000, limit: 8 });
+    const next = upcoming(c, view.events, day, { horizon: 2000, limit: 8, perEvent: 1 });
     if (today.length) eventsBox.append(el('h4', { class: 'cal-sub', text: 'Today' }), el('ul', { class: 'cal-list' }, today.map((e) => eventRow(e.ev, e.start))));
     eventsBox.append(el('h4', { class: 'cal-sub', text: 'Coming up' }));
     eventsBox.append(next.length ? el('ul', { class: 'cal-list' }, next.map((e) => eventRow(e.ev, e.start))) : el('p', { class: 'muted cal-small', text: 'No upcoming events.' }));
@@ -482,7 +482,7 @@ export function init(ctx) {
     const next = on() && view.settings?.daylight && view.settings.daylight !== 'off' && !indoorHere() && !weatherGraded() ? skyAt(cal(), view.now).layers : [];
     if (JSON.stringify(next) !== JSON.stringify(skyLayers)) {
       skyLayers = next;
-      board.requestRender('calendar-sky');
+      board.requestRender(); // rare (time changes): a full redraw is the safe choice
     }
   }
   function mapClip() {

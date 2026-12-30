@@ -134,7 +134,8 @@ export function init(ctx) {
     // The board keeps the space above the sheet, but never shrinks below the
     // "half" layout: a full sheet just covers it (no canvas resize churn).
     root.style.setProperty('--mob-board-inset', `${Math.min(s[name], s.half)}px`);
-    handle.setAttribute('aria-valuenow', String(SNAP_ORDER.indexOf(name)));
+    // F-023: a button has no value; say the current size in its name instead.
+    handle.setAttribute('aria-label', `Resize the panel, now ${name} (tap to cycle, drag to resize)`);
   }
 
   function setSnap(name, { remember = true } = {}) {

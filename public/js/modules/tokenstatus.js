@@ -10,13 +10,13 @@ export const CONDITIONS = [
   { key: 'frightened', label: 'Frightened', abbr: 'Fr', color: '#7a3fa0', desc: 'Disadvantage on checks and attacks while the source is in sight; can’t move closer to it.' },
   { key: 'grappled', label: 'Grappled', abbr: 'Gr', color: '#8a5a2b', desc: 'Speed becomes 0.' },
   { key: 'incapacitated', label: 'Incapacitated', abbr: 'In', color: '#9a4a1f', desc: 'Can’t take actions or reactions.' },
-  { key: 'invisible', label: 'Invisible', abbr: 'Iv', color: '#3f86a8', desc: 'Can’t be seen without magic. Its attacks have advantage, attacks against it have disadvantage.' },
-  { key: 'paralyzed', label: 'Paralyzed', abbr: 'Pa', color: '#a8921c', desc: 'Incapacitated; can’t move or speak. Fails Str/Dex saves; hits within 5 ft are critical.' },
-  { key: 'petrified', label: 'Petrified', abbr: 'Pe', color: '#77736c', desc: 'Turned to stone; incapacitated. Resistance to all damage.' },
-  { key: 'poisoned', label: 'Poisoned', abbr: 'Po', color: '#3f8a3f', desc: 'Disadvantage on attack rolls and ability checks.' },
+  { key: 'invisible', label: 'Invisible', abbr: 'Iv', color: '#2f6f8f', desc: 'Can’t be seen without magic. Its attacks have advantage, attacks against it have disadvantage.' },
+  { key: 'paralyzed', label: 'Paralyzed', abbr: 'Pa', color: '#7a6a12', desc: 'Incapacitated; can’t move or speak. Fails Str/Dex saves; hits within 5 ft are critical.' },
+  { key: 'petrified', label: 'Petrified', abbr: 'Pe', color: '#625e58', desc: 'Turned to stone; incapacitated. Resistance to all damage.' },
+  { key: 'poisoned', label: 'Poisoned', abbr: 'Po', color: '#2f6e2f', desc: 'Disadvantage on attack rolls and ability checks.' },
   { key: 'prone', label: 'Prone', abbr: 'Pr', color: '#8b6b3b', desc: 'Can only crawl; disadvantage on attacks. Melee attacks against it have advantage.' },
   { key: 'restrained', label: 'Restrained', abbr: 'Re', color: '#6b4a2b', desc: 'Speed 0; disadvantage on attacks and Dex saves. Attacks against it have advantage.' },
-  { key: 'stunned', label: 'Stunned', abbr: 'St', color: '#c0861a', desc: 'Incapacitated; can’t move. Fails Str/Dex saves. Attacks against it have advantage.' },
+  { key: 'stunned', label: 'Stunned', abbr: 'St', color: '#8a5f12', desc: 'Incapacitated; can’t move. Fails Str/Dex saves. Attacks against it have advantage.' },
   { key: 'unconscious', label: 'Unconscious', abbr: 'Un', color: '#3d4278', desc: 'Incapacitated, prone and unaware; drops what it holds. Hits within 5 ft are critical.' },
 ];
 const BY_KEY = new Map(CONDITIONS.map((c) => [c.key, c]));
@@ -161,13 +161,14 @@ export function init(ctx) {
       g.fillStyle = '#2a1f18';
       g.fillRect(bx, by, w, h);
       const grad = g.createLinearGradient(0, by, 0, by + h);
-      const [hi, lo] = frac > 0.5 ? ['#62c48c', '#2f7d52'] : frac > 0.25 ? ['#f0cf5a', '#b0841f'] : ['#e5585f', '#8e1d24'];
+      // F-023: colour-blind-safe palette when chosen (Table → Settings → Accessibility).
+      const [hi, lo] = ctx.state.a11y?.hpColors?.(frac) ?? (frac > 0.5 ? ['#62c48c', '#2f7d52'] : frac > 0.25 ? ['#f0cf5a', '#b0841f'] : ['#e5585f', '#8e1d24']);
       grad.addColorStop(0, hi);
       grad.addColorStop(1, lo);
       g.fillStyle = grad;
       g.fillRect(bx, by, w * frac, h);
       if (s.temp > 0) {
-        g.fillStyle = '#7f8df0';
+        g.fillStyle = ctx.state.a11y?.tempColor?.() ?? '#7f8df0';
         g.fillRect(bx + w * frac, by, Math.max(w * tempFrac, 2 * px), h);
       }
       g.restore();
@@ -208,7 +209,7 @@ export function init(ctx) {
     g.save();
     g.beginPath();
     g.arc(cx, cy, br, 0, Math.PI * 2);
-    g.fillStyle = color;
+    g.fillStyle = ctx.state.a11y?.conditionColor?.(color) ?? color;
     g.shadowColor = 'rgba(0,0,0,0.6)';
     g.shadowBlur = 4 * (board.pixelRatio || 1); // shadow sizes are in device px, not world units
     g.fill();

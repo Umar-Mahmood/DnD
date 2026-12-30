@@ -86,7 +86,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 16 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | done |
 | 17 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
 | 18 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
-| 19 | F-072 | In-world calendar, moons & campaign timeline | M | `calendar` | F-017 | todo |
+| 19 | F-072 | In-world calendar, moons & campaign timeline | M | `calendar` | F-017 | done |
 | 20 | F-074 | Token FX & procedural token art | M | `tokenfx` | F-040, F-001 | todo |
 | 21 | F-025 | Token art tools (auto-crop/ring) | S | `tokenart` → folded into `tokenfx` (F-074) | foundation | todo |
 | 22 | F-021 | Dynamic lighting phase b: light sources & magical darkness | L | `lighting` | F-045, F-064 | todo |
@@ -561,7 +561,7 @@ Buttons on the sheet and in F-070. Effects resolve through `services.combat` (no
 Search over the F-028 rules data. Layouts are saved per GM. SRD attribution.
 **Deps:** F-028 (build together), F-008, F-002.
 
-### F-072 In-world calendar, moons & campaign timeline — M — `calendar` — todo
+### F-072 In-world calendar, moons & campaign timeline — M — `calendar` — done
 **Why:** Long campaigns need "what day is it?", and deadlines and moon phases drive stories. No major VTT has this built in.
 **AC:**
 - **Calendar editor:** months and lengths, weekdays, leap rules, eras, seasons. Presets: a generic Gregorian-style calendar and 2 original fantasy calendars.

@@ -331,7 +331,7 @@ export function init(ctx) {
                 btn('+', { class: 'btn btn-sm btn-ghost btn-icon', 'aria-label': `One more ${g.name}`, onclick: () => set(g.count + 1) })),
               btn('✕', { class: 'btn btn-sm btn-ghost btn-icon enc-remove', title: 'Remove', 'aria-label': `Remove ${g.name}`, onclick: () => set(0) }));
           })
-        : [el('p', { class: 'enc-empty', text: srd || !draft.groups.length ? 'No monsters yet. Search above, or roll a random encounter.' : 'Opening the tome…' })])
+        : [el('p', { class: 'enc-empty', role: 'listitem', text: srd || !draft.groups.length ? 'No monsters yet. Search above, or roll a random encounter.' : 'Opening the tome…' })])
     );
     meterNode.replaceChildren(meter(rate(draft.groups)));
 

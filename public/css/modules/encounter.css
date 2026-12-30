@@ -2,10 +2,10 @@
 
 .tab-encounters {
   --enc-trivial: #8a8172;
-  --enc-easy: var(--emerald);
+  --enc-easy: #5cc28c; /* F-023: 4.5:1 on its badge (emerald is 3.7:1) */
   --enc-medium: var(--gold);
   --enc-hard: #d9792b;
-  --enc-deadly: var(--crimson-hi);
+  --enc-deadly: #f0777c;
 }
 .tab-encounters .section-body { display: flex; flex-direction: column; gap: 8px; }
 .enc-row { display: flex; gap: 6px; align-items: center; }

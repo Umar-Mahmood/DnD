@@ -9,7 +9,7 @@
   --line-gold: rgba(201, 162, 39, 0.35);
   --text: #ece1c8;
   --text-dim: #b3a588;
-  --text-faint: #7d705a;
+  --text-faint: #a39479; /* F-023: 4.5:1 on every panel colour (was #7d705a, 3.5:1) */
   --gold: #d4a937;
   --gold-hi: #f3d77a;
   --gold-lo: #9a7520;

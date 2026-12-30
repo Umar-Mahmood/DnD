@@ -461,8 +461,33 @@ export function register({ rooms, services, events, validate, UserError }) {
       return null;
     }
   }
+  // F-070: other modules add reasons to attack rolls and saving throws (the turn helper's Dodge).
+  // Shared array, order-independent like services.rollAdjusters:
+  //   (code, { roll: 'attack' | 'save', attacker?, target, attack?, ability? }) => [{ effect, text, about }] | null
+  // Only 'adv' / 'dis' / 'note' reasons are taken (blocks and crits stay with the condition rules).
+  const effectSources = (services.combatEffectSources ??= []);
+  function extraReasons(code, query) {
+    const out = [];
+    for (const fn of effectSources) {
+      let list = null;
+      try {
+        list = fn(code, query);
+      } catch {
+        list = null;
+      }
+      for (const r of Array.isArray(list) ? list : []) {
+        if (r && ['adv', 'dis', 'note'].includes(r.effect) && typeof r.text === 'string') out.push({ effect: r.effect, text: r.text.slice(0, 80), about: ['attacker', 'target', 'both'].includes(r.about) ? r.about : 'target' });
+      }
+    }
+    return out;
+  }
   /** attackEffects for attacker -> target with the room's state. */
   function attackRulesFor(code, attacker, target, attack = {}) {
+    const eff = baseAttackRules(code, attacker, target, attack);
+    eff.reasons.push(...extraReasons(code, { roll: 'attack', attacker, target, attack }));
+    return eff;
+  }
+  function baseAttackRules(code, attacker, target, attack = {}) {
     const ranged = classifyAttack({ range: attack.range, kind: attack.kind, reach: attack.reach }).ranged;
     const a = statusOf(code, attacker.id);
     return attackEffects({
@@ -722,6 +747,8 @@ export function register({ rooms, services, events, validate, UserError }) {
     if (!auto) return null;
     const ability = card.kind === 'concentration' ? 'con' : card.ability;
     const eff = saveEffects({ ...statusOf(code, t.tokenId), ability, version: settings(code).exhaustionRules });
+    const target = tokensState(code)[t.tokenId];
+    if (target) eff.reasons.push(...extraReasons(code, { roll: 'save', target, ability }));
     t.why = eff.reasons;
     if (auto === 'auto') t.autoFail = eff.autoFail;
     else t.suggested = { autoFail: eff.autoFail, penalty: eff.penalty, mode: combineMode('normal', eff.reasons).mode };
@@ -1052,7 +1079,7 @@ export function register({ rooms, services, events, validate, UserError }) {
   // F-067: condition effects on sheet rolls (sheets:roll asks every adjuster; first answer wins).
   const CHECK_KINDS = new Set(['ability', 'skill', 'init']);
   const ATTACK_KINDS = new Set(['attack', 'spellattack']);
-  (services.rollAdjusters ??= []).push((code, { sheet, kind, key, mode }) => {
+  (services.rollAdjusters ??= []).push((code, { sheet, kind, key, mode, player }) => {
     const auto = automation(code);
     if (!auto || !sheet?.data) return null;
     const conds = condSet(sheet.data.conditions);
@@ -1070,6 +1097,16 @@ export function register({ rooms, services, events, validate, UserError }) {
       const a = attackEffects({ attacker: { conds, exhaustion }, frightenedInSight: fear, version });
       eff = { reasons: a.reasons.filter((r) => r.about === 'attacker'), penalty: a.penalty };
     } else return null;
+    // F-070 effect sources (Dodge): saves of the sheet's tokens; attacks against every current target.
+    const extra = [];
+    if (kind === 'save' && linked.length) extra.push(...extraReasons(code, { roll: 'save', target: linked[0], ability: key }));
+    else if (ATTACK_KINDS.has(kind) && player) {
+      const mine = roomTargets(code).get(player.id);
+      const attackerTok = (mine?.sourceId && tokens[mine.sourceId]) || linked[0] || null;
+      const per = (mine?.ids ?? []).map((id) => tokens[id]).filter(Boolean).map((target) => extraReasons(code, { roll: 'attack', attacker: attackerTok, target }));
+      if (per.length) extra.push(...per[0].filter((r) => per.every((list) => list.some((x) => x.text === r.text && x.effect === r.effect))));
+    }
+    if (extra.length) eff = { ...eff, reasons: [...eff.reasons, ...extra] };
     if (!eff.reasons.length) return null;
     const c = combineMode(mode, eff.reasons);
     // Leak-safe wording: name the conditions only for a player's own character whose tokens

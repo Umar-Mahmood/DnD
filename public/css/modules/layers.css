@@ -3,7 +3,8 @@
 .layer-stack { gap: 4px; }
 .layer-row { cursor: pointer; gap: 10px; padding: 7px 8px 7px 10px; transition: border-color 0.15s, background 0.15s; }
 .layer-row:hover { border-color: #4b3c2c; }
-.layer-row:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.layer-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.layer-pick:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
 .layer-row.active {
   border-color: var(--gold);
   background: linear-gradient(90deg, rgba(212, 169, 55, 0.16), rgba(212, 169, 55, 0.03) 70%), var(--panel);
@@ -24,7 +25,7 @@
   font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--text-dim);
   background: var(--bg-2); border: 1px solid var(--line);
 }
-.layer-lock { width: 30px; min-height: 30px; opacity: 0.55; }
+.layer-lock { width: 30px; min-height: 30px; opacity: 0.8; } /* F-023: 4.5:1 when unlocked */
 .layer-lock.is-on { opacity: 1; color: var(--gold-hi); }
 
 .layer-selected { display: flex; flex-direction: column; gap: 10px; }

@@ -48,6 +48,7 @@ export function init(ctx) {
   let pan = null; // focus camera glide { from, to, t }
 
   const colorOf = (id) => colors[id] ?? defaultColor(id);
+  const safe = (c) => ctx.state.a11y?.safeColor?.(c) ?? c; // F-023: colour-blind-safe option (Settings → Accessibility)
   const myColor = () => colorOf(ctx.me?.id ?? '');
   const nameOf = (id) => ctx.players.find((p) => p.id === id)?.name ?? '';
   const now = () => performance.now();
@@ -66,7 +67,7 @@ export function init(ctx) {
 
   // ------------------------------------------------------------------ pings
   function addPing({ x, y, color, name, focus }) {
-    pings.push({ x, y, color, name, focus: !!focus, t: now(), dur: focus ? FOCUS_PING_MS : PING_MS });
+    pings.push({ x, y, color: safe(color), name, focus: !!focus, t: now(), dur: focus ? FOCUS_PING_MS : PING_MS });
     if (pings.length > 40) pings.shift();
     board.requestRender('ping');
   }
@@ -105,10 +106,10 @@ export function init(ctx) {
   function trailFor(key, color) {
     let tr = trails.get(key);
     if (!tr || tr.ended) {
-      tr = { color, points: [], ended: false, last: now() };
+      tr = { color: safe(color), points: [], ended: false, last: now() };
       trails.set(key, tr);
     }
-    tr.color = color;
+    tr.color = safe(color);
     return tr;
   }
 

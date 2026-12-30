@@ -89,9 +89,9 @@
 .gms-party .is-best { color: var(--gold-hi); font-weight: 700; }
 .gms-party .is-offline th { opacity: 0.7; }
 .gms-link { background: none; border: 0; padding: 0; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline dotted var(--text-faint); }
-.gms-hp.is-ok { color: var(--emerald); }
+.gms-hp.is-ok { color: #5cc28c; } /* F-023: contrast */
 .gms-hp.is-hurt { color: var(--gold); }
-.gms-hp.is-low, .gms-hp.is-down { color: var(--crimson-hi); font-weight: 700; }
+.gms-hp.is-low, .gms-hp.is-down { color: #f0777c; font-weight: 700; }
 .gms-conds-mini { display: inline-flex; gap: 2px; margin-left: 4px; }
 .gms-cond-tag { font-size: 0.62rem; text-transform: uppercase; background: var(--crimson); color: #fff; border-radius: 3px; padding: 0 3px; }
 .gms-chips { display: flex; flex-wrap: wrap; gap: 4px; }
