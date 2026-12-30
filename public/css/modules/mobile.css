@@ -44,14 +44,19 @@
 .mob-sheet .tabs { padding-top: 0; touch-action: pan-x; scrollbar-width: none; overscroll-behavior-x: contain; }
 .mob-sheet .tabs::-webkit-scrollbar { display: none; }
 .mob-sheet .tab { flex: none; }
-.mob-sheet .side-panel[data-snap='peek'] .tab-panels { visibility: hidden; }
+.mob-sheet .tab.nav-group { flex: 1 1 0; }
+.mob-sheet .tab.nav-search { flex: 0 0 48px; }
+.mob-sheet .side-panel[data-snap='peek'] .tab-panels,
+.mob-sheet .side-panel[data-snap='peek'] .nav-sub-wrap { visibility: hidden; }
 .mob-sheet .tab-panel { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .mob-sheet.panel-collapsed .side-panel { display: flex; }
 
 /* ---------- phone in landscape: side drawer, slim top bar ---------- */
 @media (max-width: 900px) {
   .mob-landscape .table-layout { flex-direction: row; }
-  .mob-landscape .side-panel { width: min(360px, 46vw); height: auto; border-top: 0; border-left: 1px solid var(--line); }
+  .mob-landscape .side-panel { width: min(420px, 52vw); height: auto; border-top: 0; border-left: 1px solid var(--line); flex-direction: row; }
+  .mob-landscape .tabs.nav-rail { width: 58px; flex-direction: column; border-bottom: 0; border-right: 1px solid var(--line); overflow-y: auto; overflow-x: hidden; }
+  .mob-landscape .nav-group { flex: none; flex-direction: column; min-height: 48px; font-size: 0.58rem; }
   .mob-landscape .topbar { height: calc(44px + env(safe-area-inset-top)); }
 }
 
@@ -127,6 +132,15 @@
 .mob-coarse .topbar .btn { min-width: 44px; }
 .mob-coarse .code-chip { min-height: 40px; }
 .mob-coarse .tab { padding: 10px 12px; }
+.mob-coarse .tab.nav-chip { min-height: 36px; padding: 5px 11px; }
+.mob-coarse .tab.nav-group { padding: 4px 2px; }
+@media (max-width: 520px) {
+  .mob-sheet .nav-group { gap: 4px; font-size: 0.66rem; letter-spacing: 0.04em; }
+  .mob-sheet .nav-group .nav-icon { font-size: 1rem; }
+  .mob-sheet .tab.nav-search { flex-basis: 40px; }
+  .mob-sheet .nav-sub { gap: 5px; }
+  .mob-sheet .tab.nav-chip { font-size: 0.72rem; }
+}
 .mob-coarse .board-controls .btn,
 .mob-coarse .measure-tool-btn,
 .mob-coarse .measure-shape-btn,

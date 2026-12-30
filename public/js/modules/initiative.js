@@ -160,7 +160,7 @@ export function init(ctx) {
     if (banner.hidden) return;
     const e = current();
     bannerRound.textContent = `Round ${combat.round}`;
-    if (!combat.turnId) bannerName.textContent = 'Rolling initiative…';
+    if (!combat.turnId) bannerName.textContent = combat.hiddenTurn ? 'Enemy turn' : 'Rolling initiative…';
     else if (!e) bannerName.textContent = 'Turn in progress';
     else bannerName.textContent = mine(e) ? 'Your turn!' : `${display(e).name}'s turn`;
     banner.classList.toggle('is-mine', !!e && mine(e));
@@ -204,7 +204,7 @@ export function init(ctx) {
     }
     status.append(
       el('span', { class: 'init-round' }, el('span', { class: 'init-round-label', text: 'Round' }), el('strong', { text: String(combat.round) })),
-      el('span', { class: 'init-phase', text: combat.turnId ? `${combat.entries.length} combatants` : 'Rolling initiative' })
+      el('span', { class: 'init-phase', text: combat.turnId || combat.hiddenTurn ? `${combat.entries.length} combatants` : 'Rolling initiative' })
     );
   }
 

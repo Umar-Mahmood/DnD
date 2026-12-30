@@ -123,6 +123,8 @@ export function register({ rooms, services, events, validate, UserError }) {
     const entries = st.entries.filter(visible).map((e) => viewEntry(code, e, viewer));
     const turnVisible = entries.some((e) => e.id === st.turnId);
     const out = { active: st.active, round: st.round, turnId: turnVisible ? st.turnId : null, entries };
+    // A creature the viewer cannot see is acting: say so neutrally ("Enemy turn"), never which one.
+    if (viewer && st.active && st.turnId && !turnVisible) out.hiddenTurn = true;
     if (viewer && st.active && st.entries.length) {
       // Combat is room-wide, but a player on another scene should not get the
       // round banner (QA O4): `elsewhere` when no combatant is on their scene.

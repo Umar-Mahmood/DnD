@@ -44,6 +44,7 @@ import { Worker } from 'node:worker_threads';
 import { sniffImage, uploadName } from '../../core/uploads.js';
 import { MAX_MAPS, DEFAULT_GRID } from '../maps/index.js';
 import { STARTERS, STARTER_VERSION } from './starters.js';
+import { libraryScenePlan } from '../../../public/js/modules/visibility-logic.js';
 
 export const order = 170; // after maps, tokens, fog, scenes, lighting (150), accounts (5)
 
@@ -525,9 +526,17 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
         for (let i = 0; i < walls.length; i += 500) await rooms.invoke('lighting:walls:add', code, gm, { mapId: map.id, walls: walls.slice(i, i + 500) });
       });
     }
-    if (src.data.lighting && rooms.hasHandler('lighting:settings')) {
-      const { enabled, light, explore, party } = src.data.lighting;
-      await attempt('vision settings', () => rooms.invoke('lighting:settings', code, gm, { mapId: map.id, enabled: !!enabled, light, explore: explore !== false, party: !!party }));
+    // UX pass: the same visibility defaults as every other scene (visibility-logic.js):
+    // walls and no saved vision (starters) -> vision + remembered fog, fog off; saved vision on -> fog off.
+    const vplan = libraryScenePlan({ walls: walls.length, saved: found.starter ? null : (src.data.lighting ?? null), fogChoice: fogMode });
+    if ((src.data.lighting || vplan.vision !== null) && rooms.hasHandler('lighting:settings')) {
+      const { enabled, light, explore, party } = src.data.lighting ?? {};
+      const patch = { mapId: map.id, enabled: vplan.vision ?? !!enabled, explore: vplan.explore ?? explore !== false, party: !!party };
+      if (light === 'bright' || light === 'dark') patch.light = light;
+      await attempt('vision settings', () => rooms.invoke('lighting:settings', code, gm, patch));
+    }
+    if (!fogMode && vplan.fog === false && rooms.hasHandler('fog:enable')) {
+      await attempt('fog', () => rooms.invoke('fog:enable', code, gm, { mapId: map.id, enabled: false }));
     }
     if (fogMode && rooms.hasHandler('fog:enable')) {
       await attempt('fog', async () => {

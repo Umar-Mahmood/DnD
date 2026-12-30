@@ -198,6 +198,7 @@ export function init(ctx) {
   }
 
   function render() {
+    ui.badge?.('access', state.requests.length); // newcomers waiting at the door
     for (const r of radios) r.input.checked = r.value === state.policy;
     policyHint.textContent = POLICY_TEXT[state.policy]?.[1] ?? '';
 
@@ -255,7 +256,7 @@ export function init(ctx) {
         el(
           'div',
           { class: 'card rs-knock', role: 'alert' },
-          el('p', {}, el('strong', { text: r.name }), ' wants to join the table.'),
+          el('p', { title: `${r.name} wants to join the table` }, el('strong', { text: r.name }), ' wants to join'),
           el(
             'div',
             { class: 'rs-row' },
@@ -264,7 +265,7 @@ export function init(ctx) {
             btn('Later', () => {
               dismissed.add(r.id);
               renderKnocks();
-            }, 'btn-ghost', 'Hide (the request stays in Players → Table access)')
+            }, 'btn-ghost', 'Hide (the request stays in Table › Access)')
           )
         )
       );

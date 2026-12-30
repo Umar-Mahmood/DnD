@@ -11,8 +11,9 @@
 //   2. adds a scene with the matching grid, prepped privately for this GM
 //      (gmViews, like the map library), so players see nothing until it is shown;
 //   3. through the owning modules' own socket handlers (rooms.invoke, so their
-//      validation and limits apply): walls + doors (lighting), vision on, map
-//      dims, fog on;
+//      validation and limits apply): walls + doors (lighting), vision on with
+//      remembered fog, map dims, hand fog off (on when vision is off: see
+//      visibility-logic.js);
 //   4. room keys as GM-secret journal entries (dressing from services.generators,
 //      encounters from services.compendium + encounter-math for the party level,
 //      loot for the exit / some guarded rooms) + an overview entry, and one
@@ -35,6 +36,7 @@ import { generateDungeon, normalizeRecipe, summarize, THEMES, SIZES, DENSITIES, 
 import { defaultCellPx } from '../../../public/js/modules/dungeon-render.js';
 import { generateEncounter, clampLevel, groupsLabel } from '../../../public/js/modules/encounter-math.js';
 import { createRng, hashSeed } from '../../../public/js/modules/generators-engine.js';
+import { planFor } from '../../../public/js/modules/visibility-logic.js';
 
 export const order = 180; // after maps, lighting (150), journal, encounter (140), compendium, generators (170)
 
@@ -262,8 +264,11 @@ export function register({ app, rooms, uploads, services, validate, UserError, h
         await attempt('vision', () => rooms.invoke('lighting:settings', code, gm, { mapId: map.id, enabled: opts.vision, light, explore: true }));
       }
       if (rooms.hasHandler('fog:enable')) {
+        // UX pass: vision with remembered fog replaces hand fog (both on left players in the dark);
+        // without vision the dungeon is hand-fogged.
+        const fogOn = opts.vision && rooms.hasHandler('lighting:settings') ? planFor('memory').fog : planFor('fog').fog;
         await attempt('fog', async () => {
-          await rooms.invoke('fog:enable', code, gm, { mapId: map.id, enabled: true });
+          await rooms.invoke('fog:enable', code, gm, { mapId: map.id, enabled: fogOn });
           if (rooms.hasHandler('fog:dims')) await rooms.invoke('fog:dims', code, gm, { mapId: map.id, w: img.width, h: img.height });
         });
       }

@@ -441,7 +441,7 @@ export function init(ctx) {
     pointerDown(e) {
       if (tool === 'none' || e.event.altKey) return null; // Alt is the ping/laser modifier
       if (!canEdit()) {
-        ui.toast(fog && !fog.enabled ? 'Fog is off for this map. Turn it on in the Fog tab.' : 'Show a map first', { type: 'error' });
+        ui.toast(fog && !fog.enabled ? 'Fog is off for this map. Pick “Manual fog” in Map › Fog & Vision.' : 'Show a map first', { type: 'error' });
         return {};
       }
       shiftDown = e.event.shiftKey;
@@ -595,9 +595,9 @@ export function init(ctx) {
       board.requestRender();
     }
   });
-  // Leaving the Fog tab turns the tools off so they do not swallow clicks.
+  // Leaving the Fog & Vision tab turns the tools off so they do not swallow clicks.
   bus.on('ui:tab', (id) => {
-    if (id !== 'fog' && tool !== 'none') setTool('none');
+    if (id !== 'fog' && id !== 'visibility' && tool !== 'none') setTool('none');
   });
 
   // ------------------------------------------------------------- actions

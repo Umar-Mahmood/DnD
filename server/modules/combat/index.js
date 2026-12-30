@@ -19,12 +19,15 @@
 //     parsed from NPC sheets) are GM-only.
 //
 // State (rooms ns "combat"):
-//   { settings: { enabled, playersApply, concentration },
+//   { settings: { enabled, playersApply, concentration, autoApply },
 //     concentration: { [tokenId]: { spell, at } },
 //     undo: [{ id, msgId, tokenId, hpLost, tempLost, conc?, by, at }] }   (newest last, bounded)
 //
 // Socket events (client -> server):
-//   combat:settings   { enabled?, playersApply?, concentration? }            GM
+//   combat:settings   { enabled?, playersApply?, concentration?, autoApply? } GM
+//                     autoApply: damage of an attack whose hit is known (AC vs roll, or the
+//                     GM marking it) is applied at once, with the GM's resist/vuln/immune
+//                     suggestion; the card keeps its Undo.
 //   combat:target     { tokenIds, sourceId? }        replace my targets (visible tokens on my scene)
 //   combat:options    { tokenId }                    attacks / spells / save bonuses of a token I control
 //   combat:attack     { attackerId, targetIds?, attackId? | custom: { name, toHit, damage, damageType },
@@ -65,7 +68,7 @@ export const order = 160; // after tokens, tokenstatus, sheets, sheetlink (130),
 
 const NS = 'combat';
 const CARD = 'combat';
-export const DEFAULT_SETTINGS = Object.freeze({ enabled: true, playersApply: true, concentration: true });
+export const DEFAULT_SETTINGS = Object.freeze({ enabled: true, playersApply: true, concentration: true, autoApply: false });
 const ACTIVE_LAYERS = new Set(['tokens', 'gm']); // map/object layer tokens are scenery
 
 export function register({ rooms, services, events, validate, UserError }) {
@@ -443,8 +446,40 @@ export function register({ rooms, services, events, validate, UserError }) {
       source: { tokenId: attacker.id, name: attacker.name, ownerId: attacker.ownerId ?? null, seen: seenBy(code, attacker) },
       targets: rows,
     };
-    return postCard(code, player, card, `Attack: ${attack.name}`);
+    const res = postCard(code, player, card, `Attack: ${attack.name}`);
+    const msg = autoApply(code, player, res.messageId);
+    return msg ? { ...res, message: ackView(code, msg, player), autoApplied: true } : res;
   });
+
+  /**
+   * GM setting `autoApply`: apply the damage of every target whose hit is decided
+   * (and not applied yet), if this player may apply damage on the card. Returns the
+   * updated message, or null when nothing was applied.
+   */
+  function autoApply(code, player, messageId, onlyTokenId = null) {
+    if (!settings(code).autoApply || !services.tokenstatus?.adjust) return null;
+    const msg = services.chat?.getCard?.(code, messageId);
+    if (!msg || msg.card?.kind !== 'attack' || !permsFor(msg.card, player).apply) return null;
+    const list = msg.card.targets.filter(
+      (t) => t.hit === true && (t.damage?.total ?? 0) > 0 && !(t.applied && !t.applied.undone) && tokensState(code)[t.tokenId] && (!onlyTokenId || t.tokenId === onlyTokenId)
+    );
+    if (!list.length) return null;
+    const entries = [];
+    for (const t of list) {
+      const mult = suggestMultiplier(t.defenses, msg.card.damageType) ?? 1;
+      try {
+        entries.push([t, applyTo(code, msg, t, mult, player)]);
+        t.applied.auto = true;
+      } catch {
+        /* token gone or already applied elsewhere: leave the button on the card */
+      }
+    }
+    if (!entries.length) return null;
+    saveCard(code, msg);
+    for (const [t, e] of entries) if (e.check) concentrationCheck(code, player, msg, t);
+    scheduleBroadcast(code);
+    return msg;
+  }
 
   rooms.on('combat:save', { rate: 4 }, ({ room, player, data }) => {
     const code = room.code;
@@ -547,6 +582,11 @@ export function register({ rooms, services, events, validate, UserError }) {
     if (msg.card.kind === 'attack') {
       t.hit = validate.bool(data.hit);
       if (t.hit && !t.damage && msg.card.damageExpr) t.damage = roll(t.crit ? critExpression(msg.card.damageExpr) : msg.card.damageExpr);
+      if (t.hit) {
+        saveCard(code, msg);
+        const applied = autoApply(code, player, msg.id, t.tokenId);
+        if (applied) return { message: ackView(code, applied, player), autoApplied: true };
+      }
     } else {
       const success = validate.bool(data.success);
       t.save = { success, manual: true };

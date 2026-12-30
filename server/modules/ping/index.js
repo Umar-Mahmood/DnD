@@ -11,8 +11,9 @@
 //
 // Pings and laser batches go to everyone *except* the sending socket: the
 // sender draws its own feedback immediately, without waiting a round trip.
-// A GM's ping or laser inside fog is not sent to players (QA O6), except a
-// focus ping, which deliberately pans everyone there.
+// A GM's ping or laser that a player cannot see (fog, or out of their sight on
+// a scene with vision: services.visibility, QA O6/O11) is not sent to that
+// player, except a focus ping, which deliberately pans everyone there.
 
 /** Vivid, distinguishable pointer colours that read well on dark and parchment maps. */
 export const PALETTE = ['#f3d77a', '#e5534b', '#4fb3e8', '#5fd08a', '#c77dff', '#ff9f43', '#ff6fb5', '#3fd6c6', '#a3e635', '#f8f4e8'];
@@ -63,28 +64,30 @@ export function register({ rooms, services, events, validate, UserError }) {
 
   // Pings and lasers only reach players looking at the same scene (F-009), so a
   // GM prepping another scene never pings or pans the players' view.
-  // `forPlayers` (GM pings/lasers into fog, QA O6): what non-GM viewers get
-  // instead of `data`; null = nothing.
-  const toScene = (socket, room, player, event, data, forPlayers = data) => {
+  // `forPlayer(p)` (GM pings/lasers, QA O6/O11): what non-GM viewer `p` gets
+  // instead of `data`; null = nothing. Omitted: everyone gets `data`.
+  const toScene = (socket, room, player, event, data, forPlayer = null) => {
     const maps = services.maps;
     if (!maps?.emitToMap) return void socket.to(room.code).emit(event, data);
     const mapId = maps.viewOf(room.code, player);
-    if (forPlayers === data) return maps.emitToMap(room.code, mapId, event, data, { sender: socket, gms: 'viewing' });
-    // GMs viewing the scene get everything; players only the revealed part.
-    const gmTargets = [];
+    if (!forPlayer) return maps.emitToMap(room.code, mapId, event, data, { sender: socket, gms: 'viewing' });
+    // GMs viewing the scene get everything; each player what they may see.
+    const full = [];
+    const alt = new Map(); // payload -> targets
     for (const id of new Set(room.members.values())) {
       const p = room.players.get(id);
-      if (p && rooms.isGM(p) && maps.viewOf(room.code, p) === mapId) gmTargets.push(`${room.code}:p:${id}`);
+      if (!p || maps.viewOf(room.code, p) !== mapId) continue;
+      const out = rooms.isGM(p) ? data : forPlayer(p, mapId);
+      if (out === data) full.push(`${room.code}:p:${id}`);
+      else if (out) alt.set(out, [...(alt.get(out) ?? []), `${room.code}:p:${id}`]);
     }
-    if (gmTargets.length) socket.to(gmTargets).emit(event, data);
-    if (forPlayers) maps.emitToMap(room.code, mapId, event, forPlayers, { sender: socket, gms: 'none' });
+    if (full.length) socket.to(full).emit(event, data);
+    for (const [out, targets] of alt) socket.to(targets).emit(event, out);
   };
-  /** Is (x, y) on the GM's scene hidden from players by fog? Only GM actions are filtered. */
-  const inFog = (room, player, x, y) => {
-    if (!rooms.isGM(player) || !services.fog?.isRevealed) return false;
-    const mapId = services.maps?.viewOf?.(room.code, player);
-    return !!mapId && !services.fog.isRevealed(room.code, mapId, x, y);
-  };
+  /** Can non-GM `p` see the GM's point(s) on `mapId`? (fog + vision) */
+  const seesAll = (p, mapId, points) =>
+    !services.visibility || points.every((pt) => services.visibility.pointVisibleTo(room0(p), mapId, p, pt));
+  const room0 = (p) => p._roomCode;
 
   rooms.onLeave(({ room, player }) => buckets.delete(`${room.code}:${player.id}`));
 

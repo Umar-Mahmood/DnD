@@ -121,6 +121,7 @@ async function main() {
     actionsBar: $('#actions'),
     toastHost: $('#toasts'),
     bus,
+    storageKey: `rollhaven:nav:${spectating ? 'watch' : code}`, // remembered open tab, per table
   });
   const board = createBoard($('#board'), bus);
   $('#board').append(
@@ -163,6 +164,8 @@ async function main() {
   $('#room-code').textContent = code;
   if (spectating) $('#room-code-btn').hidden = true;
   $('#room-code-btn').addEventListener('click', async () => {
+    // The Invite dialog (invite.js) handles the chip when it is loaded; this is the fallback.
+    if (ctx.ui.openInvite) return ctx.ui.openInvite();
     const link = `${location.origin}/table.html?room=${code}`;
     try {
       await navigator.clipboard.writeText(link);
@@ -257,6 +260,7 @@ async function main() {
     socket.setReady(true);
     if (!initialised) {
       initialised = true;
+      ui.setRole(res.me.role); // the side panel only lists the tools of this role
       await loadModules(ctx);
     }
     bus.emit('room:joined', { room: ctx.room, me: ctx.me });

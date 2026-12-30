@@ -9,3 +9,4 @@
 - [Party inventory](project_partyinv.md) — F-049: effect engine + undo, services.partyinv.execute, SRD item text from PDF, drag e2e gotchas
 - [Weather/cinematic](project_weather_cinematic.md) — F-054/F-055: uncached animated layers, time-synced effects, audio hooks, headless perf caveat
 - [Prefabs & packs](project_packs.md) — F-051: per-owner prefab library, stamp via owning modules, .rhpack rules, new maplibrary/handouts services
+- [Webhooks/schedule](project_webhooks_schedule.md) — F-059/F-047: outbound SSRF/secret pattern, mock-Discord env, reminder timer, nav-rail e2e gotcha

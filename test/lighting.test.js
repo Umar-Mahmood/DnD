@@ -493,3 +493,96 @@ test('walls: GM-only editing, validation, split, persistence per map, copied on 
   assert.equal(check.gm.walls.length, 4);
   void room;
 });
+
+// QA P1: polygons are carried over wall edits, token checks are cached per polygon and a
+// moving source only re-checks what changed. This drives random moves, wall edits and doors
+// and compares what each player holds with a from-scratch recompute after every step.
+test('incremental vision equals a from-scratch recompute (random moves, wall edits, doors, party vision)', async () => {
+  const { room, gm, map, players } = await setup({ players: 3 });
+  const code = room.code;
+  const R = srv.rooms.getRoom(code);
+  const gmP = [...R.players.values()].find((p) => p.role === 'gm');
+  const inv = (ev, player, data) => srv.rooms.invoke(ev, code, player, data);
+  let seed = 2024;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const pt = () => 20 + Math.round(rnd() * 960);
+
+  // Client-side token sets, reconstructed from what each player is sent.
+  const held = players.map((p) => {
+    const set = new Set();
+    p.socket.on('token:added', (t) => set.add(t.id));
+    p.socket.on('token:removed', ({ id }) => set.delete(id));
+    p.socket.on('tokens:diff', (d) => {
+      for (const t of d.added ?? []) set.add(t.id);
+      for (const id of d.removed ?? []) set.delete(id);
+    });
+    return set;
+  });
+  const P = players.map((p) => R.players.get(p.id));
+  const heroes = [];
+  for (const [i, p] of P.entries()) heroes.push((await inv('token:add', p, { name: `H${i}`, x: 100 + i * 60, y: 500 })).token);
+  const npcs = [];
+  for (let k = 0; k < 25; k++) npcs.push((await inv('token:add', gmP, { name: 'Npc', x: pt(), y: pt() })).token);
+  for (let k = 0; k < 12; k++) {
+    const x = pt();
+    const y = pt();
+    await inv('lighting:walls:add', gmP, { mapId: map.id, walls: [{ x1: x, y1: y, x2: Math.min(999, x + rnd() * 300), y2: rnd() < 0.5 ? y : Math.min(999, y + rnd() * 300), t: k % 4 ? 'wall' : 'door' }] });
+  }
+
+  const bounds = { x: 0, y: 0, w: 1000, h: 1000 };
+  function expected(i, party) {
+    const walls = srv.services.lighting.walls(code, map.id);
+    const index = G.buildWallIndex(walls);
+    const toks = Object.values(srv.rooms.getState(code, 'tokens', {})).filter((t) => t.mapId === map.id);
+    const srcs = toks.filter((t) => (party ? heroes.some((h) => h.id === t.id) : t.ownerId === P[i].id));
+    const polys = srcs.map((s) => G.computeVisibility(s.x, s.y, Infinity, index, { bounds }));
+    const out = new Set();
+    for (const t of toks) {
+      if (t.ownerId === P[i].id || srcs.some((s) => s.id === t.id)) {
+        out.add(t.id);
+        continue;
+      }
+      const h = 35 * 0.5;
+      const samples = [[t.x, t.y], [t.x - h, t.y - h], [t.x + h, t.y - h], [t.x - h, t.y + h], [t.x + h, t.y + h]];
+      if (polys.some((poly) => samples.some(([x, y]) => G.pointInPolygon(poly.pts, x, y)))) out.add(t.id);
+    }
+    return out;
+  }
+
+  let party = false;
+  for (let step = 0; step < 160; step++) {
+    const r = rnd();
+    try {
+      if (r < 0.45) {
+        const k = Math.floor(rnd() * heroes.length);
+        await inv('token:move', P[k], { id: heroes[k].id, x: pt(), y: pt() });
+      } else if (r < 0.6) {
+        await inv('token:move', gmP, { id: npcs[Math.floor(rnd() * npcs.length)].id, x: pt(), y: pt() });
+      } else if (r < 0.7) {
+        const x = pt();
+        const y = pt();
+        await inv('lighting:walls:add', gmP, { mapId: map.id, walls: [{ x1: x, y1: y, x2: pt(), y2: pt(), t: rnd() < 0.2 ? 'window' : 'wall' }] });
+      } else if (r < 0.78) {
+        const walls = srv.services.lighting.walls(code, map.id);
+        await inv('lighting:walls:remove', gmP, { mapId: map.id, ids: [walls[Math.floor(rnd() * walls.length)].id] });
+      } else if (r < 0.86) {
+        const walls = srv.services.lighting.walls(code, map.id);
+        const w = walls[Math.floor(rnd() * walls.length)];
+        await inv('lighting:walls:update', gmP, { mapId: map.id, walls: [{ id: w.id, x2: pt(), y2: pt() }] });
+      } else if (r < 0.95) {
+        const doors = srv.services.lighting.walls(code, map.id).filter((w) => w.t === 'door');
+        if (doors.length) await inv('lighting:door', gmP, { mapId: map.id, id: doors[Math.floor(rnd() * doors.length)].id, state: rnd() < 0.5 ? 'open' : 'closed' });
+      } else {
+        party = !party;
+        await inv('lighting:settings', gmP, { mapId: map.id, party });
+      }
+    } catch (err) {
+      if (err.status !== 423) throw err; // a move into a wall is refused: fine
+    }
+    await wait(8);
+    for (let i = 0; i < P.length; i++) {
+      assert.deepEqual([...held[i]].sort(), [...expected(i, party)].sort(), `player ${i} after step ${step}`);
+    }
+  }
+  void gm;
+});

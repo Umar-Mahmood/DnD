@@ -428,7 +428,7 @@ export function init(ctx) {
       list.append(el('li', { class: 'ho-empty' }, el('span', { text: 'No handout matches your search.' })));
     }
     const fresh = items.filter((h) => unread(h) || updated(h)).length;
-    ui.tab('handouts', { label: fresh ? `Handouts (${fresh})` : 'Handouts' });
+    ui.badge?.('handouts', fresh); // unread / updated handouts
     bus.emit('handouts:changed', { count: items.length, unread: fresh });
   }
 

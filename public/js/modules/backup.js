@@ -92,7 +92,7 @@ export function init(ctx) {
     const { warnings = [], seats = [] } = res.report ?? {};
     const parts = [
       el('p', { class: 'backup-ok', text: `Restored “${res.room.name}” as table ${res.room.code}.` }),
-      seats.length ? el('p', { class: 'muted', text: `${seats.length} player seat(s) were restored. Open the new table and send each player their seat link (Players → Campaign backup).` }) : null,
+      seats.length ? el('p', { class: 'muted', text: `${seats.length} player seat(s) were restored. Open the new table and send each player their seat link (Invite › Seat links, in the top bar).` }) : null,
       warnings.length
         ? el('details', { class: 'backup-warnings' }, el('summary', { text: `${warnings.length} note(s)` }), el('ul', {}, ...warnings.map((w) => el('li', { text: w }))))
         : null,

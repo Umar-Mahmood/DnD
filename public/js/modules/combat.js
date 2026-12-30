@@ -5,6 +5,10 @@
 //
 // Targeting: X over a token toggles it as a target; X elsewhere toggles the
 // target tool (click tokens to toggle, Esc leaves); Shift+X clears targets.
+// Quick attack (UX pass): right-click / long-press a token, or press A over it,
+// for a menu with the acting token's attacks: one click targets that token
+// (or keeps the current targets if it is one of them) and rolls. In the menu,
+// 1–9 pick an attack, Enter rolls the focused one, Esc closes.
 // Targets are drawn as reticles for everyone who can see both the targeter's
 // token and the target (the server filters). A template you place targets the
 // creatures inside it (Combat tab option).
@@ -112,15 +116,125 @@ export function init(ctx) {
     paint();
     return btn;
   }
+  // ------------------------------------------------- quick attack (UX pass)
+  /** The token I act with: the last one I selected, else (players) my only token on this scene. */
+  function actingToken() {
+    const cur = attackerId ? tokens().get(attackerId) : null;
+    if (cur && cur.mapId === activeMapId() && canControl(cur)) return cur;
+    if (ctx.isGM()) return null;
+    const mine = [...tokens().values()].filter((t) => t.mapId === activeMapId() && t.ownerId === ctx.me?.id);
+    if (mine.length !== 1) return null;
+    setAttacker(mine[0].id);
+    return mine[0];
+  }
+  /** One click: target `tokenId` (or keep the targets it is part of) and roll `attackId`. */
+  async function quickAttack(tokenId, attackId) {
+    const ids = myTargets().includes(tokenId) ? myTargets() : [tokenId];
+    if (ids.join() !== myTargets().join()) await setTargets(ids);
+    await attack({ attackId });
+  }
+  /** "Attack with Aria: [Longsword +5] [Shortbow +4]" for the token menus. Null when there is nothing to offer. */
+  function attackBar(tokenId, after) {
+    if (!enabled()) return null;
+    const me = actingToken();
+    if (!me || me.id === tokenId) return null;
+    const box = el('div', { class: 'cb-quick', role: 'group', 'aria-label': `Attack with ${me.name}` });
+    const fill = () => {
+      ui.clear(box);
+      if (attackerId !== me.id) return;
+      const list = options?.attacks ?? [];
+      box.append(el('div', { class: 'cb-quick-who muted', text: `Attack with ${me.name}` }));
+      if (!options) return void box.append(el('span', { class: 'hint', text: 'Loading attacks…' }));
+      if (!list.length) return void box.append(el('span', { class: 'hint', text: 'Link a character sheet to this token for one-click attacks.' }));
+      list.slice(0, 9).forEach((a, i) => {
+        const b = el(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-sm btn-primary cb-quick-btn',
+            dataset: { attackId: a.id, n: String(i + 1) },
+            title: `${a.name}: roll to hit ${a.toHit >= 0 ? '+' : ''}${a.toHit}${a.damage ? `, ${a.damage}${a.damageType ? ` ${a.damageType}` : ''}` : ''} (${i + 1})`,
+            onclick: async () => {
+              b.disabled = true;
+              await quickAttack(tokenId, a.id);
+              after?.();
+            },
+          },
+          el('kbd', { class: 'cb-quick-key', text: String(i + 1) }),
+          el('span', { text: `${a.name} ${a.toHit >= 0 ? '+' : ''}${a.toHit}` })
+        );
+        box.append(b);
+      });
+    };
+    fill();
+    if (!options) loadOptions().then(fill);
+    return box;
+  }
+  /** Digits 1–9 in a token menu roll the matching quick attack. */
+  function quickKeys(e, root) {
+    if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const btn = root.querySelector(`.cb-quick-btn[data-n="${e.key}"]`);
+    if (!btn) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    btn.click();
+    return true;
+  }
+
   bus.on('tokenstatus:popover', ({ node, tokenId }) => {
     if (!enabled() || !tokens().has(tokenId)) return;
-    node.append(el('div', { class: 'cb-popbar' }, targetButton(tokenId), myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => setTargets([]) }) : null));
+    const quick = attackBar(tokenId, () => node.closest('.ts-popover')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    node.append(el('div', { class: 'cb-popbar' }, quick, targetButton(tokenId), myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => setTargets([]) }) : null));
+    if (quick) node.addEventListener('keydown', (e) => quickKeys(e, node));
   });
 
   let targetMenu = null;
   function closeTargetMenu() {
     targetMenu?.remove();
     targetMenu = null;
+  }
+  function openTargetMenu(t, clientX, clientY) {
+    closeTargetMenu();
+    const hostRect = boardHost.getBoundingClientRect();
+    const quick = attackBar(t.id, closeTargetMenu);
+    targetMenu = el(
+      'div',
+      {
+        class: 'cb-target-menu',
+        role: 'dialog',
+        'aria-label': `Actions for ${t.name}`,
+        'data-no-board-keys': '',
+        onkeydown: (e) => {
+          if (quickKeys(e, targetMenu)) return;
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            closeTargetMenu();
+            board.canvas.focus({ preventScroll: true });
+          }
+        },
+      },
+      el('div', { class: 'cb-target-name', text: t.name }),
+      quick,
+      targetButton(t.id, closeTargetMenu),
+      myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => (setTargets([]), closeTargetMenu()) }) : null
+    );
+    boardHost.append(targetMenu);
+    const mw = targetMenu.offsetWidth;
+    const mh = targetMenu.offsetHeight;
+    targetMenu.style.left = `${Math.max(8, Math.min(clientX - hostRect.left + 12, hostRect.width - mw - 8))}px`;
+    targetMenu.style.top = `${Math.max(8, Math.min(clientY - hostRect.top - 20, hostRect.height - mh - 8))}px`;
+    (targetMenu.querySelector('.cb-quick-btn') ?? targetMenu.querySelector('.cb-target-btn'))?.focus({ preventScroll: true });
+    // Attacks may still be loading: focus the first one when it arrives.
+    if (quick && !quick.querySelector('.cb-quick-btn')) {
+      const menu = targetMenu;
+      new MutationObserver((_, obs) => {
+        const b = menu.querySelector('.cb-quick-btn');
+        if (b && targetMenu === menu) {
+          b.focus({ preventScroll: true });
+          obs.disconnect();
+        }
+      }).observe(quick, { childList: true });
+    }
   }
   // Runs after tokenstatus' and sheetlink's handlers (combat loads later):
   // only when neither opened anything for this token.
@@ -133,32 +247,7 @@ export function init(ctx) {
     const t = ctx.state.tokenAt?.(w.x, w.y);
     if (!t) return;
     ev.preventDefault(); // we opened something: no long-press ping
-    const hostRect = boardHost.getBoundingClientRect();
-    targetMenu = el(
-      'div',
-      {
-        class: 'cb-target-menu',
-        role: 'dialog',
-        'aria-label': `Actions for ${t.name}`,
-        'data-no-board-keys': '',
-        onkeydown: (e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            closeTargetMenu();
-            board.canvas.focus({ preventScroll: true });
-          }
-        },
-      },
-      el('div', { class: 'cb-target-name', text: t.name }),
-      targetButton(t.id, closeTargetMenu),
-      myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => (setTargets([]), closeTargetMenu()) }) : null
-    );
-    boardHost.append(targetMenu);
-    const mw = targetMenu.offsetWidth;
-    const mh = targetMenu.offsetHeight;
-    targetMenu.style.left = `${Math.max(8, Math.min(ev.clientX - hostRect.left + 12, hostRect.width - mw - 8))}px`;
-    targetMenu.style.top = `${Math.max(8, Math.min(ev.clientY - hostRect.top - 20, hostRect.height - mh - 8))}px`;
-    targetMenu.querySelector('.cb-target-btn')?.focus({ preventScroll: true });
+    openTargetMenu(t, ev.clientX, ev.clientY);
   });
   document.addEventListener('pointerdown', (ev) => {
     if (targetMenu && !targetMenu.contains(ev.target) && ev.button !== 2) closeTargetMenu();
@@ -180,6 +269,18 @@ export function init(ctx) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
         setTargetMode(false);
+        return;
+      }
+      if ((ev.key === 'a' || ev.key === 'A') && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.repeat && enabled()) {
+        // Quick attack: over a token, or on my first target.
+        const hover = hoverWorld ? ctx.state.tokenAt?.(hoverWorld.x, hoverWorld.y) : null;
+        const t = hover ?? (myTargets().length ? tokens().get(myTargets()[0]) : null);
+        if (!t || t.mapId !== activeMapId()) return ui.toast('Point at a token and press A to attack it');
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        const rect = board.canvas.getBoundingClientRect();
+        const s = board.toScreen(t._vx ?? t.x, t._vy ?? t.y);
+        openTargetMenu(t, rect.left + s.x, rect.top + s.y);
         return;
       }
       if ((ev.key !== 'x' && ev.key !== 'X') || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
@@ -330,16 +431,28 @@ export function init(ctx) {
   }
 
   // ----------------------------------------------------------------- attacker
-  bus.on('token:selected', (t) => {
-    if (!t || !canControl(t) || t.id === attackerId) return;
-    attackerId = t.id;
+  function setAttacker(id) {
+    attackerId = id;
     options = null;
     loadOptions();
     if (myTargets().length) setTargets(myTargets()); // re-send with the new source
     renderPanel();
+  }
+  bus.on('token:selected', (t) => {
+    if (!t || !canControl(t) || t.id === attackerId) return;
+    setAttacker(t.id);
   });
 
-  async function loadOptions() {
+  let optionsLoading = null;
+  function loadOptions() {
+    if (optionsLoading?.id === attackerId) return optionsLoading.p;
+    const p = fetchOptions().finally(() => {
+      if (optionsLoading?.p === p) optionsLoading = null;
+    });
+    optionsLoading = { id: attackerId, p };
+    return p;
+  }
+  async function fetchOptions() {
     const id = attackerId;
     if (!id) return;
     try {
@@ -466,7 +579,8 @@ export function init(ctx) {
   }
   bus.on('chat:card', (msg) => msg && lastMsg && msg.id === lastMsg.id && showLast(msg));
 
-  body.append(offNote, top, modeBar, attackList, custom, save, concBox, el('div', { class: 'combat-actions' }, undoBtn), lastBox, prefsRow);
+  const quickTip = el('p', { class: 'hint combat-tip', text: 'Fastest: right-click (or long-press) a token, or point at it and press A, then pick an attack (1–9). It targets that token and rolls in one step.' });
+  body.append(offNote, top, modeBar, attackList, quickTip, custom, save, concBox, el('div', { class: 'combat-actions' }, undoBtn), lastBox, prefsRow);
 
   function renderAreaOptions() {
     const prev = areaSelect.value;
@@ -481,7 +595,7 @@ export function init(ctx) {
 
   function renderPanel() {
     offNote.hidden = enabled();
-    for (const n of [top, modeBar, attackList, custom, save, concBox, undoBtn, lastBox, prefsRow]) n.hidden = !enabled();
+    for (const n of [top, modeBar, attackList, quickTip, custom, save, concBox, undoBtn, lastBox, prefsRow]) n.hidden = !enabled();
     const attacker = attackerId ? tokens().get(attackerId) : null;
     ui.clear(top);
     top.append(
@@ -626,7 +740,8 @@ export function init(ctx) {
     sbody.append(
       row('enabled', 'Combat automation', 'Attack rolls vs AC, saving-throw cards, one-click damage'),
       row('playersApply', 'Players may apply their own damage', 'Otherwise only the GM applies damage'),
-      row('concentration', 'Concentration checks', 'Prompt a CON save when a concentrating creature takes damage')
+      row('concentration', 'Concentration checks', 'Prompt a CON save when a concentrating creature takes damage'),
+      row('autoApply', 'Apply damage automatically once a hit is known', 'Hits against a known AC (or that you mark as hits) lose HP at once, with resist/vuln/immune from NPC sheets; Undo stays on the card')
     );
     socket.on('combat:state', (s) => {
       for (const [k, box] of Object.entries(boxes)) box.checked = !!s.settings?.[k];

@@ -1,12 +1,14 @@
 // Onboarding (F-041): first-run help at the table.
 //
-//   - Invite popover (top bar "Invite"): join link, copy button, QR code. The link
-//     opens the lobby's join screen (`/?code=XXXX`), which asks only for a name
-//     and a colour.
+//   - Invite: the top-bar "Invite" dialog lives in invite.js (player invite, seat
+//     links, spectators). The small popover below is only its fallback. The join
+//     link opens the lobby's join screen (`/?code=XXXX`), which asks only for a
+//     name and a colour.
 //   - Help popover (top bar "?"): replay the GM tour, show the player tips,
 //     shortcut cheat sheet.
-//   - GM tour: 5 skippable coach marks (upload a map, place a token, invite,
-//     roll, fog). Shown once per browser, replayable from Help.
+//   - GM tour: 6 skippable coach marks (the tool sections + Ctrl+K, upload a map,
+//     place a token, what players see, invite, roll). Shown once per browser,
+//     replayable from Help.
 //   - GM empty state: "Drop a map image here" card on an empty board, with
 //     drag and drop anywhere on the board (GM only).
 //   - Player tips: a 3-tip card on a player's first visit (move your token, roll,
@@ -54,6 +56,12 @@ const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce
 
 export const TOUR_STEPS = [
   {
+    id: 'nav',
+    target: ['#tabs'],
+    title: 'Your tools, in four sections',
+    text: 'Play (chat, dice, combat), Map (scenes, tokens, fog & vision), World (journal, monsters, generators) and Table (players, access, backup). Lost? Press Ctrl+K (⌘K) and type what you need.',
+  },
+  {
     id: 'map',
     tab: 'scenes',
     target: ['.tab-scenes [data-section="new"]', '.tab-map [data-section="current"]'],
@@ -68,10 +76,17 @@ export const TOUR_STEPS = [
     text: 'Name it, pick a colour or a portrait and press "Place on map". Monsters from the Bestiary arrive with their hit points ready.',
   },
   {
+    id: 'visibility',
+    tab: 'visibility',
+    target: ['.tab-visibility [data-section="presets"]', '.tab-visibility'],
+    title: 'Choose what players see',
+    text: 'One choice per scene: an open map, fog you reveal by hand, or walls & vision where players see what their tokens see. Players without a token are told why their screen is dark.',
+  },
+  {
     id: 'invite',
-    target: ['[data-action="onboarding-invite"]', '#room-code-btn'],
+    target: ['[data-action="invite"]', '#room-code-btn'],
     title: 'Invite your players',
-    text: 'Share the link or let them scan the QR code. Players only type a name and pick a colour: no account, no install.',
+    text: 'Every link is in Invite: the player link and QR code, seat links for a new device, and spectator or stream links. Players only type a name and pick a colour.',
   },
   {
     id: 'roll',
@@ -79,13 +94,6 @@ export const TOUR_STEPS = [
     target: ['.tab-chat [data-section="dice"]', '.tab-chat'],
     title: 'Roll the dice',
     text: 'Use the dice tray or type /roll 1d20+5 in chat. Every roll happens on the server, so nobody can fudge it. Add "/gr" for a secret GM roll.',
-  },
-  {
-    id: 'fog',
-    tab: 'fog',
-    target: ['.tab-fog [data-section="fog-tools"]', '.tab-fog [data-section="fog-main"]'],
-    title: 'Hide the map with fog',
-    text: 'New maps start fogged. Reveal rooms with the rectangle, polygon or brush tools as the party explores. Hidden parts of the map never reach the players.',
   },
 ];
 
@@ -100,7 +108,9 @@ const SHORTCUTS = [
   ['Alt + drag', 'Laser pointer'],
   ['M or Ctrl + drag', 'Measure distance'],
   ['T', 'Area templates'],
+  ['Ctrl + K', 'Find any tool or panel'],
   ['X', 'Target the token under the cursor (Shift+X clears)'],
+  ['A', 'Attack the token under the cursor (then 1–9)'],
   ['D', 'Drawing tools'],
   ['Delete', 'Remove the selected token'],
   ['Scroll / pinch', 'Zoom'],
@@ -227,16 +237,19 @@ export function init(ctx) {
     );
   }
 
-  const inviteBtn = ui.action({ id: 'onboarding-invite', label: 'Invite', icon: '✉', title: 'Invite players (link and QR code)', order: 5, onClick: () => (openPop?.anchor === inviteBtn ? closePopover() : openInvite(inviteBtn)) });
-  inviteBtn.setAttribute('aria-haspopup', 'dialog');
-  inviteBtn.setAttribute('aria-expanded', 'false');
+  // The Invite dialog (invite.js) owns the top-bar button; the popover is its fallback.
+  const openInviteDialog = () => {
+    closePopover({ restoreFocus: false });
+    if (ui.openInvite) ui.openInvite('players');
+    else openInvite(document.querySelector('#room-code-btn'));
+  };
 
   // ----------------------------------------------------------------- help
   function openHelp(anchor) {
     const items = [];
     if (ctx.isGM()) items.push(el('button', { class: 'btn btn-secondary btn-sm', type: 'button', 'data-autofocus': true, text: 'Take the table tour', onclick: () => { closePopover({ restoreFocus: false }); tour.start(); } }));
     items.push(el('button', { class: 'btn btn-sm', type: 'button', 'data-autofocus': !ctx.isGM() || undefined, text: 'Player tips', onclick: () => { closePopover({ restoreFocus: false }); tips.show(true); } }));
-    items.push(el('button', { class: 'btn btn-sm', type: 'button', text: 'Invite players', onclick: () => openInvite(inviteBtn) }));
+    items.push(el('button', { class: 'btn btn-sm', type: 'button', text: 'Invite players', onclick: openInviteDialog }));
     popover(
       anchor,
       'Help',
@@ -510,7 +523,7 @@ export function init(ctx) {
     emptyStatus.textContent = 'Uploading…';
     try {
       await api.post(`/api/rooms/${ctx.room.code}/maps`, { form });
-      ui.toast(activate ? 'Map added. Reveal areas from the Fog tab when you are ready.' : 'Scene created. Only you can see it until you show it from the Scenes tab.', { type: 'success', ms: 5000 });
+      ui.toast(activate ? 'Map added. Reveal areas from Map › Fog & Vision when you are ready.' : 'Scene created. Only you can see it until you show it from the Scenes tab.', { type: 'success', ms: 5000 });
       emptyStatus.textContent = '';
     } catch (err) {
       emptyStatus.textContent = err.message;
@@ -591,5 +604,5 @@ export function init(ctx) {
     }, 900);
   });
 
-  ctx.onboarding = { tour, tips, openInvite: () => openInvite(inviteBtn) };
+  ctx.onboarding = { tour, tips, openInvite: openInviteDialog };
 }

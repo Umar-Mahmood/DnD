@@ -19,9 +19,22 @@ details.rs-box > summary { cursor: pointer; }
 .rs-tag { margin-left: 6px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; padding: 1px 6px; border-radius: 4px; color: #1b1308; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); }
 .rs-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 
-.rs-knocks { position: fixed; right: 14px; bottom: 14px; z-index: 950; display: grid; gap: 8px; max-width: min(340px, calc(100vw - 28px)); }
-.rs-knock { padding: 10px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
-.rs-knock p { margin: 0 0 8px; }
+/* "X wants to join": compact cards stacked at the board's top-right, left of the zoom
+   buttons, so they never cover the chat box or the toasts (QA O14). */
+.rs-knocks {
+  position: fixed; top: calc(66px + env(safe-area-inset-top, 0px)); right: calc(436px + 60px); z-index: 950;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(380px, calc(100vw - 120px)); pointer-events: none;
+}
+.panel-collapsed .rs-knocks { right: calc(66px + 60px); }
+.rs-knock { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 999px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); border-color: var(--line-gold); }
+.rs-knock p { margin: 0; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rs-knock .rs-row { flex: none; display: flex; gap: 4px; margin: 0; }
+.rs-knock .btn { border-radius: 999px; }
+@media (max-width: 900px) {
+  .rs-knocks { right: 56px; max-width: calc(100vw - 72px); }
+  .panel-collapsed .rs-knocks { right: 56px; }
+  .rs-knock { border-radius: 14px; flex-wrap: wrap; }
+}
 
 .rs-lobby { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 16px; background: rgba(10, 8, 6, 0.92); }
 .rs-lobby-card { max-width: 440px; text-align: center; padding: 24px; }

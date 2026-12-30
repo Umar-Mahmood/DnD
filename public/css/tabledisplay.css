@@ -1,0 +1,32 @@
+/* Table display (F-058): chrome-less map for a TV / projector at a physical table.
+   The board box is sized for the rotation by tablemode.js (--tm-bw/--tm-bh/--tm-bl/--tm-bt)
+   and only its canvases are turned, so the core board measures the turned frame. */
+.tabledisplay-page {
+  --tm-bg: #050403;
+  --tm-rot: 0deg;
+  --tm-bw: 100vw; --tm-bh: 100vh; --tm-bl: 0px; --tm-bt: 0px;
+  /* Overlay unit; tablemode.js sets it from the calibrated size (about 1/4 inch). */
+  --tu: clamp(12px, 1.6vmin, 64px);
+  background: var(--tm-bg);
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.tabledisplay-page .topbar,
+.tabledisplay-page .side-panel,
+.tabledisplay-page .toasts,
+.tabledisplay-page .onb-card,
+.tabledisplay-page .onb-tips,
+.tabledisplay-page .onb-tour { display: none !important; }
+.tabledisplay-page .table-layout { height: 100dvh; display: block; }
+.tabledisplay-page #board.board {
+  position: fixed; left: var(--tm-bl); top: var(--tm-bt);
+  width: var(--tm-bw); height: var(--tm-bh);
+  overflow: visible; background: var(--tm-bg);
+}
+.tabledisplay-page #board > canvas { transform: rotate(var(--tm-rot)); transform-origin: 50% 50%; }
+.tabledisplay-page:not(.tm-hotseat) .board-canvas { cursor: none; pointer-events: none; }
+/* Only canvases stay on the board: no docks, buttons or banners from other modules. */
+.tabledisplay-page #board > :not(canvas) { display: none !important; }
+/* Anything a module pops up outside the board is hidden too (menus, windows, banners). */
+.tabledisplay-page > :not(main):not(#fatal):not(.tm-overlay):not(.tm-calib):not(.pwa-update) { display: none !important; }
+.tabledisplay-page .fatal { background: var(--tm-bg); }

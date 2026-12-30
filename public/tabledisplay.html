@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" class="tabledisplay-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Table display · Rollhaven</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/table.css">
+  <link rel="stylesheet" href="/css/tabledisplay.css">
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script type="module" src="/js/core/app.js"></script>
+</head>
+<!--
+  Table display (F-058): the map for a TV or projector at a physical table, laid
+  flat or on a wall. Open the link from the GM's "Table display" panel. It is a
+  read-only spectator view (the #watch= token is an ordinary spectator link), so
+  it shows what the party sees together. Camera, rotation, real-world scale and
+  overlays are controlled by the GM; calibration (credit card) can also be done
+  here: press C, or move the mouse and click the gear.
+  Query: ?hotseat=1 is the GM's hot-seat view (embedded on the GM's own device).
+-->
+<body class="table-page tabledisplay-page">
+  <!-- Elements the shared table bootstrap expects; never shown on the display. -->
+  <header class="topbar" hidden>
+    <h1 id="room-name" class="room-name">Loading…</h1>
+    <button id="room-code-btn" class="code-chip" type="button" hidden><span id="room-code"></span></button>
+    <span id="role-badge" class="role-badge"></span>
+    <div id="actions" class="actions"></div>
+    <span id="conn-status" class="conn-status" data-state="connecting"><span class="dot"></span><span id="conn-text"></span></span>
+    <button id="panel-toggle" class="btn" type="button" aria-label="Toggle side panel"></button>
+  </header>
+
+  <main class="table-layout">
+    <section id="board" class="board" aria-label="Map"></section>
+    <aside id="panel" class="side-panel" data-no-board-keys hidden>
+      <nav id="tabs" class="tabs" role="tablist"></nav>
+      <div id="tab-panels" class="tab-panels"></div>
+    </aside>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="name-dialog" class="dialog">
+    <form id="name-form" method="dialog"><input id="name-input" maxlength="32"></form>
+  </dialog>
+
+  <div id="fatal" class="fatal" hidden>
+    <div class="card">
+      <h2>The table display is off</h2>
+      <p id="fatal-message"></p>
+    </div>
+  </div>
+</body>
+</html>

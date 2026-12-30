@@ -227,7 +227,7 @@ function ago(ts) {
   return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`;
 }
 
-function loadPrefs() {
+export function loadPrefs() {
   const d = { bg: 'solid', follow: 'auto', pos: 'top', scale: 1, overlays: [...OVERLAYS] };
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
@@ -302,7 +302,7 @@ function streamView(ctx) {
   socket.on('initiative:state', (s) => {
     combat = s && typeof s === 'object' ? s : null;
     renderStrip();
-    const key = combat?.active && combat.turnId ? `${combat.round}:${combat.turnId}` : null;
+    const key = combat?.active && combat.turnId ? `${combat.round}:${combat.turnId}` : combat?.active && combat.hiddenTurn ? `${combat.round}:hidden` : null;
     if (key && key !== lastTurn && lastTurn !== undefined) showTurn();
     lastTurn = key;
     wake();
@@ -332,8 +332,9 @@ function streamView(ctx) {
   }
   function showTurn() {
     const e = combat.entries?.find((x) => x.id === combat.turnId);
-    if (!e) return;
-    turn.textContent = `${combat.round > 0 ? `Round ${combat.round} · ` : ''}${e.name || 'Someone'}’s turn`;
+    if (!e && !combat.hiddenTurn) return;
+    // A creature the audience cannot see: a neutral banner, never the previous visible turn.
+    turn.textContent = `${combat.round > 0 ? `Round ${combat.round} · ` : ''}${e ? `${e.name || 'Someone'}’s turn` : 'Enemy turn'}`;
     turn.classList.add('show');
     clearTimeout(turnTimer);
     turnTimer = setTimeout(() => turn.classList.remove('show'), 4500);

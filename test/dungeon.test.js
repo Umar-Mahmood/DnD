@@ -363,7 +363,7 @@ test('create scene: image, grid, walls, vision, fog, private journal key with pi
   assert.equal(png.readUInt32BE(20), out.map.height);
   assert.ok(map.thumb);
 
-  // Walls/doors in pixels, vision on, fog on.
+  // Walls/doors in pixels, vision + remembered fog on, hand fog off (UX pass: one system at a time).
   const walls = srv.services.lighting.walls(room.code, map.id);
   assert.equal(walls.length, L.walls.length);
   const C = map.grid.size;
@@ -371,7 +371,8 @@ test('create scene: image, grid, walls, vision, fog, private journal key with pi
   assert.equal(doorW.length, L.walls.filter((w) => w.t === 'door').length);
   for (const w of L.walls) assert.ok(walls.some((s) => s.x1 === w.x1 * C && s.y1 === w.y1 * C && s.x2 === w.x2 * C && s.y2 === w.y2 * C && s.t === w.t), 'wall copied');
   assert.equal(srv.services.lighting.settings(room.code, map.id).enabled, true);
-  assert.equal(srv.services.fog.state(room.code, map.id).enabled, true);
+  assert.equal(srv.services.lighting.settings(room.code, map.id).explore, true);
+  assert.equal(srv.services.fog.state(room.code, map.id).enabled, false);
 
   // Journal: GM sees the key, the player gets nothing (GM secrets).
   const list = srv.services.journal.list(room.code, srv.rooms.getRoom(room.code).players.get(room.gmId));

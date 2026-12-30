@@ -73,7 +73,7 @@ export function init(ctx) {
   // ------------------------------------------------------------ side panel
   const section = ui.section('scenes', { id: 'dungeon', order: 27, title: 'Dungeon generator' });
   section.append(
-    el('p', { class: 'hint dg-hint', text: 'A ready-to-run dungeon in one click: map, walls and doors, fog, numbered room key and monsters.' }),
+    el('p', { class: 'hint dg-hint', text: 'A ready-to-run dungeon in one click: map, walls and doors, vision with remembered fog, numbered room key and monsters.' }),
     el('button', { class: 'btn btn-secondary btn-sm', type: 'button', text: 'Generate a dungeon', onclick: () => open() })
   );
 

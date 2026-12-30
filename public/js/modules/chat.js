@@ -209,7 +209,17 @@ export function init(ctx) {
     while (log.children.length > MAX_RENDERED) log.firstChild.remove();
     if (stick) scrollToBottom();
     bus.emit('chat:message', msg);
+    // Unread badge on the Chat tab (and its Play section) while chat is not on screen.
+    if (msg.author?.id !== ctx.me?.id && msg.kind !== 'system' && ui.isShowing && !ui.isShowing('chat')) ui.badge?.('chat', ++unread);
   }
+  let unread = 0;
+  const clearUnread = () => {
+    if (!unread || !ui.isShowing?.('chat')) return;
+    unread = 0;
+    ui.badge?.('chat', 0);
+  };
+  bus.on('ui:tab', clearUnread);
+  document.getElementById('panel-toggle')?.addEventListener('click', () => setTimeout(clearUnread, 0));
 
   function renderHistory(messages) {
     ui.clear(log);

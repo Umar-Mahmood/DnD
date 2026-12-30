@@ -22,7 +22,7 @@
     <a class="brand brand-sm" href="/" title="Back to lobby"><img src="/favicon.svg" alt="" width="26" height="26"><span>Rollhaven</span></a>
     <div class="room-info">
       <h1 id="room-name" class="room-name">Loading…</h1>
-      <button id="room-code-btn" class="code-chip" type="button" title="Copy invite link">
+      <button id="room-code-btn" class="code-chip" type="button" title="Invite players">
         <span class="code-label">Code</span> <span id="room-code">------</span> <span aria-hidden="true">&#10697;</span>
       </button>
       <span id="role-badge" class="role-badge"></span>
@@ -39,8 +39,10 @@
       <div class="board-hint" id="board-hint">Drag to pan &middot; scroll or pinch to zoom</div>
     </section>
     <aside id="panel" class="side-panel" data-no-board-keys>
-      <nav id="tabs" class="tabs" role="tablist"></nav>
-      <div id="tab-panels" class="tab-panels"></div>
+      <nav id="tabs" class="tabs"></nav>
+      <div class="panel-main">
+        <div id="tab-panels" class="tab-panels"></div>
+      </div>
     </aside>
   </main>
 

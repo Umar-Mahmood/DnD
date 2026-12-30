@@ -25,9 +25,12 @@
 // Rulers are never stored. Templates and settings persist in room state and
 // are dropped together with their map.
 //
-// Fog (QA O6): a GM's template on a fogged map is only sent to players while
-// its origin (cone/line apex, sphere/cube/cylinder centre) is revealed, like
-// GM drawings; fog changes re-send measure:state.
+// Fog and vision (QA O6, O11): a GM's template is only sent to a player while
+// its origin (cone/line apex, sphere/cube/cylinder centre) is visible to them
+// (services.visibility: revealed by fog and, on scenes with vision, in their
+// sight). What each player was sent is tracked, so 'visibility:changed' (fog
+// edits, moving vision sources, walls) re-checks in batches and sends
+// template:added / template:removed differences.
 
 import crypto from 'node:crypto';
 
@@ -60,25 +63,74 @@ export function register({ rooms, events, services, validate, UserError }) {
   const settingsFor = (code, mapId) => ({ ...DEFAULT_SETTINGS, ...state(code).settings[mapKey(mapId)] });
   const canControl = (player, t) => rooms.isGM(player) || t.ownerId === player.id;
 
-  /** Is this a GM template whose origin lies in fog (kept from players)? */
-  function fogHides(code, t) {
-    if (!t.mapId || !services.fog?.isRevealed) return false;
+  /** A GM's template: hidden from players who cannot see its origin. */
+  function isGMTemplate(code, t) {
     const owner = rooms.getRoom(code)?.players.get(t.ownerId);
-    if (!owner || !rooms.isGM(owner)) return false;
-    return !services.fog.isRevealed(code, t.mapId, t.x, t.y);
+    return !!owner && rooms.isGM(owner);
+  }
+  /** May `player` (not a GM) see template `t` of the scene they look at? */
+  function visibleTo(code, t, player) {
+    if (!t.mapId || !isGMTemplate(code, t) || !services.visibility) return true;
+    return services.visibility.pointVisibleTo(code, t.mapId, player, { x: t.x, y: t.y });
   }
   const toGMs = (code, sender) => (sender ? sender.to(`${code}:gm`) : rooms.io.to(`${code}:gm`));
+
+  // GM templates each player has been sent: code -> Map(playerId -> Set(id)).
+  const sentGM = new Map();
+  const sentFor = (code, pid) => {
+    let m = sentGM.get(code);
+    if (!m) sentGM.set(code, (m = new Map()));
+    let set = m.get(pid);
+    if (!set) m.set(pid, (set = new Set()));
+    return set;
+  };
+  const viewers = (code, mapId) => {
+    const room = rooms.getRoom(code);
+    return [...new Set(room?.members.values() ?? [])]
+      .map((id) => room.players.get(id))
+      .filter((p) => p && !rooms.isGM(p) && activeMapId(code, p) === mapId);
+  };
+
   /**
-   * Send a template change, respecting fog: players get it only while it is
-   * visible to them, and a removal when it just went into fog.
-   * `wasHidden` = fogHides() before the change (null for a new template).
+   * Send a template change. Players' templates go to everyone on the scene.
+   * A GM template goes to the GMs, and to each player only while it is visible
+   * to them: a player who just lost sight of it gets a removal, one who just
+   * gained it gets it as added.
    */
-  function sendTemplate(code, t, event, payload, { sender = null, wasHidden = null } = {}) {
-    const hidden = event === 'measure:template:removed' ? wasHidden : fogHides(code, t);
-    if (!hidden) return emitToMap(code, t.mapId, event, payload, { sender });
+  function sendTemplate(code, t, event, payload, { sender = null } = {}) {
+    if (!t.mapId || !isGMTemplate(code, t)) {
+      if (event === 'measure:template:removed') for (const set of sentGM.get(code)?.values() ?? []) set.delete(t.id);
+      return emitToMap(code, t.mapId, event, payload, { sender });
+    }
     toGMs(code, sender).emit(event, payload);
-    if (event === 'measure:template:updated' && wasHidden === false) {
-      emitToMap(code, t.mapId, 'measure:template:removed', { id: t.id }, { gms: 'none' });
+    for (const p of viewers(code, t.mapId)) {
+      const sent = sentFor(code, p.id);
+      const to = sender ? sender.to(`${code}:p:${p.id}`) : rooms.io.to(`${code}:p:${p.id}`);
+      if (event === 'measure:template:removed') {
+        if (sent.delete(t.id)) to.emit(event, payload);
+      } else if (visibleTo(code, t, p)) {
+        to.emit(sent.has(t.id) ? event : 'measure:template:added', payload);
+        sent.add(t.id);
+      } else if (sent.delete(t.id)) to.emit('measure:template:removed', { id: t.id });
+    }
+  }
+
+  /** Re-check GM templates for the players (after fog / vision changes) and send the differences. */
+  function refreshPlayers(code, playerIds = null) {
+    const room = rooms.getRoom(code);
+    if (!room) return;
+    const all = Object.values(state(code).templates);
+    for (const pid of playerIds ?? new Set(room.members.values())) {
+      const p = room.players.get(pid);
+      if (!p || rooms.isGM(p) || ![...room.members.values()].includes(pid)) continue;
+      const mapId = activeMapId(code, p);
+      const sent = sentFor(code, pid);
+      const visible = all.filter((t) => t.mapId === mapId && isGMTemplate(code, t) && visibleTo(code, t, p));
+      const ids = new Set(visible.map((t) => t.id));
+      for (const t of visible) if (!sent.has(t.id)) rooms.emitToPlayer(code, pid, 'measure:template:added', t);
+      for (const id of [...sent]) if (!ids.has(id)) rooms.emitToPlayer(code, pid, 'measure:template:removed', { id });
+      sent.clear();
+      for (const id of ids) sent.add(id);
     }
   }
 
@@ -89,7 +141,10 @@ export function register({ rooms, events, services, validate, UserError }) {
     let settings = s.settings;
     if (player && !rooms.isGM(player)) {
       const mapId = activeMapId(code, player);
-      templates = templates.filter((t) => t.mapId === mapId && !fogHides(code, t));
+      templates = templates.filter((t) => t.mapId === mapId && visibleTo(code, t, player));
+      const sent = sentFor(code, player.id);
+      sent.clear();
+      for (const t of templates) if (isGMTemplate(code, t)) sent.add(t.id);
       // Only the player's own scene: other keys would list the ids of prepared scenes.
       const own = s.settings?.[mapKey(mapId)];
       settings = own ? { [mapKey(mapId)]: own } : {};
@@ -167,23 +222,31 @@ export function register({ rooms, events, services, validate, UserError }) {
     if (changed) broadcastState(roomCode);
   });
 
-  // Fog moved: GM templates may have come into / gone out of view. Debounced
-  // (fog ops arrive in bursts while brushing); only when such a template exists.
-  const fogTimers = new Map();
+  // Fog or vision moved: GM templates may have come into / gone out of view.
+  // Batched (fog ops arrive in bursts while brushing, vision with every drag
+  // step); only when such a template exists on that scene.
+  const visTimers = new Map(); // code -> { timer, players: Set | null (= all) }
   events.on('room:deleted', ({ roomCode }) => {
-    clearTimeout(fogTimers.get(roomCode));
-    fogTimers.delete(roomCode);
+    clearTimeout(visTimers.get(roomCode)?.timer);
+    visTimers.delete(roomCode);
+    sentGM.delete(roomCode);
   });
-  events.on('fog:changed', ({ roomCode, mapId }) => {
-    const gmTemplate = Object.values(state(roomCode).templates).some((t) => t.mapId === mapId && rooms.isGM(rooms.getRoom(roomCode)?.players.get(t.ownerId) ?? {}));
-    if (!gmTemplate || fogTimers.has(roomCode)) return;
-    fogTimers.set(
-      roomCode,
-      setTimeout(() => {
-        fogTimers.delete(roomCode);
-        if (rooms.getRoom(roomCode)) broadcastState(roomCode);
-      }, 50)
-    );
+  events.on('visibility:changed', ({ roomCode, mapId, playerIds }) => {
+    const gmTemplate = Object.values(state(roomCode).templates).some((t) => (!mapId || t.mapId === mapId) && isGMTemplate(roomCode, t));
+    if (!gmTemplate) return;
+    let job = visTimers.get(roomCode);
+    if (job) {
+      if (job.players && playerIds) for (const id of playerIds) job.players.add(id);
+      else job.players = null;
+      return;
+    }
+    job = { players: playerIds ? new Set(playerIds) : null };
+    job.timer = setTimeout(() => {
+      visTimers.delete(roomCode);
+      if (rooms.getRoom(roomCode)) refreshPlayers(roomCode, job.players);
+    }, 50);
+    job.timer.unref?.();
+    visTimers.set(roomCode, job);
   });
 
   // ------------------------------------------------------------------ ruler
@@ -239,24 +302,22 @@ export function register({ rooms, events, services, validate, UserError }) {
   rooms.on('measure:template:update', { rate: 30 }, ({ socket, room, player, data }) => {
     const t = findTemplate(room.code, data.id);
     if (!canControl(player, t)) throw new UserError('That template belongs to someone else', 403);
-    const wasHidden = fogHides(room.code, t);
     const next = applyFields({ ...t }, data);
     Object.assign(t, next);
     if (!('width' in next)) delete t.width;
     if (!('height' in next)) delete t.height;
     rooms.setState(room.code, NS, state(room.code));
-    sendTemplate(room.code, t, 'measure:template:updated', t, { sender: socket, wasHidden });
+    sendTemplate(room.code, t, 'measure:template:updated', t, { sender: socket });
     return { template: t };
   });
 
   rooms.on('measure:template:remove', { rate: 10 }, ({ room, player, data }) => {
     const t = findTemplate(room.code, data.id);
     if (!canControl(player, t)) throw new UserError('That template belongs to someone else', 403);
-    const wasHidden = fogHides(room.code, t);
     rooms.mutate(room.code, NS, INITIAL(), (st) => {
       delete st.templates[t.id];
     });
-    sendTemplate(room.code, t, 'measure:template:removed', { id: t.id }, { wasHidden });
+    sendTemplate(room.code, t, 'measure:template:removed', { id: t.id });
     return {};
   });
 

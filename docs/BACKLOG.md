@@ -74,7 +74,7 @@ In-progress items first, then todo by rank, then shipped.
 | 28 | F-027 | Presence polish: avatars, typing, kick | S | `presence` | foundation | todo |
 | 29 | F-054 | Weather & particle effects | S | `weather` | F-009 | done |
 | 30 | F-049 | Shared party inventory & loot | S | `partyinv` | F-008 | done |
-| 31 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | todo |
+| 31 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | done |
 | 32 | F-033 | Rests & resource tracking | S | `resources` | F-008 | todo |
 | 33 | F-021 | Dynamic lighting phase b: lights & darkvision | L | `lighting` | F-045 | todo |
 | 34 | F-060 | Party vision sharing & "view as" | S | `lighting` | F-045, F-001 | done |
@@ -88,7 +88,7 @@ In-progress items first, then todo by rank, then shipped.
 | 42 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | todo |
 | 43 | F-055 | Cinematic scene mode | M | `cinematic` | F-009, F-039 | done |
 | 44 | F-057 | Procedural dungeon generator | M | `dungeon` | F-009 (+F-045, F-016, F-048) | done |
-| 45 | F-059 | Discord & webhook integration | S | `webhooks` | foundation | todo |
+| 45 | F-059 | Discord & webhook integration | S | `webhooks` | foundation | done |
 | 46 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | todo |
 | 47 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | done |
 | 48 | F-002 | Initiative tracker | M | `initiative` | foundation | done |
@@ -354,7 +354,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** GM creates a spectator link (revocable, optional delay 0/30/60 s); spectators join with no name, cannot chat, roll, ping or see whispers, GM-only or private data (they get exactly the public player view of the players' scene); "Stream view" URL renders map only (no UI, transparent-friendly background option, 1080p/4k-safe), with optional overlays: initiative strip, last-roll card, active-turn banner; camera follows the active turn or a GM "director" camera that the GM drives; spectators don't count in the player list. Leak tests as for players, plus "spectator never receives anything a player-without-tokens wouldn't".
 **Deps:** F-009, F-002, F-006.
 
-### F-047 Session scheduling & RSVP — M — `schedule` — todo
+### F-047 Session scheduling & RSVP — M — `schedule` — done
 **Why:** "When are we playing?" is the #1 reason groups fall apart; groups use Discord polls and calendar invites outside the VTT. Owning the next session date keeps the campaign on our platform between sessions.
 **AC:** GM proposes one or more date/time options (time-zone aware, each player sees local time); players vote yes/maybe/no; GM locks a date → room header shows a countdown and "Next session" card on the landing page's recent tables; `.ics` download and Google/Outlook add-to-calendar links (no OAuth); recurring sessions (weekly/fortnightly); optional reminder via F-059 webhook. Works for guests (votes tied to player key).
 **Deps:** foundation rooms; better with F-013.
@@ -414,7 +414,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** "Table display" URL: map only, rotated to fit, fixed scale so 1 inch = 1 grid square (calibrate with an on-screen ruler), large touch targets; players join on phones as controllers (their sheets, dice, token move via a minimap); GM controls from a laptop or tablet; minis-friendly: optional hide-tokens mode when physical miniatures are used.
 **Deps:** F-015, F-046 (shares the UI-less view).
 
-### F-059 Discord & webhook integration — S — `webhooks` — todo
+### F-059 Discord & webhook integration — S — `webhooks` — done
 **Why:** Promoted from the ideas pipeline in its cheapest form. Most groups live in Discord; posting invites, session reminders and public rolls there pulls players back in.
 **AC:** GM pastes a Discord (or generic) webhook URL (validated, stored server-side, never sent to players); choose events: session reminders (F-047), public rolls, session start/end, recap posts; rate limited and batched; SSRF-safe (https only, Discord host allow-list for the Discord preset, no private IPs). No bot hosting.
 **Deps:** foundation; better with F-047, F-034.

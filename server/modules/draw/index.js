@@ -16,8 +16,10 @@
 //   - 'gm' layer drawings are GM-only;
 //   - players only receive drawings of the map (scene) they are looking at;
 //   - drawings by players (the party) are always visible to players;
-//   - GM drawings on a fogged map are sent only when part of them is revealed
-//     (services.fog). Fog changes ('fog:changed') re-check this and send
+//   - GM drawings are sent only when part of them is visible to that player
+//     (services.visibility: revealed by fog and, on scenes with vision, in
+//     their sight or explored memory, QA O11). 'visibility:changed' (fog
+//     edits, vision changes) re-checks this in batches and sends
 //     draw:added / draw:removed diffs to each player.
 //
 // Client -> server
@@ -227,16 +229,13 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     if (d.ownerId === player.id) return true;
     const owner = rooms.getRoom(code)?.players.get(d.ownerId);
     if (owner && owner.role !== 'gm') return true; // the party's own sketches
-    if (!d.mapId || !services.fog?.isRevealed) return true;
-    return samples(d).some(([x, y]) => services.fog.isRevealed(code, d.mapId, x, y));
+    if (!d.mapId || !services.visibility) return true;
+    return services.visibility.pointVisibleTo(code, d.mapId, player, samples(d), { memory: true });
   }
 
-  /** Is fog on for this map? (Live previews by the GM are kept from players while it is.) */
+  /** Is fog or vision on for this map? (Live previews by the GM are kept from players while it is.) */
   function fogOn(code, mapId) {
-    if (!mapId || !services.fog) return false;
-    const fog = rooms.getState(code, 'fog', null);
-    const rec = fog?.maps?.[mapId];
-    return rec ? !!rec.enabled : fog?.defaultEnabled !== false;
+    return !!services.visibility?.hides(code, mapId);
   }
 
   // What each player has been sent: code -> Map(playerId -> Set(drawing id)).
@@ -288,9 +287,10 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     for (const s of seen.get(code)?.values() ?? []) for (const id of ids) s.delete(id);
   }
 
-  /** Re-check visibility for every player (after fog changes) and send the differences. */
-  function refresh(code) {
+  /** Re-check visibility for the players (after fog / vision changes) and send the differences. */
+  function refresh(code, playerIds = null) {
     for (const p of onlinePlayers(code)) {
+      if (playerIds && !playerIds.has(p.id)) continue;
       const items = [...load(code, viewOf(code, p)).items.values()];
       const s = seenFor(code, p.id);
       const visible = items.filter((d) => canSee(code, d, p));
@@ -304,21 +304,39 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     }
   }
 
-  const pending = new Map(); // code -> timer (fog ops arrive in bursts while brushing)
+  // code -> { timer, players: Set | null (= all) }: fog ops arrive in bursts while
+  // brushing, vision changes with every step of a token drag.
+  const pending = new Map();
   events.on('room:deleted', ({ roomCode }) => {
     for (const k of cache.keys()) if (k.startsWith(`${roomCode}\n`)) cache.delete(k);
     seen.delete(roomCode);
-    clearTimeout(pending.get(roomCode));
+    clearTimeout(pending.get(roomCode)?.timer);
     pending.delete(roomCode);
   });
-  function scheduleRefresh(code) {
-    if (pending.has(code)) return;
-    const t = setTimeout(() => {
+  function scheduleRefresh(code, playerIds = null) {
+    const job = pending.get(code);
+    if (job) {
+      if (job.players && playerIds) for (const id of playerIds) job.players.add(id);
+      else job.players = null;
+      return;
+    }
+    const next = { players: playerIds ? new Set(playerIds) : null };
+    next.timer = setTimeout(() => {
       pending.delete(code);
-      if (rooms.getRoom(code)) refresh(code);
+      if (rooms.getRoom(code)) refresh(code, next.players);
     }, FOG_REFRESH_MS);
-    t.unref?.();
-    pending.set(code, t);
+    next.timer.unref?.();
+    pending.set(code, next);
+  }
+  /** Only GM drawings on that scene can change visibility (party drawings are always shown). */
+  function hasGMDrawings(code, mapId) {
+    if (!mapId) return true;
+    const room = rooms.getRoom(code);
+    for (const d of load(code, mapId).items.values()) {
+      const owner = room?.players.get(d.ownerId);
+      if (d.layer !== 'gm' && (!owner || owner.role === 'gm')) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- hooks
@@ -329,7 +347,9 @@ export function register({ db, rooms, events, services, validate, UserError }) {
     seen.get(room.code)?.delete(player.id);
   });
 
-  events.on('fog:changed', ({ roomCode }) => scheduleRefresh(roomCode));
+  events.on('visibility:changed', ({ roomCode, mapId, playerIds }) => {
+    if (hasGMDrawings(roomCode, mapId)) scheduleRefresh(roomCode, playerIds);
+  });
 
   events.on('map:removed', ({ roomCode, mapId }) => {
     stmt.removeMap.run(roomCode, mapKey(mapId));

@@ -16,7 +16,7 @@
 // arrives as token:added, one that becomes hidden as token:removed, and the
 // domain event 'token:visibility' { roomCode, playerId, tokenId, visible } fires
 // so modules with per-token data (HP, initiative) can follow. Call
-// services.tokens.refresh(code) when the outcome of a filter may have changed.
+// services.tokens.refresh(code, { playerIds?, tokenIds? }) when the outcome of a filter may have changed.
 // services.tokens.canSee(code, token, player) is THE shared "may this player
 // know about this token" check; other modules must use it for token-scoped data.
 //
@@ -166,11 +166,14 @@ export function register({ app, db, rooms, uploads, events, services, validate, 
    * reveal, scene change) as ONE `tokens:diff { added: [token], removed: [id] }`
    * per player. The client fans a diff out to the usual per-token listeners.
    */
-  function refresh(code) {
+  // `playerIds` / `tokenIds` limit the re-check when the caller knows only those can have
+  // changed (lighting: a moving vision source, QA P1). Default: everyone, every token.
+  function refresh(code, { playerIds = null, tokenIds = null } = {}) {
     const room = rooms.getRoom(code);
     if (!room || !filtered()) return;
-    const tokens = Object.values(all(code));
-    for (const playerId of new Set(room.members.values())) {
+    const tokens = tokenIds ? tokenIds.map((id) => all(code)[id]).filter(Boolean) : Object.values(all(code));
+    for (const playerId of playerIds ?? new Set(room.members.values())) {
+      if (playerIds && ![...room.members.values()].includes(playerId)) continue;
       const player = room.players.get(playerId);
       if (!player || player.role === 'gm') continue;
       const seen = seenSet(code, playerId);

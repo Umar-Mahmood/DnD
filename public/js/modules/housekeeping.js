@@ -51,10 +51,10 @@ export function init(ctx) {
   );
 
   body.append(summary, list, el('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, refresh, clean));
-  // Load lazily: only when the GM opens the Players tab.
+  // Load lazily: only when the GM opens the Table › Backup tab (where Storage lives).
   let loaded = false;
   ctx.bus.on('ui:tab', (id) => {
-    if (id === 'players' && !loaded) {
+    if ((id === 'players' || id === 'backup') && !loaded) {
       loaded = true;
       load();
     }

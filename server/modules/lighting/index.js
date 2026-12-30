@@ -47,13 +47,18 @@
 //   lighting:walls   (players) { mapId, upsert, remove } known walls changed (doors, GM edits)
 //
 // services.lighting: canSee(code, token, player), viewFor(code, player),
-//   walls(code, mapId), settings(code, mapId), refresh(code, mapId?)
+//   walls(code, mapId), settings(code, mapId), refresh(code, mapId?),
+//   pointInSight(code, mapId, player, x, y, { memory? }), enabled(code, mapId)
+// Domain event 'lighting:changed' { roomCode, mapId, playerIds|null } when what
+// players see may have changed (services.visibility relays it).
+//
+// Performance (QA P1): see "caches" below; scripts/perf/lighting-bench.js measures it.
 
 import crypto from 'node:crypto';
 import {
   WALL_TYPES, DOOR_STATES, isDoor, blocksSight, moveBlocked, distToSegment, projectOnSegment,
-  buildWallIndex, computeVisibility, polyContains, wallsInside, newExplored, explorePolygon,
-  encodeExplored, decodeExplored, feetToPx, darkvisionOfSpecies,
+  buildWallIndex, computeVisibility, polyContains, wallsInside, wallAffects, newExplored, polygonSpans, applySpans,
+  encodeExplored, decodeExplored, isExplored, feetToPx, darkvisionOfSpecies,
 } from '../../../public/js/modules/lighting-geometry.js';
 
 export const order = 150; // after tokens, layers, fog, scenes, tokenstatus, sheets, sheetlink, measure
@@ -141,8 +146,25 @@ export function register({ db, rooms, events, services, validate, UserError, log
     return [...new Set(room.members.values())].map((id) => room.players.get(id)).filter(Boolean);
   };
 
+  /**
+   * Tell other modules that what players see on `mapId` may have changed
+   * (playerIds: only those, null = everyone). The visibility module turns this
+   * into 'visibility:changed' for templates, drawings, pings and pins (QA O11).
+   */
+  const announce = (code, mapId, playerIds = null) => {
+    if (mapId) events.emit('lighting:changed', { roomCode: code, mapId, playerIds });
+  };
+
   // ---------------------------------------------------------------- caches
   // Per room: wall index per map, polygon per token, sources per player, known walls & explored per player.
+  //
+  // Performance (QA P1): a polygon is recomputed only when its source moves or
+  // changes range, or when a wall edit can actually change it (wallAffects);
+  // other polygons are carried over to the new wall revision. Each polygon
+  // caches which tokens it sees (hits) and its explored-cell spans, and each
+  // player's memory remembers which polygon of every source it has already
+  // absorbed, so an unchanged source costs a Map lookup. A moving source only
+  // re-checks the players that share it and the tokens whose answer changed.
   const caches = new Map();
   const cache = (code) => {
     let c = caches.get(code);
@@ -156,15 +178,25 @@ export function register({ db, rooms, events, services, validate, UserError, log
     cache(code).srcRev++;
   };
 
-  function wallIndex(code, mapId) {
+  /** Wall index + lookups for a map's current walls: { index, byId, passive }. */
+  function wallData(code, mapId) {
     const rec = mapRec(code, mapId);
     const c = cache(code);
     const hit = c.index.get(mapId);
-    if (hit && hit.rev === rec?.rev && hit.walls === rec?.walls) return hit.index;
-    const index = buildWallIndex(rec?.walls ?? []);
-    c.index.set(mapId, { rev: rec?.rev, walls: rec?.walls, index });
-    return index;
+    if (hit && hit.rev === rec?.rev && hit.walls === rec?.walls) return hit;
+    const walls = rec?.walls ?? [];
+    const entry = {
+      rev: rec?.rev,
+      walls: rec?.walls,
+      index: buildWallIndex(walls),
+      byId: new Map(walls.map((w) => [w.id, w])),
+      // Walls a polygon can contain without hitting them: open doors, windows, one-way walls seen from behind.
+      passive: walls.filter((w) => !blocksSight(w, 0, 0) || w.t === 'oneway'),
+    };
+    c.index.set(mapId, entry);
+    return entry;
   }
+  const wallIndex = (code, mapId) => wallData(code, mapId).index;
 
   // -------------------------------------------------------- vision sources
   const conditionsOf = (code, tokenId) => rooms.getState(code, 'tokenstatus', null)?.[tokenId]?.conditions ?? [];
@@ -225,18 +257,90 @@ export function register({ db, rooms, events, services, validate, UserError, log
     return list;
   }
 
-  /** Visibility polygon of a source (cached by position, radius and wall revision). */
+  /**
+   * Visibility polygon of a source, cached by position, radius and bounds, and
+   * valid for wall revision `rev` (wall edits carry unaffected polygons over,
+   * see carryPolys). The replaced polygon stays in `prev` for diffing.
+   */
   function polyOf(code, src) {
     const t = src.token;
     const rec = mapRec(code, t.mapId);
     const bounds = boundsOf(code, t.mapId);
-    const key = `${t.mapId}|${t.x}|${t.y}|${src.r}|${rec?.rev}|${bounds ? `${bounds.w}x${bounds.h}` : '-'}`;
+    const bw = bounds?.w ?? -1;
+    const bh = bounds?.h ?? -1;
     const c = cache(code);
     const hit = c.polys.get(t.id);
-    if (hit && hit.key === key) return hit.poly;
+    // Field compares, no key string: this runs for every (player, token, source) check.
+    if (hit && hit.x === t.x && hit.y === t.y && hit.r === src.r && hit.mapId === t.mapId && hit.bw === bw && hit.bh === bh && hit.rev === rec?.rev) return hit.poly;
     const poly = computeVisibility(t.x, t.y, src.r, wallIndex(code, t.mapId), { bounds });
-    c.polys.set(t.id, { key, poly });
+    poly.hitCache = new Map(); // tokenId -> { x, y, rad, v } (does this polygon contain the token's samples?)
+    c.polys.set(t.id, { x: t.x, y: t.y, r: src.r, bw, bh, rev: rec?.rev, mapId: t.mapId, poly, prev: hit?.poly ?? null, prevRev: hit?.rev });
     return poly;
+  }
+
+  /**
+   * After a wall edit on `mapId` (revision now `rev`): keep the polygons that
+   * none of the `changed` walls (old and new versions) can affect, drop the rest.
+   * `changed = null` drops all of them. Returns the dropped ones
+   * [{ id, poly, stale }] (stale: not from the previous revision, so not what
+   * players were last refreshed with).
+   */
+  function carryPolys(code, mapId, rev, changed) {
+    const c = cache(code);
+    const dropped = [];
+    for (const [id, e] of c.polys) {
+      if (e.mapId !== mapId) continue;
+      if (changed && e.rev === rev - 1 && !changed.some((w) => wallAffects(e.poly, w))) {
+        e.rev = rev;
+        e.prev = null;
+      } else {
+        dropped.push({ id, poly: e.poly, stale: !changed || e.rev !== rev - 1 });
+        c.polys.delete(id);
+      }
+    }
+    return dropped;
+  }
+
+  /**
+   * Tokens whose visibility can have changed after polygons were dropped: the
+   * ones a dropped polygon and its replacement disagree on. (A token seen
+   * through an untouched polygon stays seen; one no polygon saw before and no
+   * replacement sees now stays hidden.) null = re-check everything.
+   */
+  function changedTokens(code, mapId, dropped) {
+    if (dropped.some((d) => d.stale)) return null;
+    const rec = mapRec(code, mapId);
+    const grid = gridSize(code, mapId);
+    const onMap = Object.values(allTokens(code)).filter((t) => t.mapId === mapId);
+    const out = new Set();
+    for (const d of dropped) {
+      const src = allTokens(code)[d.id];
+      if (!src || src.mapId !== mapId) continue;
+      const v = visionOf(code, src, rec);
+      if (!v || !(v.r > 0) || v.r !== d.poly.r) return null;
+      const poly = polyOf(code, { token: src, r: v.r, sense: v.sense });
+      for (const t of onMap) {
+        if (out.has(t.id) || t.id === src.id) continue;
+        const rad = ((t.size || 1) * grid) / 2;
+        if (polyHits(d.poly, t, rad) !== polyHits(poly, t, rad)) out.add(t.id);
+      }
+    }
+    return [...out];
+  }
+
+  /** Does `poly` contain any of the token's 5 sample points (centre + inner corners)? Cached on the polygon. */
+  function polyHits(poly, token, rad) {
+    const hit = poly.hitCache?.get(token.id);
+    if (hit && hit.x === token.x && hit.y === token.y && hit.rad === rad) return hit.v;
+    const h = rad * 0.5;
+    const v =
+      polyContains(poly, token.x, token.y) ||
+      polyContains(poly, token.x - h, token.y - h) ||
+      polyContains(poly, token.x + h, token.y - h) ||
+      polyContains(poly, token.x - h, token.y + h) ||
+      polyContains(poly, token.x + h, token.y + h);
+    poly.hitCache?.set(token.id, { x: token.x, y: token.y, rad, v });
+    return v;
   }
 
   /** May `player` see `token` through their party's vision? (scenes with vision only) */
@@ -251,14 +355,11 @@ export function register({ db, rooms, events, services, validate, UserError, log
   function seenBy(code, token, srcs) {
     if (!srcs.length) return false;
     const rad = ((token.size || 1) * gridSize(code, token.mapId)) / 2;
-    const h = rad * 0.5;
-    const samples = [[token.x, token.y], [token.x - h, token.y - h], [token.x + h, token.y - h], [token.x - h, token.y + h], [token.x + h, token.y + h]];
     const invisible = conditionsOf(code, token.id).includes('invisible');
     for (const s of srcs) {
       if (s.token.id === token.id) return true;
       if (invisible && Math.hypot(s.token.x - token.x, s.token.y - token.y) > s.sense + rad) continue;
-      const poly = polyOf(code, s);
-      for (const [x, y] of samples) if (polyContains(poly, x, y)) return true;
+      if (polyHits(polyOf(code, s), token, rad)) return true;
     }
     return false;
   }
@@ -282,6 +383,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
       explored: data ? decodeExplored(data) : newExplored(cell),
       known: new Set(Array.isArray(data?.known) ? data.known.filter((id) => typeof id === 'string') : []),
       dirty: false,
+      applied: new Map(), // sourceId -> polygon already absorbed (walls learnt, cells explored)
     };
     c.memory.set(key, m);
     return m;
@@ -334,8 +436,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
     const rec = mapRec(code, mapId);
     const srcs = sourcesFor(code, mapId, player);
     const m = memory(code, mapId, player.id);
-    const byId = new Map((rec?.walls ?? []).map((w) => [w.id, w]));
-    const passive = (rec?.walls ?? []).filter((w) => !blocksSight(w, 0, 0) || w.t === 'oneway');
+    const { byId, passive } = wallData(code, mapId);
     const newWalls = [];
     const learn = (w) => {
       if (m.known.has(w.id)) return;
@@ -347,12 +448,14 @@ export function register({ db, rooms, events, services, validate, UserError, log
     let changed = false;
     for (const s of srcs) {
       const poly = polyOf(code, s);
+      // Same polygon as last time: its walls are known and its cells explored already.
+      // (Reset or reload makes a new memory; "explore" turned on clears `applied`.)
+      if (m.applied.get(s.token.id) === poly) continue;
+      m.applied.set(s.token.id, poly);
       for (const id of poly.seen) if (byId.has(id)) learn(byId.get(id));
       for (const w of wallsInside(poly, passive)) learn(w); // open doors, windows, one-way walls seen from behind
       if (settings.explore) {
-        const cell = m.explored.cell;
-        const clip = bounds ?? { x: s.token.x - 60 * cell, y: s.token.y - 60 * cell, w: 120 * cell, h: 120 * cell };
-        if (explorePolygon(m.explored, poly.pts, clip, MAX_TILES).size) changed = true;
+        if (applySpans(m.explored, spansOf(poly, m.explored.cell, bounds), MAX_TILES).size) changed = true;
       }
     }
     if (changed || newWalls.length) markDirty(code, m);
@@ -393,14 +496,24 @@ export function register({ db, rooms, events, services, validate, UserError, log
     };
   }
 
+  /** Explored-cell spans of a polygon (computed once, shared by every player's memory). */
+  function spansOf(poly, cell, bounds) {
+    const clip = bounds ?? { x: poly.ox - 60 * cell, y: poly.oy - 60 * cell, w: 120 * cell, h: 120 * cell };
+    const k = `${cell}|${clip.x},${clip.y},${clip.w},${clip.h}`;
+    poly.spanCache ??= new Map();
+    let sp = poly.spanCache.get(k);
+    if (!sp) poly.spanCache.set(k, (sp = polygonSpans(poly.pts, cell, clip)));
+    return sp;
+  }
+
   const sigOf = (mapId, sources) => `${mapId}:${sources.map((s) => `${s.id},${s.x},${s.y},${s.r},${s.sense}`).join(';')}`;
 
-  /** Push changed sources (and newly seen walls) to the players on `mapId`. */
-  function pushSources(code, mapId) {
+  /** Push changed sources (and newly seen walls) to the players on `mapId` (or only `only`). */
+  function pushSources(code, mapId, only = null) {
     const rec = mapRec(code, mapId);
     if (!rec?.enabled) return;
     const c = cache(code);
-    for (const p of onlinePlayers(code)) {
+    for (const p of only ?? onlinePlayers(code)) {
       if (p.role === 'gm' || viewOf(code, p) !== mapId) continue;
       const { sources, newWalls } = observe(code, mapId, p);
       const sig = sigOf(mapId, sources);
@@ -415,6 +528,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
     if (!mapRec(code, mapId)?.enabled) return;
     services.tokens?.refresh?.(code);
     pushSources(code, mapId);
+    announce(code, mapId);
   }
 
   /** Send known-wall changes to the players who know them. */
@@ -486,8 +600,47 @@ export function register({ db, rooms, events, services, validate, UserError, log
     if (!rec?.enabled) return;
     // Only a vision source moving changes what anyone sees (the moved token itself was published already).
     if (!visionOf(roomCode, token, rec)) return;
-    visionChanged(roomCode, token.mapId);
+    sourceMoved(roomCode, token);
   });
+
+  /**
+   * A vision source moved: only the players who see through it can be
+   * affected, and only for the tokens its old and new polygons disagree on
+   * (plus invisible ones, whose sense range moved with it).
+   */
+  function sourceMoved(code, token) {
+    const mapId = token.mapId;
+    const players = onlinePlayers(code).filter(
+      (p) => p.role !== 'gm' && viewOf(code, p) === mapId && sourcesFor(code, mapId, p).some((s) => s.token.id === token.id)
+    );
+    if (!players.length) return;
+    const c = cache(code);
+    const before = c.polys.get(token.id);
+    const beforePoly = before?.poly;
+    const beforeRev = before?.rev;
+    const src = sourcesFor(code, mapId, players[0]).find((s) => s.token.id === token.id);
+    const poly = polyOf(code, src);
+    const entry = c.polys.get(token.id);
+    // The polygon players were last refreshed with: the one replaced just now, or (if
+    // another module's check already recomputed it during this move) the entry's `prev`.
+    let old = null;
+    if (beforePoly && beforePoly !== poly) old = beforeRev === entry.rev ? beforePoly : null;
+    else if (beforePoly === poly && entry.prev) old = entry.prevRev === entry.rev ? entry.prev : null;
+    let tokenIds = null; // null = all tokens
+    if (old) {
+      const grid = gridSize(code, mapId);
+      tokenIds = [];
+      for (const t of Object.values(allTokens(code))) {
+        if (t.mapId !== mapId || t.id === token.id) continue;
+        const rad = ((t.size || 1) * grid) / 2;
+        const inv = conditionsOf(code, t.id).includes('invisible');
+        if (inv || polyHits(old, t, rad) !== polyHits(poly, t, rad)) tokenIds.push(t.id);
+      }
+    }
+    if (!tokenIds || tokenIds.length) services.tokens?.refresh?.(code, { playerIds: players.map((p) => p.id), tokenIds });
+    pushSources(code, mapId, players);
+    announce(code, mapId, players.map((p) => p.id));
+  }
   events.on('token:added', ({ roomCode, token }) => {
     bumpSources(roomCode);
     if (token?.mapId) visionChanged(roomCode, token.mapId);
@@ -504,12 +657,17 @@ export function register({ db, rooms, events, services, validate, UserError, log
     const c = cache(roomCode);
     c.polys.delete(tokenId);
     c.conds.delete(tokenId);
+    for (const m of c.memory.values()) m.applied.delete(tokenId);
     if (state(roomCode).tokens?.[tokenId]) {
       mutate(roomCode, (s) => {
         delete s.tokens[tokenId];
       });
     }
-    for (const mapId of Object.keys(state(roomCode).maps ?? {})) pushSources(roomCode, mapId);
+    for (const mapId of Object.keys(state(roomCode).maps ?? {})) {
+      if (!mapRec(roomCode, mapId)?.enabled) continue;
+      pushSources(roomCode, mapId);
+      announce(roomCode, mapId);
+    }
   });
   events.on('tokenstatus:changed', ({ roomCode, tokenId, status }) => {
     const c = cache(roomCode);
@@ -589,12 +747,21 @@ export function register({ db, rooms, events, services, validate, UserError, log
     return list;
   }
 
-  /** Apply a wall change: bump the revision, update the GM, players' known walls and vision. */
-  function wallsChanged(code, mapId, { upsert = [], remove = [] } = {}) {
+  /**
+   * Apply a wall change: update the GM, players' known walls and vision.
+   * `changed` lists every changed wall in its old and new form (null = all),
+   * so only the polygons those walls can touch are recomputed.
+   */
+  function wallsChanged(code, mapId, { upsert = [], remove = [], changed = null } = {}) {
+    const dropped = carryPolys(code, mapId, mapRec(code, mapId)?.rev, changed);
     bumpSources(code);
     pushGM(code, mapId);
     pushWallChanges(code, mapId, { upsert, remove });
-    visionChanged(code, mapId);
+    if (!mapRec(code, mapId)?.enabled) return;
+    const tokenIds = changedTokens(code, mapId, dropped);
+    if (!tokenIds || tokenIds.length) services.tokens?.refresh?.(code, { tokenIds });
+    pushSources(code, mapId);
+    announce(code, mapId);
   }
 
   // ------------------------------------------------------------ handlers
@@ -612,7 +779,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
       r.walls = [...r.walls, ...walls];
       r.rev += 1;
     });
-    wallsChanged(room.code, mapId);
+    wallsChanged(room.code, mapId, { changed: walls });
     return { ids: walls.map((w) => w.id) };
   });
 
@@ -637,7 +804,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
       r.walls = r.walls.map((w) => changed.get(w.id) ?? w);
       r.rev += 1;
     });
-    wallsChanged(room.code, mapId, { upsert: next });
+    wallsChanged(room.code, mapId, { upsert: next, changed: [...next.map((w) => byId.get(w.id)), ...next] });
     return { count: next.length };
   });
 
@@ -645,13 +812,14 @@ export function register({ db, rooms, events, services, validate, UserError, log
     const mapId = requireMap(room.code, data.mapId);
     const ids = new Set(cleanBatch(data.ids, 'walls').map((id) => validate.cleanId(id, 'wall id')));
     const rec = mapRec(room.code, mapId);
-    const gone = (rec?.walls ?? []).filter((w) => ids.has(w.id)).map((w) => w.id);
+    const goneWalls = (rec?.walls ?? []).filter((w) => ids.has(w.id));
+    const gone = goneWalls.map((w) => w.id);
     if (!gone.length) throw new UserError('Wall not found', 404);
     mutateMap(room.code, mapId, (r) => {
       r.walls = r.walls.filter((w) => !ids.has(w.id));
       r.rev += 1;
     });
-    wallsChanged(room.code, mapId, { remove: gone });
+    wallsChanged(room.code, mapId, { remove: gone, changed: goneWalls });
     return { count: gone.length };
   });
 
@@ -675,7 +843,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
       r.rev += 1;
     });
     // The old id now names the first half; players re-learn the second half when they see it.
-    wallsChanged(room.code, mapId, { upsert: [a] });
+    wallsChanged(room.code, mapId, { upsert: [a], changed: [cur, a, b] });
     return { ids: [a.id, b.id] };
   });
 
@@ -715,13 +883,14 @@ export function register({ db, rooms, events, services, validate, UserError, log
     else next = door.s === 'open' ? 'closed' : 'open';
     if (next === door.s) return { state: next };
     let updated;
+    const prevDoor = { ...door };
     mutateMap(code, mapId, (r) => {
       const w = r.walls.find((x) => x.id === id);
       w.s = next;
       updated = { ...w };
       r.rev += 1;
     });
-    wallsChanged(code, mapId, { upsert: [updated] });
+    wallsChanged(code, mapId, { upsert: [updated], changed: [prevDoor, updated] });
     return { state: gm ? next : next === 'open' ? 'open' : 'closed' };
   });
 
@@ -739,10 +908,15 @@ export function register({ db, rooms, events, services, validate, UserError, log
     mutateMap(room.code, mapId, (r) => {
       Object.assign(r, patch);
     });
+    if (patch.explore && !before.explore) {
+      // Polygons absorbed while exploring was off must be explored now.
+      for (const [key, m] of cache(room.code).memory) if (key.startsWith(`${mapId}|`)) m.applied.clear();
+    }
     bumpSources(room.code);
     services.tokens?.refresh?.(room.code); // vision on/off changes the filter outcome
     pushGM(room.code, mapId);
     if (before.enabled || patch.enabled) pushViews(room.code, mapId);
+    announce(room.code, mapId);
     return { settings: settingsOf(mapRec(room.code, mapId)) };
   });
 
@@ -790,6 +964,7 @@ export function register({ db, rooms, events, services, validate, UserError, log
     if (only) stmt.removeOne.run(code, mapId, only);
     else stmt.removeMap.run(code, mapId);
     pushViews(code, mapId);
+    announce(code, mapId, only ? [only] : null);
   });
 
   rooms.on('lighting:viewas', { gm: true, rate: 10 }, ({ room, player, data }) => {
@@ -841,7 +1016,10 @@ export function register({ db, rooms, events, services, validate, UserError, log
       r.h = h;
     });
     pushGM(room.code, mapId);
-    if (rec?.enabled) pushViews(room.code, mapId);
+    if (rec?.enabled) {
+      pushViews(room.code, mapId);
+      announce(room.code, mapId);
+    }
   });
 
   rooms.onSync(({ socket, room, player }) => {
@@ -855,8 +1033,28 @@ export function register({ db, rooms, events, services, validate, UserError, log
     cache(room.code).lastSig.delete(player.id);
   });
 
+  /**
+   * Does vision let `player` see the map point (x, y)? GMs and scenes without
+   * vision: yes. Otherwise it must be inside one of the player's vision
+   * polygons, or (`memory`, for static things like drawings and pins) in a cell
+   * of their explored memory when the scene remembers explored areas.
+   */
+  function pointInSight(code, mapId, player, x, y, { memory: useMemory = false } = {}) {
+    if (player.role === 'gm') return true;
+    const rec = mapRec(code, mapId);
+    if (!rec?.enabled) return true;
+    for (const s of sourcesFor(code, mapId, player)) if (polyContains(polyOf(code, s), x, y)) return true;
+    if (useMemory && settingsOf(rec).explore) {
+      const ex = memory(code, mapId, player.id).explored;
+      return isExplored(ex, Math.floor(x / ex.cell), Math.floor(y / ex.cell));
+    }
+    return false;
+  }
+
   services.lighting = {
     canSee: (code, token, player) => visionAllows(code, token, player),
+    pointInSight,
+    enabled: (code, mapId) => !!mapRec(code, mapId)?.enabled,
     viewFor: (code, player) => viewFor(code, player),
     walls: (code, mapId) => structuredClone(mapRec(code, mapId)?.walls ?? []),
     settings: (code, mapId) => settingsOf(mapRec(code, mapId)),

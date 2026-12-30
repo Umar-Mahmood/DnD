@@ -115,7 +115,8 @@ export function nextWake(session, now) {
   if (!session) return null;
   const times = [endOf(session)];
   for (const [k, before] of Object.entries(REMINDERS)) {
-    if (session.remind?.[k] && session.sent?.[k] !== session.start && session.start - before > now - 1) times.push(Math.max(now, session.start - before));
+    // A reminder that came due while nobody looked (restart) is due now, until the start.
+    if (session.remind?.[k] && session.sent?.[k] !== session.start && now < session.start) times.push(Math.max(now, session.start - before));
   }
   return Math.min(...times);
 }

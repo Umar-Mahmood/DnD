@@ -206,7 +206,24 @@ export function register({ app, db, rooms, uploads, services, events, validate, 
     message: 'You have started several demo tables already. Please wait a few minutes.',
   });
 
-  app.post('/api/onboarding/demo', demoLimit, async (req, res) => {
+  // QA O13: only our own landing page may start a demo (a browser sends Origin on
+  // cross-site POSTs and Sec-Fetch-Site on all modern requests). Checked before the
+  // rate limit, so a hostile page cannot burn a visitor's demo allowance either.
+  function sameOrigin(req) {
+    const site = req.get('sec-fetch-site');
+    if (site && site !== 'same-origin' && site !== 'none') return false;
+    const origin = req.get('origin');
+    if (!origin) return true; // non-browser clients (curl, tests); still rate limited
+    try {
+      const host = new URL(origin).host;
+      return host === req.get('host') || host === req.host;
+    } catch {
+      return false;
+    }
+  }
+  const originCheck = (req, _res, next) => (sameOrigin(req) ? next() : next(new UserError('Cross-site request refused', 403)));
+
+  app.post('/api/onboarding/demo', originCheck, demoLimit, async (req, res) => {
     const body = validate.asObject(req.body ?? {});
     res.status(201).json({ ok: true, ...(await createDemo(body.playerName)) });
   });
