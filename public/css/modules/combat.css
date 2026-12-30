@@ -126,6 +126,7 @@
 .cb-quick-btn { display: inline-flex; align-items: center; gap: 6px; }
 .cb-quick-key { font: 700 0.66rem var(--font-mono); padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.25); }
 .cb-target-menu .cb-quick { max-width: 260px; }
+.cb-popquick { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 .combat-tip { margin: 6px 0; font-size: 0.8rem; }
 .cb-target-menu {
   position: absolute; z-index: 6; display: flex; flex-direction: column; gap: 6px; min-width: 150px; padding: 10px;

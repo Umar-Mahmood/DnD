@@ -12,6 +12,7 @@ import { loadModules } from './modules.js';
 import { UserError } from './errors.js';
 import { compression } from './compression.js';
 import { apiRateLimits, httpRateLimit, LOOPBACK } from './ratelimit.js';
+import { clientAddress, parseTrustProxy } from './clientip.js';
 import * as validate from './validate.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -41,6 +42,7 @@ const CSP =
  * @param {object} [options.httpLimits] overrides for DEFAULT_HTTP_LIMITS ({ write, upload, read })
  * @param {number} [options.maxSocketPayload]
  * @param {number} [options.maxSocketsPerIp]
+ * @param {string|number|boolean} [options.trustProxy='loopback']  Express `trust proxy` (TRUST_PROXY, see core/clientip.js)
  * @returns {Promise<{ app, io, db, rooms, services, events, server, url, port, modules, close }>}
  */
 export async function startServer({
@@ -51,6 +53,7 @@ export async function startServer({
   httpLimits = {},
   maxSocketPayload = MAX_SOCKET_PAYLOAD,
   maxSocketsPerIp = MAX_SOCKETS_PER_IP,
+  trustProxy = 'loopback',
 } = {}) {
   const startedAt = Date.now();
   const db = openDatabase(path.join(dataDir, 'dnd.db'));
@@ -59,7 +62,10 @@ export async function startServer({
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  // Which hops may set X-Forwarded-For (req.ip, req.secure/protocol). Sockets
+  // use the same compiled rule below, so HTTP and socket IPs always agree.
+  app.set('trust proxy', parseTrustProxy(trustProxy));
+  const trustFn = app.get('trust proxy fn');
   app.use((req, res, next) => {
     res.set({
       'X-Content-Type-Options': 'nosniff',
@@ -114,6 +120,21 @@ export async function startServer({
     config: { dataDir, root: ROOT },
   };
   const modules = await loadModules(path.join(ROOT, 'server', 'modules'), ctx, log);
+
+  // Probes for orchestrators and load balancers (F-065). Liveness only says the
+  // process answers; readiness also needs the DB (same rule as the status code
+  // of /api/health, so a failed optional module is "degraded", not down). Both
+  // are 503 while shutting down (the middleware above answers first).
+  app.get('/healthz', (_req, res) => res.set('Cache-Control', 'no-store').json({ ok: true }));
+  app.get('/readyz', (_req, res) => {
+    let ready = true;
+    try {
+      db.prepare('SELECT 1').get();
+    } catch {
+      ready = false;
+    }
+    res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ ok: ready });
+  });
 
   app.get('/api/health', async (_req, res) => {
     const checks = {};
@@ -180,10 +201,9 @@ export async function startServer({
   const socketsByIp = new Map();
   io.use((socket, next) => {
     if (shuttingDown) return next(new Error('Server is restarting'));
-    let ip = socket.handshake.address;
-    // Behind a loopback reverse proxy, the first forwarded address is the client.
-    const fwd = socket.handshake.headers['x-forwarded-for'];
-    if (LOOPBACK.has(ip) && typeof fwd === 'string' && fwd) ip = fwd.split(',')[0].trim();
+    // Same rule as req.ip: walk X-Forwarded-For right to left over trusted
+    // hops only (the left-most entry is client-controlled).
+    const ip = clientAddress(socket.handshake.address, socket.handshake.headers['x-forwarded-for'], trustFn);
     socket.data.ip = ip; // client address for per-IP join limits / bans (F-061)
     if (!LOOPBACK.has(ip)) {
       const n = socketsByIp.get(ip) ?? 0;

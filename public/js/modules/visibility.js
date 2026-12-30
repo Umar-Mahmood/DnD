@@ -172,9 +172,9 @@ export function init(ctx) {
     }
     const warning = gmWarning({ preset: current, walls: vis.walls, revealed: fog.revealed });
     const def = defaultPresetFor({ walls: 1 });
+    presetBody.append(group);
+    if (warning) presetBody.append(el('p', { class: 'vis-warning', role: 'status', text: warning }));
     presetBody.append(
-      group,
-      warning ? el('p', { class: 'vis-warning', role: 'status', text: warning }) : null,
       el('p', {
         class: 'hint vis-defaults',
         text: `New scenes: maps with walls (starter maps, dungeons) start as “${PRESETS.find((p) => p.id === def).label}”; uploaded images start as “${fog.defaultEnabled ? 'Manual fog' : 'Open map'}” (change it under Options below). Fog tools and walls are further down.`,

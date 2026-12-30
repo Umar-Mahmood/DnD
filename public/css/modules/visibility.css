@@ -22,7 +22,7 @@
 /* GM: players who see nothing */
 .vis-gm-hint {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4;
-  display: flex; align-items: center; gap: 8px; max-width: min(640px, calc(100% - 24px));
+  display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(680px, calc(100% - 24px));
   padding: 6px 6px 6px 12px; border-radius: 12px; border: 1px solid rgba(224, 160, 58, 0.55);
   background: rgba(23, 18, 14, 0.94); box-shadow: var(--shadow); font-size: 0.85rem;
 }

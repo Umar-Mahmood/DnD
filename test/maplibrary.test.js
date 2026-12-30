@@ -343,6 +343,10 @@ test('starter maps: listed for everyone, rendered once, used with their walls', 
   const walls = srv.services.lighting.walls(room.code, map.id);
   assert.equal(walls.length, STARTERS.find((s) => s.id === 's_dungeon').walls.length);
   assert.ok(walls.some((w) => w.t === 'secret') && walls.some((w) => w.s === 'locked'));
+  // UX pass: a starter with walls arrives as "Vision + remembered fog", hand fog off.
+  assert.equal(srv.services.lighting.settings(room.code, map.id).enabled, true);
+  assert.equal(srv.services.lighting.settings(room.code, map.id).explore, true);
+  assert.equal(srv.services.fog.state(room.code, map.id).enabled, false);
   // Starters cost no quota and cannot be edited.
   assert.equal((await guest.req('GET', '/api/maplibrary')).body.usage.bytes, 0);
   assert.equal((await guest.req('PATCH', '/api/maplibrary/items/s_dungeon', { json: { name: 'x' } })).status, 400);

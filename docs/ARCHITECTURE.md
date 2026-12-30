@@ -124,7 +124,8 @@ data grows without bound or needs queries. Chat history is an example.
 
 Each client module is `public/js/modules/<name>.js` exporting `init(ctx)`
 (sync or async). To load it, add its name to `public/js/modules/index.json`.
-Tabs are sorted by their `order` option, not by load order.
+Where a tab shows up in the side panel (section, order, label) is decided by
+`public/js/core/nav-logic.js`, not by load order: see *Side-panel navigation*.
 
 `ctx` contains:
 
@@ -133,8 +134,8 @@ Tabs are sorted by their `order` option, not by load order.
 | `socket` | `request(event, data, { timeout, queue })` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget (dropped while offline). `on(event, fn)` returns an unsubscribe function. `ready`, `stats()`, `onChange(fn)`, `idle(ms)`: offline queue (F-053). |
 | `connection` | Reconnect controller (F-053): `state`, `retryNow()`, `probe()`. Bus events `connection:state`, `connection:lost`, `connection:restored { downMs, restarted }`. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
-| `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
-| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end, cancel?, secondTap?} \| null, cache?, deps? })`, `requestRender(...layerIds)`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `drawImage(g, img\|levels, x, y, w, h)`, `sprite(key, w, h, paint)`, `zooming`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile* and *Board rendering & layer caching*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88, weather 70, cinematic 96). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
+| `ui` | `tab(id, {label, order, icon, group?, keywords?, roles?})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `badge(tabId, n \| true \| 0)` (unread count / dot on a tab and its section), `command({id, label, keywords, run, roles?, context?})` (extra Ctrl+K palette entry), `activate(tabId)`, `openGroup(id)`, `openPalette(query)`, `isShowing(tabId)` (tab open and panel not collapsed), `openInvite(pane?)` (set by the invite module), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). `setRole(role)` is called by core before modules load. |
+| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end, cancel?, secondTap?} \| null, cache?, deps? })`, `requestRender(...layerIds)`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `drawImage(g, img\|levels, x, y, w, h)`, `sprite(key, w, h, paint)`, `zooming`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile* and *Board rendering & layer caching*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, table display footprint 86 (GM), grid calibration preview 87, wall tool 88, weather 70, cinematic 96). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
 | `room`, `me`, `players`, `isGM()` | Session info (read-only). |
@@ -537,6 +538,15 @@ player who owns nothing, on the players' main scene), but never in `room_players
   client module draws the overlays and drives the camera (URL options are documented at the
   top of `public/stream.html`).
 
+## Physical table mode (F-058)
+
+Module `tablemode` (server order 215, after spectator). The **table display** (`/tabledisplay.html#watch=TOKEN`) is an ordinary spectator link labelled "Table display", so it is read-only and gets the shared spectator view (party vision, opaque fog, public rolls only, no GM layer, the players' main scene). The module only controls how that view looks. Room state `tablemode` holds the GM's settings (camera `party|turn|region|map`, fixed `region` on one scene, `rotation`, `scaleMode`, `inchesPerCell`, screen `diagonal`, `minis`, table `edges`, overlay flags). A region is sent to a spectator only while it is on that scene (`settingsView`). Pure maths (px per inch from diagonal or credit card, `physicalScale`, rotation `boardBox`/`boardToScreen`, per-side `edgeRotation`, `cameraTarget`, dead zone) is in `public/js/modules/tablemode-logic.js`.
+
+- **Rotation without touching the board:** the display sizes `#board` as the turned frame (H×W for 90/270, centred) and CSS-rotates only its canvases, so `getBoundingClientRect` gives the board the right size. The display has no pointer input, except in hot-seat.
+- **Events:** `tablemode:get` (GM, spectator), `tablemode:set` / `tablemode:identify` (GM), `tablemode:report` (spectator: screen size, px per inch, visible world rect; memory only, sent to GMs as `tablemode:displays` for the footprint on the GM map). Server to client: `tablemode:state`, `tablemode:displays`, `tablemode:identify`.
+- **Hot-seat:** the GM device shows the display page in a same-origin iframe (`?hotseat=1`). The module's route gives `/tabledisplay.html` alone `frame-ancestors 'self'` + `X-Frame-Options: SAMEORIGIN`; every other page keeps `'none'`/`DENY`. Parent and frame talk through `postMessage` with origin checks (`tablemode:hotseat:ready|exit`, `tablemode:view`).
+- **Minis mode** wraps `ctx.state.tokenView.alpha` on the display only (token discs hidden; halos, HP bars and names stay).
+
 ## Map library (F-020)
 
 Module `maplibrary` (order 170) keeps per-**owner** maps, not per-room data, so it has no backup contributor. Owner = `a:<accountId>` (`services.accounts.fromRequest`; cookie writes go through `requireSession`) or `d:<sha256(device token)>` from the `X-Library-Device` header. Files are content-addressed blobs in `<dataDir>/maplibrary/` (`maplibrary_blobs`); `maplibrary_items.files` lists the blobs an item uses, and the quota is the owner's distinct blob bytes. Originals are only served through the owner-checked `GET /api/maplibrary/items/:id/(image|thumb)`. "Use in this room" (`POST /api/rooms/:code/maplibrary/use`, GM) hard-links the blob into `/uploads` under a fresh random name, adds a map with `libHash` (same image in the same room = same URL) to `gmViews` of that GM, and then restores walls/vision/fog with `rooms.invoke` of the owning modules' handlers and tokens with `services.tokens.add`, so their validation and limits apply. Accounts emit the domain event `account:deleted { accountId }`; per-account features should listen to it.
@@ -645,20 +655,71 @@ The board only draws when asked, and caches slow-changing layers (details and nu
 
 Module `partyinv` (server order 175), room state `partyinv` = `{ settings, items, pending, coins, pendingCoins, log }`. Pure rules (coin math at SRD rates, `splitCoins`, `fairSplitItems`, `encumbrance`, loot parsing, `itemView` redaction) are in `public/js/modules/partyinv-logic.js`. Every change is a list of **effects** (`item`, `edit`, `coins`, `sheetItem`, `sheetCoins`) run by `execute()`: stash effects on a copy, sheet effects turned into sheet ops and validated with `applyOp` on a copy of each sheet, then committed through `services.sheets.update`. Undo = the inverse effects through the same path. `services.partyinv.execute(code, player, effects, { gm, pub })` lets other modules (F-033 rests, shops) move items/coins with logging. Players get `itemView` (hidden items dropped, unidentified ones reduced to the placeholder); log entries and chat cards (type `partyinv`) carry a separate public text or none. SRD items live server-side in `server/modules/partyinv/srd-items.json` (served via `partyinv:srd:search/get`, not shipped to the client). Drag MIME types: `application/x-rollhaven-partyitem` (drop on any `[data-sheet-id]`: party cards, sheet cards, sheet windows) and `application/x-rollhaven-sheetitem` (drop on the stash).
 
+## Side-panel navigation (UX pass)
+
+The side panel is a **section rail** (`#tabs`: *Find*, *Play*, *Map*, *World*,
+*Table*) and, above the panels, the **tool chips** of the open section.
+Modules still call `ui.tab(id, …)` and `ui.section(tabId, …)`; the pure table
+in `public/js/core/nav-logic.js` decides where things land:
+
+- **`TAB_HOME`**: section (`group`), order, label, search keywords and `roles`
+  of every known tab. Curated values win over the module's options; a tab
+  that is not listed goes to `opts.group` if valid (else *World*), after the
+  curated tabs, with the module's `keywords` / `roles`. `roles: ['gm']` hides
+  a tab from players even if the module builds it for everyone. **To add a
+  tab, pass `{ group, keywords, roles }` or add a `TAB_HOME` line.**
+- **`TAB_ALIASES`**: tabs merged into another. `fog` and `vision` both open the
+  `visibility` tab (*Fog & Vision*); their sections keep their ids and are
+  offset (+100 / +200) so they stack below the host's own (the presets,
+  order 5). `ui.activate('fog')` and `ui.tab('fog')` resolve to it; `ui:tab`
+  is emitted with the real id (`'visibility'`), and the panel keeps the old
+  `.tab-fog` / `.tab-vision` classes for CSS.
+- **`SECTION_ROUTES`**: single sections moved to another tab
+  (`players/access` → *Access*, `players/backup` + `players/storage` →
+  *Backup*, `players/pointer`, `players/weather-prefs`, `players/webhooks` →
+  *Settings*). The module keeps writing to `ui.section('players', { id })`.
+- Counts in labels (`"Players (3)"`) are shown as a small count, not part of
+  the label. Unread/attention uses `ui.badge(tabId, n)`; a section's badge is
+  the sum of its tabs'.
+- The open tab, the last tab per section and recent palette picks are saved
+  in `localStorage` `rollhaven:nav:<room code>`. Modules that react to "my tab
+  became visible" listen to bus `ui:tab` (id of the real tab) or check
+  `ui.isShowing(id)`.
+- **Ctrl+K / ⌘K** opens the palette (a modal `<dialog>`, so board shortcuts
+  stand down): every visible tab, every titled section (it scrolls to and
+  flashes the section) and every `ui.command` / top-bar action. Give sections
+  a meaningful `title`; it is what people search for.
+- On the bottom sheet (phones) the rail is a row of the same buttons; in peek
+  only that row shows. Collapsing the panel (☰) on desktop keeps the rail.
+
+Scene visibility: the `visibility` module owns the presets at the top of
+*Fog & Vision* and the empty-screen help; the rules (presets, defaults,
+`emptyReason`) are the pure `public/js/modules/visibility-logic.js`, also used
+by `maplibrary` and `dungeon` so every new scene gets the same default:
+**walls → vision + remembered fog, hand fog off; a plain image → the room's
+"new maps start fogged" setting**. Modules that create scenes with walls
+should use `libraryScenePlan` / `planFor` rather than switching fog and
+vision themselves.
+
+Invites: the `invite` module owns the one *Invite* dialog (top bar, code chip,
+palette, `ui.openInvite('players' | 'seats' | 'spectators')`); seat links come
+from `backup:seat:link` (restored seats) or `roomsecurity:seatlink`.
+
 ## Touch & mobile (F-015)
 
 The `mobile` client module owns phone/tablet behaviour; feature modules rarely need touch code of their own:
 
 - **Board sessions on touch.** A layer session only receives `move()` after the finger has moved 8 px. When a second finger lands, the board starts two-finger pan + pinch and **cancels** the first finger's session: it calls `session.cancel()` if present (undo the drag: tokens put the token back, draw/fog drop the stroke), else `end()`. Give new drag sessions a `cancel()` when ending them early would leave a stray result. A session with `secondTap(e)` (F-040) instead receives a quick tap of a second finger: the ruler drops a waypoint with it. Only when that finger moves does the gesture become a pinch, and moves from extra fingers never reach the session. `board.cancelGesture()` aborts the gesture in progress (used after a long-press opens a menu).
 - **Right-click and double-click** come for free: a long-press on a token dispatches a synthetic `contextmenu` on the canvas (a handler that opens something must call `preventDefault()`, otherwise the long-press falls through to the ping), and a double-tap dispatches `dblclick`. Keyboard-only tool actions should map to Enter (finish), Ctrl+Z (undo) or Esc, which the touch tool bar sends; new board tools should join the `board:tool` exclusive group so its **Pan** button can turn them off.
-- **Token menu actions.** The long-press menu is the tokenstatus popover: add buttons on bus `tokenstatus:popover` `{ node, tokenId }` (sheetlink adds Sheet/Rolls, combat adds **Target**, the touch equivalent of `X`). For a token the popover has nothing to show for, combat opens a one-button Target menu (`.cb-target-menu`).
+- **Token menu actions.** The long-press menu is the tokenstatus popover: add buttons on bus `tokenstatus:popover` `{ node, tokenId }` (sheetlink adds Sheet/Rolls, combat adds **Target** and, at the top, the acting token's **quick attacks**: one tap targets that token and rolls). For a token the popover has nothing to show for, combat opens its own small menu (`.cb-target-menu`) with the same attacks and Target.
 - **Board-covering cards** must stay out of the way on phones: the gridcal suggestion card is a compact strip at the top that folds to a pill when the board is touched, and its × closes it.
 - **Floating windows** that call `ui.raise` become full-screen on phones and close on the back gesture through their close button: give it `aria-label="Close"` / `"Close …"` (or `data-mobile-close`).
 - **Performance.** `ctx.state.perf = { tier: 'high'|'mid'|'low', boardDpr, diceDpr, maskScale }`, re-announced on bus `perf:tier`. Expensive renderers should read it (dice3d and lighting do); the board's pixel ratio is capped via `board.setPixelRatioCap(n)`.
 
 ## Board keyboard shortcuts
 
-Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `D`/`1`–`7`
+Global: **Ctrl+K / ⌘K** opens the command palette (core `ui.js`, works while typing).
+Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `A` for a quick attack on the token under the cursor (then `1`–`9` in its menu), `H` for the GM hot-seat view, `D`/`1`–`7`
 for draw, `L`/`1`–`6`/`S`/Del/Esc/Enter for the GM wall tool, fog's
 Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they
 would also fire while the user works in a sheet window or the side panel.

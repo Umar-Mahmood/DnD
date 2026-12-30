@@ -84,10 +84,9 @@ export function register({ rooms, services, events, validate, UserError }) {
     if (full.length) socket.to(full).emit(event, data);
     for (const [out, targets] of alt) socket.to(targets).emit(event, out);
   };
-  /** Can non-GM `p` see the GM's point(s) on `mapId`? (fog + vision) */
-  const seesAll = (p, mapId, points) =>
-    !services.visibility || points.every((pt) => services.visibility.pointVisibleTo(room0(p), mapId, p, pt));
-  const room0 = (p) => p._roomCode;
+  /** Can non-GM `p` see every one of the GM's points on `mapId`? (fog + vision) */
+  const seesAll = (code, p, mapId, points) =>
+    !mapId || !services.visibility || points.every((pt) => services.visibility.pointVisibleTo(code, mapId, p, pt));
 
   rooms.onLeave(({ room, player }) => buckets.delete(`${room.code}:${player.id}`));
 
@@ -99,8 +98,9 @@ export function register({ rooms, services, events, validate, UserError }) {
     if (!allowPing(room.code, player.id)) throw new UserError('Easy there — too many pings', 429);
     const color = colorOf(room.code, player.id);
     const ping = { x, y, by: player.id, name: player.name, color, focus };
-    // A GM ping inside fog stays with the GMs, unless it deliberately pans everyone there.
-    toScene(socket, room, player, 'ping:show', ping, !focus && inFog(room, player, x, y) ? null : ping);
+    // A GM ping a player cannot see stays away from them, unless it deliberately pans everyone there.
+    const filter = rooms.isGM(player) && !focus ? (p, mapId) => (seesAll(room.code, p, mapId, [[x, y]]) ? ping : null) : null;
+    toScene(socket, room, player, 'ping:show', ping, filter);
     return { color };
   });
 
@@ -115,9 +115,11 @@ export function register({ rooms, services, events, validate, UserError }) {
     const end = validate.bool(data.end);
     if (!points.length && !end) return {};
     const batch = { by: player.id, color: colorOf(room.code, player.id), points, end };
-    // A GM laser batch touching fog only ends the players' trail (no line across the fog).
-    const fogged = points.some(([px, py]) => inFog(room, player, px, py));
-    toScene(socket, room, player, 'ping:laser', batch, fogged ? { by: batch.by, color: batch.color, points: [], end: true } : batch);
+    // A GM laser batch touching a spot a player cannot see only ends that player's trail
+    // (no line across the fog or into the dark).
+    const cut = { by: batch.by, color: batch.color, points: [], end: true };
+    const filter = rooms.isGM(player) ? (p, mapId) => (seesAll(room.code, p, mapId, points) ? batch : cut) : null;
+    toScene(socket, room, player, 'ping:laser', batch, filter);
     return {};
   });
 

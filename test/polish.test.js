@@ -221,11 +221,11 @@ test('O6: GM templates and pings inside fog are kept from players', async () => 
   assert.deepEqual(alice.events('measure:template:removed').map((e) => e.id), [shown.id]);
   assert.equal(alice.events('measure:template:updated').length, 0);
 
-  // Revealing the area brings both GM templates back (measure:state).
+  // Revealing the area brings both GM templates back (per-player template:added diffs, QA O11).
   alice.log.length = 0;
   assert.equal((await request(gm.socket, 'fog:revealAll', { mapId: map.id })).ok, true);
   await wait(150);
-  const ids = alice.events('measure:state').at(-1).templates.map((t) => t.id);
+  const ids = alice.events('measure:template:added').map((t) => t.id);
   assert.ok(ids.includes(hidden.id) && ids.includes(shown.id));
 });
 

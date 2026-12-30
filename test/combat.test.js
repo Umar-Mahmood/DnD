@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { startServer } from '../server/core/server.js';
+import { writeZip, readZip } from '../server/modules/backup/zip.js';
 import {
   attackOutcome,
   concentrationDC,
@@ -540,13 +541,28 @@ test('leaks: cards on a private monster never carry its AC, live or in history',
 test('backup: settings and concentration survive export / import', async () => {
   const t = await table();
   const ann = await token(t.a, 'Ann token');
-  await ok(t.gm, 'combat:settings', { playersApply: false, concentration: false });
+  await ok(t.gm, 'combat:settings', { playersApply: false, concentration: false, autoApply: true });
   await ok(t.a, 'combat:concentrate', { tokenId: ann.id, spell: 'Shield of Faith' });
   const exp = await srv.services.backup.exportRoom(t.code);
   const imp = await srv.services.backup.importArchive(exp.buffer, { gmName: 'Gemma' });
   const code = imp.room.code;
   const settings = srv.services.combat.settings(code);
-  assert.deepEqual(settings, { enabled: true, playersApply: false, concentration: false });
+  assert.deepEqual(settings, { enabled: true, playersApply: false, concentration: false, autoApply: true });
+
+  // A backup made before autoApply existed (no such field) imports with the default (off).
+  const zip = readZip(exp.buffer);
+  const manifest = JSON.parse(zip.read('manifest.json'));
+  const entries = zip.names.map((name) => {
+    let data = zip.read(name);
+    if (name === manifest.modules.combat.file) {
+      const old = JSON.parse(data);
+      delete old.settings.autoApply;
+      data = Buffer.from(JSON.stringify(old));
+    }
+    return { name, data };
+  });
+  const legacy = await srv.services.backup.importArchive(writeZip(entries), { gmName: 'Gemma' });
+  assert.deepEqual(srv.services.combat.settings(legacy.room.code), { enabled: true, playersApply: false, concentration: false, autoApply: false });
   const conc = Object.values(srv.services.combat.concentration(code));
   assert.deepEqual(conc.map((c) => c.spell), ['Shield of Faith']);
   const [tokenId] = Object.keys(srv.services.combat.concentration(code));

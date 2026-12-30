@@ -130,9 +130,9 @@ Core files touched (minimal): `server/core/rooms.js` (a name-less rejoin keeps t
 | P1 | **High** (perf) | lighting | **One player token move costs about 65 ms of server CPU** with vision on (200 tokens, 400 walls, 6 players), and adding one GM wall costs about 140 ms. The CPU profile shows `pointInPolygon` (per token, per player, with no bounding-box reject) and `explorePolygon` (re-rasterising explored memory on every move) using about 95% of that time. A few players dragging at the 40/s move rate saturate the event loop. Suggested fixes: a bounding-box precheck plus a polygon cache keyed by (player, wall rev, source positions), and throttling the explore rasterisation to the end of a drag. NPC moves by the GM stay cheap (1.4 ms). |
 | P2 | Low (perf) | combatlog | Recording costs about 5 ms extra per move during combat (+8%). The live encounter is rewritten as a full JSON row, debounced to 1 s. That row is about 19 kB after a short fight, and the cap is 5000 events. Acceptable for now. |
 | O11 | Medium (leak) | measure / draw / ping / journal with vision | GM templates, drawings, pings and pins are filtered by **fog** only, not by **vision**. A GM template labelled behind a wall reaches players: the darkness layer hides it on screen, but the label is visible in devtools. Vision-aware filtering needs per-player re-diffs on every vision change, so it belongs to the lighting owner. |
-| O12 | Low (UX) | initiative / stream | When the current turn belongs to a combatant a viewer cannot see, players get `turnId: null` and their banner reads "Rolling initiative…" in the middle of combat. The stream overlay keeps showing the previous visible turn ("Brom's turn"). A neutral "Round N" banner would be clearer. |
-| O13 | Low | onboarding | `POST /api/onboarding/demo` accepts a cross-site `Origin`, so a third-party page can create demo rooms. It is rate limited and the rooms expire in 24 h. |
-| O14 | Low (UX) | roomsecurity | On a laptop, the "X wants to join" cards cover the chat composer until the GM decides. |
+| ~~O12~~ | Low (UX) | initiative / stream | **Fixed (UX pass):** players and the stream show "Enemy turn" (`hiddenTurn`). When the current turn belongs to a combatant a viewer cannot see, players get `turnId: null` and their banner reads "Rolling initiative…" in the middle of combat. The stream overlay keeps showing the previous visible turn ("Brom's turn"). A neutral "Round N" banner would be clearer. |
+| ~~O13~~ | Low | onboarding | **Fixed (UX pass):** cross-site `Origin` / `Sec-Fetch-Site` gets 403. `POST /api/onboarding/demo` accepts a cross-site `Origin`, so a third-party page can create demo rooms. It is rate limited and the rooms expire in 24 h. |
+| ~~O14~~ | Low (UX) | roomsecurity | **Fixed (UX pass):** compact pills stacked at the board's top-right. On a laptop, the "X wants to join" cards cover the chat composer until the GM decides. |
 
 ## UX verdict: top 5 problems a new GM will hit
 
@@ -141,3 +141,16 @@ Core files touched (minimal): `server/core/rooms.js` (a name-less rejoin keeps t
 3. **It is unclear why the player view is empty.** Players see only what their tokens see, so a player who has not placed a token sees a black board, with no hint to place a token or ask the GM.
 4. **Combat needs too many steps.** Target, attack, resolve hit (when AC is unknown, "Mark the attack as a hit or a miss first"), then apply. Hidden turns show "Rolling initiative…" (O12). A first-time GM needs the docs for this.
 5. **Seat and invite links are hard to tell apart.** A restore produces per-seat links, while room security has invite links and spectator links. They all sit in different tabs, Backup → seats, Players → access, and Stream, so a GM must guess which link to send to whom.
+
+### UX pass (2026-12-30): status of the top 5
+
+All five are addressed; see CHANGELOG "[ui/ux]" and ARCHITECTURE "Side-panel navigation". Verified in headless Chrome (desktop 1400×900, phone 390×844, `PWA_SW=off`, 0 page errors); before shots in `/tmp/claude-1000/s/376522461961/scratchpad/ux/before/`, after shots in `/tmp/claude-1000/s/376522461961/scratchpad/ux/after/`.
+
+1. **Fixed.** Section rail *Play / Map / World / Table* with wrapping tool chips (GM 4 + 9 + 5 + 4 tools, player 4 + 4 + 2 + 2), Ctrl+K palette, unread badges, remembered tab, same rail in the phone bottom sheet. Fog and Vision are one *Fog & Vision* tab; Access / Backup / Settings left *Players*.
+2. **Fixed.** Per-scene presets at the top of *Fog & Vision* (Open map / Manual fog / Walls & vision / Vision + remembered fog) with a warning when both are on. Starter maps, vision library maps and dungeons now arrive as "Vision + remembered fog" with hand fog off; plain uploads follow "New maps start fogged".
+3. **Fixed.** Players get a card explaining an empty board (no scene / no token / blind token / still fogged) with "Ask the GM for a token" and "Place my own token"; the GM sees "Alice has no token on this scene…" with *Give tokens* / *Turn vision off*.
+4. **Fixed.** Right-click / long-press a token (or `A` while pointing at it) lists the acting token's attacks first; one click targets and rolls (`1`–`9` keys). New GM setting "Apply damage automatically once a hit is known" (off by default). Hidden turns read "Enemy turn" (O12).
+5. **Fixed.** One *Invite* dialog (top bar and code chip) with *Player invite*, *Seat links* and *Spectators & stream* tabs.
+
+Not changed: content packs (F-051) still create scenes with their own fog / vision values (owned by the packs builder; `libraryScenePlan` is available for it).
+

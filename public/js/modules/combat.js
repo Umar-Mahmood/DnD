@@ -184,8 +184,13 @@ export function init(ctx) {
   bus.on('tokenstatus:popover', ({ node, tokenId }) => {
     if (!enabled() || !tokens().has(tokenId)) return;
     const quick = attackBar(tokenId, () => node.closest('.ts-popover')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    node.append(el('div', { class: 'cb-popbar' }, quick, targetButton(tokenId), myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => setTargets([]) }) : null));
-    if (quick) node.addEventListener('keydown', (e) => quickKeys(e, node));
+    // Attacks go first: they are what a player opens this menu for during a fight.
+    if (quick) {
+      node.prepend(el('div', { class: 'cb-popquick' }, quick));
+      node.addEventListener('keydown', (e) => quickKeys(e, node));
+      setTimeout(() => quick.querySelector('.cb-quick-btn')?.focus({ preventScroll: true }), 0);
+    }
+    node.append(el('div', { class: 'cb-popbar' }, targetButton(tokenId), myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => setTargets([]) }) : null));
   });
 
   let targetMenu = null;

@@ -586,3 +586,103 @@ test('incremental vision equals a from-scratch recompute (random moves, wall edi
   }
   void gm;
 });
+
+// QA O11: GM templates, drawings, pings/lasers and journal pins are filtered by vision
+// (services.visibility = fog + vision), not only by fog, and re-checked when vision changes.
+test('vision hides GM templates, drawings, pings, lasers and journal pins behind walls; doors re-check them', async () => {
+  const { room, gm, map, doorId, players: [alice] } = await setup();
+  const rec = record(alice.socket);
+  // The hero looks east along y = 245, straight at the doorway (closed for now).
+  await addToken(alice.socket, { name: 'Hero', x: 105, y: 245 });
+  await wait(30);
+
+  // Templates: one behind the door, one far away in the dark, one in the hero's room.
+  const door = (await ok(request(gm, 'measure:template:add', { shape: 'sphere', x: 455, y: 245, size: 10, label: 'DOORAOE' }))).template;
+  const far = (await ok(request(gm, 'measure:template:add', { shape: 'sphere', x: 900, y: 900, size: 10, label: 'DARKAOE' }))).template;
+  const lit = (await ok(request(gm, 'measure:template:add', { shape: 'cone', x: 150, y: 500, size: 15, label: 'LITAOE' }))).template;
+  // Drawings: GM text notes, behind the door and far away; one in view.
+  await ok(request(gm, 'draw:add', { drawings: [{ kind: 'text', size: 20, text: 'DOORNOTE', pts: [430, 235] }] }));
+  await ok(request(gm, 'draw:add', { drawings: [{ kind: 'text', size: 20, text: 'DARKNOTE', pts: [880, 880] }] }));
+  await ok(request(gm, 'draw:add', { drawings: [{ kind: 'text', size: 20, text: 'LITNOTE', pts: [120, 400] }] }));
+  // Journal pins on an entry shared with everyone.
+  const entry = (await ok(request(gm, 'journal:create', { title: 'Notes', body: 'x', vis: 'all' }))).entry;
+  const pinFar = (await ok(request(gm, 'journal:pin:add', { entryId: entry.id, x: 950, y: 700 }))).pin;
+  const pinLit = (await ok(request(gm, 'journal:pin:add', { entryId: entry.id, x: 150, y: 150 }))).pin;
+  // Pings and a laser crossing the wall.
+  await ok(request(gm, 'ping:send', { x: 900, y: 900 }));
+  await ok(request(gm, 'ping:send', { x: 150, y: 150 }));
+  await ok(request(gm, 'ping:laser', { points: [[150, 150], [600, 600]] }));
+  await wait(200);
+
+  for (const secret of ['DOORAOE', 'DARKAOE', door.id, far.id, 'DOORNOTE', 'DARKNOTE', pinFar.id]) {
+    assert.equal(rec.has(secret), false, `${secret} reached the player through the wall`);
+  }
+  assert.ok(rec.has(lit.id) && rec.has('LITNOTE') && rec.has(pinLit.id), 'what the hero sees is sent');
+  const pings = rec.log.filter((e) => e.event === 'ping:show').map((e) => [e.data.x, e.data.y]);
+  assert.deepEqual(pings, [[150, 150]], 'only the ping in sight');
+  const lasers = rec.log.filter((e) => e.event === 'ping:laser').map((e) => e.data);
+  assert.deepEqual(lasers.map((l) => l.points), [[]], 'a laser into the dark only ends the trail');
+
+  // Opening the door brings what is now in sight (batched re-check); the far things stay hidden.
+  await ok(request(gm, 'lighting:door', { mapId: map.id, id: doorId, state: 'open' }));
+  await nextEvent(alice.socket, 'measure:template:added', (t) => t.id === door.id);
+  await nextEvent(alice.socket, 'draw:added', (d) => d.drawings.some((x) => x.text === 'DOORNOTE'));
+  // Closing it again: the live template goes, the drawing stays (the area is explored memory now).
+  const gone = nextEvent(alice.socket, 'measure:template:removed', (t) => t.id === door.id);
+  await ok(request(gm, 'lighting:door', { mapId: map.id, id: doorId, state: 'closed' }));
+  await gone;
+  await wait(200);
+  assert.equal(rec.log.some((e) => e.event === 'draw:removed'), false, 'explored drawings stay');
+  assert.equal(rec.has('DARKAOE') || rec.has('DARKNOTE') || rec.has(pinFar.id), false);
+
+  // A GM dragging a template out of sight removes it; into sight adds it.
+  const out = nextEvent(alice.socket, 'measure:template:removed', (t) => t.id === lit.id);
+  await ok(request(gm, 'measure:template:update', { id: lit.id, x: 700, y: 700 }));
+  await out;
+  const back = nextEvent(alice.socket, 'measure:template:added', (t) => t.id === lit.id);
+  await ok(request(gm, 'measure:template:update', { id: lit.id, x: 120, y: 600 }));
+  await back;
+
+  // A reconnect (fresh snapshots) agrees: nothing behind the closed door or in the dark.
+  const s2 = await client();
+  await request(s2, 'room:join', { code: room.code, name: 'P0', key: alice.key });
+  const rec2 = record(s2);
+  await request(s2, 'room:sync');
+  await wait(100);
+  const tpl = rec2.log.find((e) => e.event === 'measure:state').data.templates.map((t) => t.id);
+  assert.ok(tpl.includes(lit.id) && !tpl.includes(door.id) && !tpl.includes(far.id));
+  const notes = rec2.log.find((e) => e.event === 'draw:state').data.drawings.map((d) => d.text);
+  assert.ok(notes.includes('DOORNOTE') && notes.includes('LITNOTE') && !notes.includes('DARKNOTE'));
+  assert.equal(rec2.has('DARKAOE') || rec2.has(pinFar.id), false);
+});
+
+test('a moving vision source re-checks GM templates, drawings and pins in batches (QA O11)', async () => {
+  const { gm, map, doorId, players: [alice] } = await setup();
+  const hero = await addToken(alice.socket, { name: 'Hero', x: 105, y: 245 });
+  const far = (await ok(request(gm, 'measure:template:add', { shape: 'sphere', x: 900, y: 900, size: 10, label: 'EASTAOE' }))).template;
+  await ok(request(gm, 'draw:add', { drawings: [{ kind: 'text', size: 20, text: 'EASTNOTE', pts: [880, 880] }] }));
+  const entry = (await ok(request(gm, 'journal:create', { title: 'East', body: 'x', vis: 'all' }))).entry;
+  const pin = (await ok(request(gm, 'journal:pin:add', { entryId: entry.id, x: 950, y: 950 }))).pin;
+  await ok(request(gm, 'lighting:door', { mapId: map.id, id: doorId, state: 'open' }));
+  await wait(200);
+  const rec = record(alice.socket);
+  assert.equal(rec.has('EASTAOE') || rec.has('EASTNOTE') || rec.has(pin.id), false, 'not in sight yet');
+
+  // Walk through the doorway in small steps (like a drag): everything east arrives, once each.
+  const tpl = nextEvent(alice.socket, 'measure:template:added', (t) => t.id === far.id);
+  const note = nextEvent(alice.socket, 'draw:added', (d) => d.drawings.some((x) => x.text === 'EASTNOTE'));
+  const pinned = nextEvent(alice.socket, 'journal:pin:upsert', (d) => d.pins.some((p) => p.id === pin.id));
+  for (let x = 125; x <= 465; x += 20) await ok(request(alice.socket, 'token:move', { id: hero.id, x, y: 245 }));
+  await Promise.all([tpl, note, pinned]);
+  await wait(200);
+  assert.equal(rec.log.filter((e) => e.event === 'measure:template:added' && e.data.id === far.id).length, 1, 'batched: added once');
+  assert.equal(rec.log.filter((e) => e.event === 'measure:state').length, 0, 'diffs, not full re-sends');
+
+  // Walking back out and closing the door: the live template goes; drawing and pin stay explored.
+  const gone = nextEvent(alice.socket, 'measure:template:removed', (t) => t.id === far.id);
+  for (let x = 445; x >= 105; x -= 20) await ok(request(alice.socket, 'token:move', { id: hero.id, x, y: 245 }));
+  await ok(request(gm, 'lighting:door', { mapId: map.id, id: doorId, state: 'closed' }));
+  await gone;
+  await wait(200);
+  assert.equal(rec.log.some((e) => e.event === 'draw:removed' || e.event === 'journal:pin:removed'), false);
+});

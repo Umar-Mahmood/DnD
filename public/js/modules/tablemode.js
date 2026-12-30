@@ -435,14 +435,19 @@ function displayView(ctx) {
   });
 
   // Hot-seat: the GM's page passes its view in; local pan/zoom then stays put.
+  let hsView = null;
+  function applyHsView() {
+    board.view.scale = hsView.scale;
+    board.centerOn(hsView.x, hsView.y);
+  }
   if (hotseat) {
     window.addEventListener('message', (ev) => {
       if (ev.origin !== location.origin || ev.source !== window.parent) return;
       const d = ev.data;
       if (d?.type === 'tablemode:view' && [d.x, d.y, d.scale].every(Number.isFinite)) {
         manual = true;
-        board.view.scale = Math.min(8, Math.max(0.05, d.scale));
-        board.centerOn(d.x, d.y);
+        hsView = { x: d.x, y: d.y, scale: Math.min(8, Math.max(0.05, d.scale)) };
+        applyHsView();
       } else if (d?.type === 'tablemode:follow') {
         manual = false;
         wake(true);
@@ -450,8 +455,14 @@ function displayView(ctx) {
     });
     // Ask for the GM's view once this page can apply it (the frame's load event is too early).
     window.parent?.postMessage({ type: 'tablemode:hotseat:ready' }, location.origin);
-    board.canvas.addEventListener('pointerdown', () => (manual = true));
-    board.canvas.addEventListener('wheel', () => (manual = true), { passive: true });
+    // The maps module fits the view when the image arrives: put the GM's view back until the user pans.
+    bus.on('board:image', () => hsView && applyHsView());
+    const userMoved = () => {
+      manual = true;
+      hsView = null;
+    };
+    board.canvas.addEventListener('pointerdown', userMoved);
+    board.canvas.addEventListener('wheel', userMoved, { passive: true });
   }
 
   // -------------------------------------------------------------- report
@@ -512,8 +523,13 @@ function gmControls(ctx) {
     renderLink();
   });
 
-  // Register the panel: its own tab in the "Table" group (side-panel navigation).
-  ui.tab('tablemode', { label: 'Table display', order: 35, icon: '♜', group: 'table' });
+  // Register the panel: its own tab in the "Table" section of the side-panel navigation
+  // (core/nav-logic.js: unlisted tabs pass group/keywords/roles themselves).
+  ui.tab('tablemode', {
+    label: 'Table display', order: 35, group: 'table', roles: ['gm'],
+    keywords: 'tv projector physical table in person minis miniatures hot-seat display screen calibrate rotate',
+  });
+  ui.command?.({ id: 'tablemode-hotseat', label: 'Hot-seat: show the party’s view on this screen', keywords: 'hide gm stuff table display tv', roles: ['gm'], context: 'Table display', run: () => toggleHotseat() });
   const linkBody = ui.section('tablemode', { id: 'tablemode-link', order: 10, title: 'Table display (TV / projector)' });
   const linkInfo = el('p', { class: 'hint' });
   const copyBtn = el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Copy display link' });

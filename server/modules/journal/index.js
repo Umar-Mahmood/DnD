@@ -17,8 +17,9 @@
 // results, backlinks and map pins are all filtered per player through
 // `canView`. Players never learn who else an entry is shared with. A player
 // who loses access gets `journal:removed`. Pins are also filtered by scene
-// (`services.maps.viewOf`) and by fog (`services.fog.isRevealed`); the owner
-// of a pin always sees it.
+// (`services.maps.viewOf`) and by fog + vision (`services.visibility`: revealed,
+// and in sight or explored on scenes with vision, QA O11); the owner of a pin
+// always sees it.
 //
 // Editing is last-write-wins per field (title, body, folder, tags) with a
 // revision per field: an update carries the revision it was based on, and a
@@ -322,8 +323,8 @@ export function register({ db, rooms, services, events, validate, UserError, log
     const e = all(code).get(pin.entryId);
     if (!canView(e, p)) return false;
     if (isGM(p) || pin.ownerId === p.id) return true;
-    const fog = services.fog;
-    return !fog?.isRevealed || fog.isRevealed(code, pin.mapId, pin.x, pin.y);
+    const vis = services.visibility;
+    return !vis || vis.pointVisibleTo(code, pin.mapId, p, { x: pin.x, y: pin.y }, { memory: true });
   }
 
   function pinView(code, pin, p) {
@@ -570,7 +571,10 @@ export function register({ db, rooms, services, events, validate, UserError, log
   });
 
   // --------------------------------------------------------- domain events
-  events.on('fog:changed', ({ roomCode }) => scheduleRefresh(roomCode));
+  // Fog edits and vision changes (every step of a token drag): batched by scheduleRefresh.
+  events.on('visibility:changed', ({ roomCode, mapId }) => {
+    if (pinState(roomCode).pins.some((p) => !mapId || p.mapId === mapId)) scheduleRefresh(roomCode);
+  });
   events.on('map:views', ({ roomCode }) => scheduleRefresh(roomCode)); // GMs' previews are not re-synced
 
   events.on('map:removed', ({ roomCode, mapId }) => {

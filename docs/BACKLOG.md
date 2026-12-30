@@ -41,7 +41,7 @@ The table is deep on GM tools now; the weakest links are **first impressions** (
 ## Refresh 3 (2026-12-30): from breadth to depth
 
 **Shipped since refresh 2:** 45 features (every row marked done), including F-031 combat automation, F-045/F-060 vision, F-046 spectator, F-047 scheduling, F-050 combat log, F-051 packs, F-053 PWA, F-055 cinematic, F-057 dungeon generator, F-059 Discord and F-061 room security. **Corrections:** darkvision and scene light shipped with F-045, so F-021 now covers placed light sources only. Single-owner tokens have been enforced on the server since the foundation, so F-024 shrinks to multi-owner plus a "move all" toggle. GM kick and ban shipped in F-061, so F-027 now covers avatars and "is typing" only.
-**In progress:** F-062 UX navigation overhaul (QA sweep #2 UX verdict), F-063 Sheets v3 (SRD spells, builder wizard, level-up; F-033 rests is part of it), F-064 lighting perf + vision-aware filtering (QA P1, O11) and F-058 table mode.
+**In progress:** F-062 UX navigation overhaul (QA sweep #2 UX verdict), F-063 Sheets v3 (SRD spells, builder wizard, level-up; F-033 rests is part of it), F-064 lighting perf + vision-aware filtering (QA P1, O11). F-058 table mode is done.
 
 **Thesis.** On breadth we now beat Roll20 and cover more than Owlbear. To be the best D&D site on the internet, the next round is about **depth and quality**:
 1. **Reachable and stays up:** a copy-paste public deployment, then proof under load (F-065, F-066).
@@ -72,7 +72,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 2 | F-063 | Sheets v3: SRD spells, character builder, level-up | L | `sheets` + `spells` | F-008, F-031 | in-progress |
 | 3 | F-064 | Lighting perf & vision-aware filtering (QA P1, O11) | M | `lighting` + `visibility` | F-045, F-060 | in-progress |
 | 4 | F-033 | Rests & resource tracking | S | `resources` | F-008 | in-progress |
-| 5 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | in-progress |
+| 5 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | done |
 | 6 | F-065 | Self-hosting & public deployment kit | M | `deploy` | F-042, F-036 | todo |
 | 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | todo |
 | 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | todo |
@@ -458,12 +458,12 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **AC:** Parameters: size, room count, corridor style, theme (crypt, cave, ruin), seed; generates a scene with a rendered map image (client canvas, original tiles), grid matched, fog fully on, walls and doors (when F-045 exists), numbered room keys as GM journal entries, and optional F-048 dressing/treasure and SRD encounter suggestions by party level (F-016). Same seed → same dungeon. Export PNG.
 **Deps:** F-009; uses F-045, F-016, F-048 when present.
 
-### F-058 Physical table mode — M — `tablemode` — in-progress
+### F-058 Physical table mode — M — `tablemode` — done
 **Why:** Promoted from the ideas pipeline. Many groups play in person with a TV laid flat; no VTT targets them well. A second, huge market.
 **AC:** "Table display" URL: map only, rotated to fit, fixed scale so 1 inch = 1 grid square (calibrate with an on-screen ruler), large touch targets; players join on phones as controllers (their sheets, dice, token move via a minimap); GM controls from a laptop or tablet; minis-friendly: optional hide-tokens mode when physical miniatures are used.
 **Deps:** F-015, F-046 (shares the UI-less view).
 
-**Refresh 3:** in progress.
+**Refresh 3:** done (2026-12-30). The display is a spectator link (`/tabledisplay.html#watch=…`); real-world scale from the GM's screen diagonal or a credit-card match on the TV; rotation 0/90/180/270; turn banner + dice per table side, mirrored initiative; GM camera (party / active turn / fixed area / whole map) with the TV's footprint on the GM map; minis mode hides party or all token discs; hot-seat view on the GM device. Phones use the normal mobile table (token move is direct drag there, not a minimap).
 ### F-059 Discord & webhook integration — S — `webhooks` — done
 **Why:** Promoted from the ideas pipeline in its cheapest form. Most groups live in Discord; posting invites, session reminders and public rolls there pulls players back in.
 **AC:** GM pastes a Discord (or generic) webhook URL (validated, stored server-side, never sent to players); choose events: session reminders (F-047), public rolls, session start/end, recap posts; rate limited and batched; SSRF-safe (https only, Discord host allow-list for the Discord preset, no private IPs). No bot hosting.

@@ -5,7 +5,10 @@ const log = createLogger();
 const port = Number.parseInt(process.env.PORT ?? '3000', 10);
 const dataDir = process.env.DATA_DIR || undefined;
 
-const instance = await startServer({ port, host: process.env.HOST, dataDir, log });
+// Which reverse-proxy hops may set X-Forwarded-For (see core/clientip.js and docs/ENV.md).
+const trustProxy = process.env.TRUST_PROXY;
+
+const instance = await startServer({ port, host: process.env.HOST, dataDir, log, trustProxy });
 log.info(`[dnd] modules: ${instance.modules.loaded.join(', ') || '(none)'}`);
 if (instance.modules.failed.length) log.warn(`[dnd] FAILED modules: ${instance.modules.failed.map((f) => f.name).join(', ')}`);
 log.info(`[dnd] table ready at ${instance.url}`, { port: instance.port });
