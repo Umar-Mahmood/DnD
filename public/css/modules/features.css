@@ -1,0 +1,29 @@
+/* SRD class features (F-068): sheet box, token menu, combat card buttons, chat card. */
+.ft-box .ft-list,
+.ft-pop .ft-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.ft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.25rem 0; border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.08)); }
+.ft-row:last-child { border-bottom: 0; }
+.ft-name { font-weight: 600; }
+.ft-meta { font-size: 0.8rem; opacity: 0.8; flex: 1 1 8rem; }
+.ft-row.is-spent .ft-name { opacity: 0.6; }
+.ft-row.ft-passive .ft-name { font-weight: 500; }
+.ft-hint { font-size: 0.78rem; }
+.ft-form { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; width: 100%; }
+.ft-num { width: 4.2rem; }
+.ft-select { max-width: 14rem; }
+.ft-mini { font-size: 0.8rem; display: inline-flex; align-items: center; gap: 0.2rem; }
+.ft-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.4rem; }
+.ft-chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.8rem; background: rgba(201, 162, 39, 0.18); border: 1px solid rgba(201, 162, 39, 0.45); }
+.ft-chip.is-rage { background: rgba(200, 50, 40, 0.22); border-color: rgba(220, 80, 60, 0.6); }
+.ft-config { border: 1px solid var(--line, rgba(255, 255, 255, 0.12)); border-radius: 0.4rem; padding: 0.3rem 0.5rem; margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+.ft-config legend { font-size: 0.82rem; font-weight: 600; padding: 0 0.25rem; }
+.ft-check { font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.2rem; }
+.ft-check input { width: 1rem; height: 1rem; }
+.ft-box.readonly button, .ft-box.readonly select, .ft-box.readonly input { display: none; }
+.ft-pop { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.12)); }
+.ft-pop-title { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.75; margin-bottom: 0.2rem; }
+.cc-row-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.25rem; }
+.ft-hit, .ft-smite { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.feature-card .fc-head { display: flex; gap: 0.4rem; align-items: center; font-weight: 600; }
+.feature-card .fc-line, .feature-card .fc-roll, .feature-card .fc-sub { font-size: 0.88rem; margin-top: 0.15rem; }
+.sh-spell-perclass { display: block; font-size: 0.8rem; opacity: 0.85; flex-basis: 100%; }

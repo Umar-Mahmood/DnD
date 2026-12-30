@@ -990,9 +990,28 @@ export function init(ctx) {
         resolve
       ),
       t.damage ? el('div', { class: 'cc-damage', title: dieTitle(t.damage) }, el('strong', { text: String(t.damage.total) }), ` ${c.damageType || 'damage'}${t.crit ? ' (crit dice doubled)' : t.autoCrit && t.hit === null ? ' (critical if it hits)' : ''}`) : null,
+      // F-068: class-feature dice in this damage (Rage, Hunter's Mark...) and added after the roll (Sneak Attack, Smite...).
+      t.bonus?.length || t.extra?.length
+        ? el('div', { class: 'cc-sub muted cc-bonus', text: `incl. ${[...(t.bonus ?? []), ...(t.extra ?? []).map((e) => `${e.label} ${e.total}${e.type ? ` ${e.type}` : ''}`)].join(', ')}` })
+        : null,
       whyLine(c, t),
-      applyControls(msg, t)
+      applyControls(msg, t),
+      rowActions(msg, t)
     );
+  }
+
+  /** F-068: buttons other modules add to an attack row: ctx.state.combatRowActions = [(message, target) => Node | null]. */
+  function rowActions(msg, t) {
+    const nodes = [];
+    for (const fn of ctx.state.combatRowActions ?? []) {
+      try {
+        const n = fn(msg, t);
+        if (n) nodes.push(n);
+      } catch (err) {
+        console.error('[combat] row action failed', err);
+      }
+    }
+    return nodes.length ? el('div', { class: 'cc-row-actions' }, nodes) : null;
   }
 
   function saveRow(msg, t) {
@@ -1073,6 +1092,7 @@ export function init(ctx) {
 
   ctx.state.chatCards ??= {};
   ctx.state.chatCards.combat = renderCard;
+  ctx.state.combatTargets = () => [...myTargets()]; // F-068: read-only, the ids I target
 
   renderAreaOptions();
   renderPanel();

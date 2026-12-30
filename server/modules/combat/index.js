@@ -710,6 +710,8 @@ export function register({ rooms, services, events, validate, UserError }) {
       source: { tokenId: attacker.id, name: attacker.name, ownerId: attacker.ownerId ?? null, seen: seenBy(code, attacker) },
       targets: rows,
       weapon: { id: attack.id ?? null, kind: attack.kind ?? 'custom', range: attack.range ?? '', reach: attack.reach ?? null, name: attack.name }, // F-068 (GM view + features only)
+      // F-068: attacks made with a bonus action (Flurry of Blows, Martial Arts) are not the Attack action.
+      ...(data.economy === 'bonus' ? { economy: 'bonus' } : {}),
     };
     const res = postCard(code, player, card, `Attack: ${attack.name}`);
     const msg = autoApply(code, player, res.messageId);
@@ -1203,6 +1205,11 @@ export function register({ rooms, services, events, validate, UserError }) {
       return !!view?.card.targets.some((x) => x.tokenId === tokenId);
     },
     distanceFt: (code, a, b) => distanceFt(code, a, b),
+    /** F-022 macros (@target.ac): does `player` know this token's AC? (the card rule, fail closed) */
+    knowsAc: (code, tokenId, player) => {
+      const token = tokensState(code)[tokenId];
+      return !!token && !!player && canSee(code, token, player) && knowsAc(code, token, player);
+    },
     settings,
     concentration: (code) => structuredClone(state(code).concentration),
     targetsOf: (code, playerId) => structuredClone(roomTargets(code).get(playerId) ?? null),

@@ -66,13 +66,10 @@ export function init(ctx) {
   const host = board.canvas?.parentElement ?? document.getElementById('board') ?? document.body;
   const hud = el('section', { class: 'th-hud', 'data-no-board-keys': '', role: 'region', 'aria-label': 'Your turn', hidden: true });
   const pill = el('div', { class: 'th-pill', 'data-no-board-keys': '', role: 'status', hidden: true });
-  const oaBox = el('div', { class: 'th-oa', 'data-no-board-keys': '', role: 'alertdialog', 'aria-live': 'assertive', 'aria-label': 'Opportunity attack', hidden: true });
-  const live = el('div', { class: 'th-sr', 'aria-live': 'polite', role: 'status' });
-  host.append(hud, pill, oaBox, live);
-  const announce = (text) => {
-    live.textContent = '';
-    setTimeout(() => (live.textContent = text), 30);
-  };
+  const oaBox = el('div', { class: 'th-oa', 'data-no-board-keys': '', role: 'alertdialog', 'aria-label': 'Opportunity attack', hidden: true });
+  host.append(hud, pill, oaBox);
+  // Screen readers: the shared live regions of the a11y module (ctx.ui.announce), never our own.
+  const announce = (text, opts) => ctx.ui.announce?.(text, opts);
 
   // ---------------------------------------------------------------- sound & notification
   function turnAlert(t) {
@@ -197,7 +194,7 @@ export function init(ctx) {
   function group(title, ...kids) {
     const list = kids.flat().filter(Boolean);
     if (!list.length) return null;
-    return el('div', { class: 'th-group' }, el('h4', { class: 'th-group-title', text: title }), el('div', { class: 'th-chips' }, list));
+    return el('div', { class: 'th-group' }, el('h3', { class: 'th-group-title', text: title }), el('div', { class: 'th-chips' }, list));
   }
 
   function render() {
@@ -224,7 +221,7 @@ export function init(ctx) {
       'header',
       { class: 'th-head' },
       avatar(t),
-      el('div', { class: 'th-title' }, el('div', { class: 'th-eyebrow', text: `${t.npc ? 'NPC turn' : 'Your turn'} · Round ${t.round}` }), el('div', { class: 'th-name', text: t.name })),
+      el('div', { class: 'th-title' }, el('div', { class: 'th-eyebrow', text: `${t.npc ? 'NPC turn' : 'Your turn'} · Round ${t.round}` }), el('h2', { class: 'th-name', text: t.name })),
       el('button', {
         type: 'button',
         class: 'btn btn-ghost btn-sm th-collapse',
@@ -555,7 +552,7 @@ export function init(ctx) {
   socket.on('turnhelper:oa', (p) => {
     if (!p?.id) return;
     prompts.set(p.id, p);
-    announce(`Opportunity attack: ${p.targetName} is leaving ${p.reactorName}’s reach`);
+    announce(`Opportunity attack: ${p.targetName} is leaving ${p.reactorName}’s reach`, { urgent: true });
     if (prefs.vibrate) navigator.vibrate?.(80);
     renderOa();
   });
@@ -573,7 +570,8 @@ export function init(ctx) {
       if (!before || before.startedAt !== t.startedAt) {
         if (!t.npc) turnAlert(t);
         const blocked = t.reminders.find((r) => r.kind === 'block');
-        announce(`${t.npc ? `${t.name}’s turn` : `Your turn: ${t.name}`}. ${t.budget > 0 ? `${feet(t.budget)} of movement.` : 'No movement.'}${blocked ? ` ${blocked.text}` : ''}`);
+        // "Your turn" through ctx.ui.announce (assertive for my own turn), with what the HUD adds.
+        announce(`${t.npc ? `${t.name}’s turn` : `Your turn: ${t.name}`}. ${t.budget > 0 ? `${feet(t.budget)} of movement.` : 'No movement.'}${blocked ? ` ${blocked.text}` : ''}`, { urgent: !t.npc });
         if (prefs.collapsed && !t.npc) {
           prefs.collapsed = false; // a new turn opens the card again
           savePrefs();

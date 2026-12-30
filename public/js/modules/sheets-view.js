@@ -723,11 +723,26 @@ export function createSheetView(ctx, api) {
     );
   }
 
+  // F-068: boxes from other modules (class features): ctx.state.sheetPanels = [{ id, render(view) -> { node, refresh() } | null }].
+  // `view` = { sheetId(), data(), editable(), x() }; refresh() runs with every sheet refresh.
+  const panels = [];
+  for (const p of ctx.state.sheetPanels ?? []) {
+    let made = null;
+    try {
+      made = p.render({ sheetId: () => api.doc().id, data, editable, x: () => x });
+    } catch (err) {
+      console.error(`[sheets] panel ${p.id} failed`, err);
+    }
+    if (!made?.node) continue;
+    bind(made.node, () => made.refresh?.());
+    panels.push(made.node);
+  }
+
   const mainTab = el(
     'div',
     { class: 'sh-main' },
     el('div', { class: 'sh-col sh-col-left' }, abilities, saves),
-    el('div', { class: 'sh-col sh-col-mid' }, stats, hp, el('div', { class: 'sh-pair' }, hitDice, death), resourcesBox(), conditions, attacks),
+    el('div', { class: 'sh-col sh-col-mid' }, stats, hp, el('div', { class: 'sh-pair' }, hitDice, death), resourcesBox(), ...panels, conditions, attacks),
     el('div', { class: 'sh-col sh-col-right' }, skills)
   );
 
@@ -747,6 +762,19 @@ export function createSheetView(ctx, api) {
       el('span', { class: 'sh-stat-label', text: 'Spellcasting ability' })
     ),
     stat('Spell save DC', live(() => x.spellDC ?? '—', 'span', 'sh-stat-value')),
+    // F-068: multiclass casters use each class's own ability for that class's spells.
+    (() => {
+      const line = live(
+        () =>
+          Object.keys(x.spellByClass ?? {}).length >= 2
+            ? Object.entries(x.spellByClass).map(([c, s]) => `${c} (${s.ability.toUpperCase()}): DC ${s.dc}, ${fmtMod(s.attack)}`).join(' · ')
+            : '',
+        'span',
+        'sh-spell-perclass'
+      );
+      bind(line, () => (line.hidden = !line.textContent));
+      return line;
+    })(),
     stat('Spell attack', rollBtn(() => (x.spellAttack === null ? '—' : fmtMod(x.spellAttack)), { kind: 'spellattack' }, { cls: 'sh-stat-roll', label: 'Spell attack roll' })),
     (() => {
       const b = el('button', {

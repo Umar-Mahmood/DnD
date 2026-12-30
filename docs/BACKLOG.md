@@ -77,7 +77,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | done |
 | 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | done |
 | 9 | F-066 | Load & soak testing: 100 concurrent rooms | M | `loadtest` | F-064, F-065 | todo |
-| 10 | F-070 | "My turn" helper for players | M | `turnhelper` | F-002, F-031, F-063 | todo |
+| 10 | F-070 | "My turn" helper for players | M | `turnhelper` | F-002, F-031, F-063 | done |
 | 11 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
 | 12 | F-052 | Internationalisation (i18n) | M | `i18n` | F-062 | todo |
 | 13 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | done |
@@ -94,7 +94,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 24 | F-038 | Safety tools & moderation | S | `safety` | foundation | todo |
 | 25 | F-076 | Dice stats & "dice goblin" awards | S | `dicestats` | F-006 | todo |
 | 26 | F-077 | Initiative variants & legendary actions | S | `initiative` | F-002, F-011 | todo |
-| 27 | F-073 | Overland travel & hexcrawl | M | `travel` | F-035 (+F-072, F-037) | todo |
+| 27 | F-073 | Overland travel & hexcrawl | M | `travel` | F-035 (+F-072, F-037) | done |
 | 28 | F-032 | Token auras & vision radius | S | `auras` | foundation | todo |
 | 29 | F-034 | Session log export & recap | S | `logexport` | foundation | todo |
 | 30 | F-075 | Community pack gallery | L | `gallery` | F-051, F-013, F-038 | todo |
@@ -540,7 +540,7 @@ Buttons on the sheet and in F-070. Effects resolve through `services.combat` (no
 - **Behaviour:** fires once, always or N times. Shown to players or GM-only. Hidden regions never reach players (leak test). Firings go to the combat log. Backup contributor. Loop guard (chain depth ≤5, rate limited).
 **Deps:** F-022, F-031, F-045.
 
-### F-070 "My turn" helper for players — M — `turnhelper` — todo
+### F-070 "My turn" helper for players — M — `turnhelper` — done
 **Why:** Players are the slow part of combat, and new players freeze. QA UX verdict #4: combat needs too many steps.
 **AC:**
 - **Turn start:** a soft chime and vibration (phones, opt-out), and a docked turn card.
@@ -574,7 +574,7 @@ Search over the F-028 rules data. Layouts are saved per GM. SRD attribution.
 - **Elsewhere:** a date chip in the top bar, an optional "new day" webhook post, a backup contributor.
 **Deps:** F-017; pairs with F-073, F-034.
 
-### F-073 Overland travel & hexcrawl — M — `travel` — todo
+### F-073 Overland travel & hexcrawl — M — `travel` — done
 **Why:** Exploration is a third of D&D and the pillar VTTs support least. Promotes ideas-pipeline #7.
 **AC:**
 - **Map:** works on a hex map (F-035) or any map. A party marker and route drawing with distance.

@@ -424,7 +424,8 @@ test('travel advances the in-world calendar; rations come out of the party stash
   const gv = (await ok(t.gm, 'travel:get')).travel;
   assert.equal(gv.prompts.length, 0, 'encounters and navigation off');
   assert.ok(gv.parties[0].day.weather, 'weather picked for the day');
-  assert.ok(srv.services.weather.get(t.code, mapId), 'and applied to the scene');
+  const w = gv.parties[0].day.weather;
+  assert.ok(w === 'clear' || srv.services.weather.get(t.code, mapId)?.preset === w, 'and applied to the scene');
   await ok(t.gm, 'travel:camp', { mapId, partyId: party.id, hot: false });
   const rations = srv.services.partyinv.state(t.code).items.find((i) => i.srd === 'rations-1-day');
   assert.equal(rations.qty, 2, '3 characters ate 3 rations');
@@ -489,4 +490,24 @@ test('square grids work; gridless scenes are refused; deleting a scene drops its
   await ok(t.gm, 'map:remove', { id: mapId });
   await sleep(20);
   assert.equal(srv.rooms.getState(t.code, 'travel').scenes[mapId], undefined);
+});
+
+test('random encounter "Roll now" generates monsters from the terrain environment (GM only)', async () => {
+  const t = await table('Ambush');
+  const mapId = t.map.id;
+  const party = (await ok(t.gm, 'travel:scene', { mapId, enabled: true, fogSync: false })).travel.parties[0];
+  await ok(t.gm, 'travel:paint', { mapId, cells: ['0,0', '1,0', '2,0', '3,0'], terrain: 'forest' });
+  await ok(t.gm, 'travel:settings', { navigation: false, weather: false, terrains: { forest: { chance: 100 } } });
+  await ok(t.gm, 'encounter:party', { members: [{ name: 'A', level: 3 }, { name: 'B', level: 3 }] });
+  await ok(t.gm, 'travel:party:save', { mapId, id: party.id, at: '0,0' });
+  await ok(t.gm, 'travel:move', { mapId, partyId: party.id, to: '3,0' });
+  const pr = (await ok(t.gm, 'travel:get')).travel.prompts.find((p) => p.kind === 'encounter');
+  assert.equal(pr.chance, 100);
+  const res = await ok(t.gm, 'travel:prompt', { id: pr.id, action: 'roll' });
+  assert.equal(res.hit, true);
+  assert.ok(res.groups.length >= 1 && res.groups.every((g) => g.count >= 1 && g.name));
+  const names = res.groups.map((g) => g.name);
+  await sleep(30);
+  const seen = JSON.stringify(t.p1.seen);
+  for (const n of names) assert.equal(seen.includes(`× ${n}`), false, 'encounter results stay with the GM');
 });

@@ -1,0 +1,40 @@
+/* Overland travel & hexcrawl (F-073): World → Travel. */
+.travel .tv-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin: 4px 0; }
+.travel .tv-small { font-size: 0.78rem; margin: 2px 0; }
+.travel .tv-sub { font-size: 0.8rem; margin: 10px 0 4px; color: var(--text-dim); }
+.travel .tv-time { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.travel .tv-date { font-family: var(--font-display); color: var(--gold-hi); }
+.travel .tv-tag { font-size: 0.7rem; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); }
+.travel .tv-night { color: #9fb3e6; }
+.travel .tv-warn { color: #f0a35e; }
+.travel .tv-party { border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: 8px; padding: 6px 9px; margin: 6px 0; background: var(--panel-2); }
+.travel .tv-party-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.travel .tv-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin: 3px 0; }
+.travel .tv-bar span { display: block; height: 100%; background: var(--gold); }
+.travel .tv-bar.tv-over span { background: #e06a4f; }
+.travel .tv-num { width: 5.5em; }
+.travel .tv-color { width: 3em; padding: 0; height: 2em; }
+.travel .tv-field { display: grid; gap: 2px; font-size: 0.75rem; color: var(--text-dim); }
+.travel .tv-check { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; cursor: pointer; margin: 3px 0; }
+.travel .tv-check input { width: 16px; height: 16px; margin: 0; }
+.travel .tv-fieldset { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin: 4px 0; }
+.travel .tv-fieldset legend { font-size: 0.75rem; color: var(--text-dim); }
+.travel .tv-details summary { cursor: pointer; font-size: 0.8rem; color: var(--text-dim); margin: 4px 0; }
+.travel .tv-terrains { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 4px; margin: 4px 0; }
+.travel .tv-terrain { display: flex; align-items: center; gap: 6px; font: inherit; font-size: 0.75rem; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; text-align: left; }
+.travel .tv-terrain.on { border-color: var(--gold-hi); background: rgba(243, 215, 122, 0.12); }
+.travel .tv-swatch { flex: none; width: 1.4rem; height: 1.4rem; border-radius: 4px; display: inline-grid; place-items: center; color: #1b1b1b; font-size: 0.85rem; }
+.travel .tv-prompts, .travel .tv-log, .travel .tv-events { list-style: none; padding: 0; margin: 0; }
+.travel .tv-prompt { border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; margin: 4px 0; font-size: 0.8rem; }
+.travel .tv-prompt.tv-encounter { border-color: #c0573f; }
+.travel .tv-prompt.tv-forced, .travel .tv-prompt.tv-water { border-color: #d6a04c; }
+.travel .tv-log > li { border-top: 1px solid var(--line); padding: 4px 0; font-size: 0.8rem; }
+.travel .tv-events li { font-size: 0.75rem; color: var(--text-dim); padding-left: 10px; }
+.travel .tv-gmonly { font-style: italic; }
+.travel .tv-item { align-items: center; font-size: 0.8rem; }
+.travel .tv-grow { flex: 1; min-width: 8em; }
+.travel .tv-table { width: 100%; border-collapse: collapse; font-size: 0.75rem; margin: 6px 0; }
+.travel .tv-table th, .travel .tv-table td { padding: 2px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+.travel .tv-table .tv-num { width: 4em; }
+.travel textarea { width: 100%; }
+body.tv-tool-on #board { cursor: crosshair; }

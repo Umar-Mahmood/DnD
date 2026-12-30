@@ -90,6 +90,7 @@ import {
   preserveLifePool,
 } from '../../../public/js/modules/features-rules.js';
 import { abilityMod } from '../../../public/js/modules/sheets-rules.js';
+import { featureAction } from '../../../public/js/modules/turnhelper-logic.js';
 import { classifyAttack, canAct, condSet } from '../../../public/js/modules/conditions-rules.js';
 
 export const order = 168; // after sheets, sheetlink (130), combat (160), spells (165); services looked up lazily
@@ -280,11 +281,51 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     if (!able.actions) throw new UserError(`${sheet.data.name || 'This character'} can’t act right now (${able.reasons.join(', ')})`);
   }
 
-  /** F-070 action economy, when the turn helper is there (it may refuse: nothing is spent then). */
-  function economy(code, sheet, token, f, effect = null) {
-    const th = services.turnhelper;
-    if (!th?.featureUsed || !f || f.slot === 'passive') return;
-    th.featureUsed(code, { tokenId: token?.id ?? null, sheetId: sheet.id, feature: f.id, slot: f.slot, effect });
+  /**
+   * F-070 action economy. When the turn helper runs and it is this token's turn (or, for a
+   * reaction, the token is in the initiative order), the use is marked there first:
+   * turnhelper:feature for the class actions it knows (it also spends their resource and
+   * applies Dodge / Dash / Action Surge), turnhelper:use for any other action / bonus
+   * action / reaction. Its refusals (slot already used) stop the feature before anything is
+   * spent here. Outside its turn, or without the turn helper, nothing is marked.
+   * -> true when the turn helper spent the feature's resource (the caller must not spend it again).
+   */
+  // The turn helper's ids for our features (the same resource, slot and cost).
+  const TH_IDS = { 'flurry-of-blows': 'flurry', 'turn-undead': 'channel-divinity', 'turn-the-unholy': 'channel-divinity', 'sacred-weapon': 'channel-divinity', 'preserve-life': 'channel-divinity' };
+  /**
+   * Marks the action economy in the turn helper (F-070) when it runs and this is the token's turn
+   * (reactions: any combatant). Class actions it knows go through turnhelper:feature, which also
+   * spends the use: returns true then, and the caller must not spend it again. Cunning Action goes
+   * through turnhelper:act (Disengage stops opportunity-attack prompts; Hide rolls Stealth there):
+   * returns 'acted'. Refusals (no bonus action left...) throw before anything is spent.
+   */
+  async function economy(ctx, effect = null) {
+    const { code, room, player, token, f } = ctx;
+    if (!f || !['action', 'bonus', 'reaction', 'free'].includes(f.slot) || !token || !services.turnhelper?.state || !rooms.hasHandler('turnhelper:use')) return false;
+    const th = services.turnhelper.state(code);
+    const init = initiative(code);
+    const myTurn = !!init?.active && th?.turn?.tokenId === token.id;
+    const combatant = !!init?.active && (init.entries ?? []).some((e) => e.tokenId === token.id);
+    if (!(f.slot === 'reaction' ? combatant : myTurn)) return false;
+    if (f.id === 'cunning-action' && rooms.hasHandler('turnhelper:act')) {
+      await rooms.invoke('turnhelper:act', room, player, { tokenId: token.id, action: effect, bonus: true });
+      return 'acted';
+    }
+    const thId = TH_IDS[f.id] ?? f.id;
+    const known = featureAction(thId);
+    const tracked = !known?.cost || !!resourceOf(ctx.sheet.data, known.key); // level-20 rage has no tracker
+    if (known && tracked && known.slot === f.slot && known.key === f.resource && known.cost === (f.cost ?? 0) && (known.effect ?? null) === effect) {
+      await rooms.invoke('turnhelper:feature', room, player, { tokenId: token.id, id: thId });
+      return !!known.cost;
+    }
+    if (f.slot === 'free') return false; // nothing to mark
+    await rooms.invoke('turnhelper:use', room, player, { tokenId: token.id, slot: f.slot, used: true });
+    return false;
+  }
+  /** economy(), then spend `ops` unless the turn helper already spent the resource. */
+  async function spendWith(ctx, ops, effect = null, extra = []) {
+    const spent = await economy(ctx, effect);
+    update(ctx.code, ctx.sheet.id, [...(spent ? [] : ops), ...extra]);
   }
 
   const onceUsed = (code, sheetId, id) => fsOf(code, sheetId).once?.[id] === turnKey(code);
@@ -344,12 +385,11 @@ export function register({ rooms, services, events, validate, UserError, log }) 
   const typeOf = (code, token) => sheetData(code, token ? sheetOf(code, token.id) : null)?.species ?? '';
 
   // ------------------------------------------------------------- rage
-  function startRage(ctx) {
+  async function startRage(ctx) {
     const { code, room, player, sheet, lv } = ctx;
     if (raging(code, sheet.id)) return endRage(code, sheet, 'ended by choice', player);
     const ops = lv.levels.barbarian >= 20 ? [] : ruled(() => spendOps(sheet.data, 'rage', 1));
-    economy(code, sheet, ctx.token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     const frenzy = !!ctx.data.frenzy && hasFeature(sheet.data, 'frenzy', lv);
     edit(code, sheet.id, (e) => {
       e.rage = { on: true, round: round(code), at: Date.now(), frenzy, attacked: true, hurt: false, turn: turnKey(code) };
@@ -392,16 +432,16 @@ export function register({ rooms, services, events, validate, UserError, log }) 
   H.rage = startRage;
   H['rage-end'] = (ctx) => endRage(ctx.code, ctx.sheet, 'ended by choice', ctx.player);
 
-  H['reckless-attack'] = (ctx) => {
+  H['reckless-attack'] = async (ctx) => {
     const { code, sheet, player } = ctx;
-    economy(code, sheet, ctx.token, ctx.f);
+    await economy(ctx);
     edit(code, sheet.id, (e) => {
       e.reckless = { key: turnKey(code), at: Date.now() };
     });
     return { messageId: postCard(code, player, sheet, { feature: 'reckless-attack', title: 'Reckless Attack', lines: ['Advantage on melee weapon attacks using Strength this turn; attacks against them have advantage until their next turn.'] }) };
   };
 
-  H['bardic-inspiration'] = (ctx) => {
+  H['bardic-inspiration'] = async (ctx) => {
     const { code, sheet, player, lv, token } = ctx;
     const [target] = targetTokens(code, player, ctx.data.targetIds ?? (ctx.data.targetId ? [ctx.data.targetId] : undefined), token);
     if (!target) throw new UserError('Target the creature to inspire');
@@ -412,8 +452,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const held = fsOf(code, toSheet).inspiration;
     if (held && Date.now() - held.at < INSPIRATION_MS) throw new UserError(`${target.name} already has a Bardic Inspiration die`);
     const ops = ruled(() => spendOps(sheet.data, 'bardic-inspiration', 1));
-    economy(code, sheet, token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     const die = bardicDie(lv.levels.bard);
     edit(code, toSheet, (e) => {
       e.inspiration = { die, from: sheet.id, fromName: sheet.data.name.slice(0, 60), at: Date.now(), armed: false };
@@ -421,7 +460,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { messageId: postCard(code, player, sheet, { feature: 'bardic-inspiration', title: 'Bardic Inspiration', lines: [`Gives a ${die} to add to one ability check, attack roll or saving throw in the next 10 minutes.`], targets: [target] }), die };
   };
 
-  H['use-inspiration'] = (ctx) => {
+  H['use-inspiration'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const insp = fsOf(code, sheet.id).inspiration;
     if (!insp || Date.now() - insp.at > INSPIRATION_MS) throw new UserError('No Bardic Inspiration to spend');
@@ -439,11 +478,10 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { messageId: postCard(code, player, sheet, { feature: 'use-inspiration', title: 'Bardic Inspiration', lines: [`Adds ${r.total} to their roll (from ${insp.fromName}).`], rolls: [{ label: insp.die, roll: r }] }), total: r.total };
   };
 
-  H['cutting-words'] = (ctx) => {
+  H['cutting-words'] = async (ctx) => {
     const { code, sheet, player, lv } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'bardic-inspiration', 1));
-    economy(code, sheet, ctx.token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     const die = bardicDie(lv.levels.bard);
     const r = roll(`1${die}`);
     return { messageId: postCard(code, player, sheet, { feature: 'cutting-words', title: 'Cutting Words', lines: [`Subtracts ${r.total} from a creature’s attack roll, ability check or damage roll.`], rolls: [{ label: die, roll: r }] }), total: r.total };
@@ -455,7 +493,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const targets = targetTokens(code, player, ctx.data.targetIds, token);
     if (!targets.length) throw new UserError(`Target the ${needs} first`);
     for (const t of targets) inRange(code, token, t, 30, t.name);
-    economy(code, sheet, token, ctx.f);
+    await economy(ctx);
     const res = await rooms.invoke('combat:save', room, player, {
       sourceId: token?.id,
       targetIds: targets.map((t) => t.id),
@@ -466,7 +504,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     update(code, sheet.id, ops);
     return { combat: res?.messageId ?? null, messageId: postCard(code, player, sheet, { feature: ctx.f.id, title: label, lines, combat: res?.messageId ?? null }) };
   }
-  H['turn-undead'] = (ctx) => {
+  H['turn-undead'] = async (ctx) => {
     const cr = destroyUndeadCR(ctx.lv.levels.cleric);
     return turnSave(ctx, {
       resource: 'channel-divinity',
@@ -485,7 +523,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       lines: ['Each fiend or undead that can hear the paladin within 30 ft makes a Wisdom save or is turned for 1 minute (or until it takes damage).'],
     });
 
-  H['preserve-life'] = (ctx) => {
+  H['preserve-life'] = async (ctx) => {
     const { code, sheet, player, lv, token } = ctx;
     const raw = Array.isArray(ctx.data.heal) ? ctx.data.heal.slice(0, 12) : [];
     const tokens = tokensState(code);
@@ -500,13 +538,12 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     });
     const total = ruled(() => preserveLifeCheck(list, preserveLifePool(lv.levels.cleric)));
     const ops = ruled(() => spendOps(sheet.data, 'channel-divinity', 1));
-    economy(code, sheet, token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     for (const a of list) services.tokenstatus.adjust(code, a.tokenId, a.amount);
     return { messageId: postCard(code, player, sheet, { feature: 'preserve-life', title: 'Preserve Life', lines: [`Restores ${total} hit points among ${list.length} creature${list.length > 1 ? 's' : ''}.`], targets: list.map((a) => a.token) }), total };
   };
 
-  H['wild-shape'] = (ctx) => {
+  H['wild-shape'] = async (ctx) => {
     const { code, sheet, player, lv } = ctx;
     if (fsOf(code, sheet.id).wildShape) throw new UserError('Already in a beast form: revert first');
     const id = validate.cleanString(ctx.data.beastId, { max: 80, field: 'beast' });
@@ -515,14 +552,14 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const check = wildShapeCheck(lv.levels.druid, beast);
     if (!check.ok) throw new UserError(check.reason);
     const ops = ruled(() => spendOps(sheet.data, 'wild-shape', 1));
-    economy(code, sheet, ctx.token, ctx.f);
+    const spent = await economy(ctx);
     const d = sheet.data;
     const hp = Math.max(1, Math.round(Number(beast.hp) || 1));
     const ac = Math.max(0, Math.min(99, Math.round(Number(beast.ac) || 10)));
     edit(code, sheet.id, (e) => {
       e.wildShape = { beastId: beast.id ?? id, name: String(beast.name).slice(0, 60), hp, ac, prevAc: d.ac, prevTemp: d.hpTemp, at: Date.now(), hours: wildShapeLimits(lv.levels.druid).hours };
     });
-    update(code, sheet.id, [...ops, { op: 'set', path: ['hpTemp'], value: hp }, { op: 'set', path: ['ac'], value: ac }]);
+    update(code, sheet.id, [...(spent ? [] : ops), { op: 'set', path: ['hpTemp'], value: hp }, { op: 'set', path: ['ac'], value: ac }]);
     return {
       messageId: postCard(code, player, sheet, {
         feature: 'wild-shape',
@@ -542,8 +579,8 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     if (d) update(code, sheet.id, [{ op: 'set', path: ['ac'], value: ws.prevAc }, { op: 'set', path: ['hpTemp'], value: d.hpTemp <= 0 ? 0 : (ws.prevTemp ?? 0) }]);
     return { messageId: postCard(code, author ?? authorFor(code, sheet), sheet, { feature: 'wild-shape-end', title: `Reverts from ${ws.name}`, lines: [`Back in their normal form (${reason}).`] }) };
   }
-  H['wild-shape-end'] = (ctx) => {
-    economy(ctx.code, ctx.sheet, ctx.token, ctx.f);
+  H['wild-shape-end'] = async (ctx) => {
+    await economy(ctx);
     return revertShape(ctx.code, ctx.sheet, 'by choice', ctx.player);
   };
 
@@ -559,21 +596,19 @@ export function register({ rooms, services, events, validate, UserError, log }) 
   H['natural-recovery'] = (ctx) => recovery(ctx, 'druid', 'natural-recovery', 'Natural Recovery');
   H['arcane-recovery'] = (ctx) => recovery(ctx, 'wizard', 'arcane-recovery', 'Arcane Recovery');
 
-  H['second-wind'] = (ctx) => {
+  H['second-wind'] = async (ctx) => {
     const { code, sheet, player, lv } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'second-wind', 1));
-    economy(code, sheet, ctx.token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     const r = roll(secondWindHeal(lv.levels.fighter));
     const healed = heal(code, sheet, r.total);
     return { messageId: postCard(code, player, sheet, { feature: 'second-wind', title: 'Second Wind', lines: [`Regains ${healed} hit points.`], rolls: [{ label: 'Healing', roll: r }] }), healed };
   };
 
-  H['action-surge'] = (ctx) => {
+  H['action-surge'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'action-surge', 1));
-    economy(code, sheet, ctx.token, ctx.f, 'surge');
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops, 'surge');
     return { messageId: postCard(code, player, sheet, { feature: 'action-surge', title: 'Action Surge', lines: ['Takes one additional action this turn.'] }) };
   };
 
@@ -597,49 +632,47 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const targetIds = Array.isArray(ctx.data.targetIds) ? ctx.data.targetIds : undefined;
     const ids = [];
     for (let i = 0; i < count; i++) {
-      const res = await rooms.invoke('combat:attack', room, player, { attackerId: token.id, targetIds, custom, reach: 'melee', mode: ['adv', 'dis'].includes(ctx.data.mode) ? ctx.data.mode : 'normal' });
+      const res = await rooms.invoke('combat:attack', room, player, { attackerId: token.id, targetIds, custom, reach: 'melee', economy: 'bonus', mode: ['adv', 'dis'].includes(ctx.data.mode) ? ctx.data.mode : 'normal' });
       ids.push(res.messageId);
     }
     return ids;
   }
   H['martial-arts'] = async (ctx) => {
-    economy(ctx.code, ctx.sheet, ctx.token, ctx.f);
+    await economy(ctx);
     const ids = await unarmedStrikes(ctx, 1, 'Martial Arts');
     return { combat: ids };
   };
   H['flurry-of-blows'] = async (ctx) => {
     const ops = ruled(() => spendOps(ctx.sheet.data, 'ki', 1));
-    economy(ctx.code, ctx.sheet, ctx.token, ctx.f);
+    const spent = await economy(ctx);
     const ids = await unarmedStrikes(ctx, 2, 'Flurry of Blows');
-    update(ctx.code, ctx.sheet.id, ops);
+    if (!spent) update(ctx.code, ctx.sheet.id, ops);
     return { combat: ids };
   };
-  H['patient-defense'] = (ctx) => {
+  H['patient-defense'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'ki', 1));
-    economy(code, sheet, ctx.token, ctx.f, 'dodge');
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops, 'dodge');
     edit(code, sheet.id, (e) => {
       e.dodge = { key: turnKey(code), at: Date.now() };
     });
     return { messageId: postCard(code, player, sheet, { feature: 'patient-defense', title: 'Patient Defense', lines: ['Dodges: attacks against them have disadvantage and they have advantage on DEX saves until their next turn.'] }) };
   };
-  H['step-of-the-wind'] = (ctx) => {
+  H['step-of-the-wind'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const choice = ctx.data.choice === 'disengage' ? 'disengage' : 'dash';
     const ops = ruled(() => spendOps(sheet.data, 'ki', 1));
-    economy(code, sheet, ctx.token, ctx.f, choice);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops, choice);
     return { messageId: postCard(code, player, sheet, { feature: 'step-of-the-wind', title: 'Step of the Wind', lines: [`${choice === 'dash' ? 'Dashes' : 'Disengages'} as a bonus action; jump distance doubled this turn.`] }) };
   };
-  H['deflect-missiles'] = (ctx) => {
+  H['deflect-missiles'] = async (ctx) => {
     const { code, sheet, player, lv } = ctx;
-    economy(code, sheet, ctx.token, ctx.f);
+    await economy(ctx);
     const r = roll(`1d10+${Math.max(0, abilityMod(sheet.data.abilities.dex) + lv.levels.monk)}`);
     return { messageId: postCard(code, player, sheet, { feature: 'deflect-missiles', title: 'Deflect Missiles', lines: [`Reduces the ranged weapon attack’s damage by ${r.total}. At 0 they catch the missile (1 ki to throw it back).`], rolls: [{ label: 'Reduction', roll: r }] }), total: r.total };
   };
-  H['slow-fall'] = (ctx) => {
-    economy(ctx.code, ctx.sheet, ctx.token, ctx.f);
+  H['slow-fall'] = async (ctx) => {
+    await economy(ctx);
     return { messageId: postCard(ctx.code, ctx.player, ctx.sheet, { feature: 'slow-fall', title: 'Slow Fall', lines: [`Reduces falling damage by ${5 * ctx.lv.levels.monk}.`] }) };
   };
   H['stunning-strike'] = async (ctx) => {
@@ -657,15 +690,14 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { combat: res?.messageId ?? null };
   };
 
-  H['divine-sense'] = (ctx) => {
+  H['divine-sense'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'divine-sense', 1));
-    economy(code, sheet, ctx.token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     return { messageId: postCard(code, player, sheet, { feature: 'divine-sense', title: 'Divine Sense', lines: ['Knows the location of any celestial, fiend or undead within 60 ft that is not behind total cover, until the end of their next turn. (The GM points them out.)'] }) };
   };
 
-  H['lay-on-hands'] = (ctx) => {
+  H['lay-on-hands'] = async (ctx) => {
     const { code, sheet, player, token } = ctx;
     const pool = resourceOf(sheet.data, 'lay-on-hands');
     if (!pool) throw new UserError('Track the Lay on Hands pool on the sheet first');
@@ -680,8 +712,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       if (isUndead(type) || /\bconstruct\b/i.test(type)) throw new UserError(`Lay on Hands has no effect on ${target.name}`);
     }
     const ops = ruled(() => spendOps(sheet.data, 'lay-on-hands', amount));
-    economy(code, sheet, token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     const lines = [];
     const self = !target || sheetOf(code, target.id) === sheet.id;
     if (cure === 'poison') {
@@ -699,7 +730,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { messageId: postCard(code, player, sheet, { feature: 'lay-on-hands', title: 'Lay on Hands', lines, targets: target && !self ? [target] : [] }), left: pool.left - amount };
   };
 
-  H['divine-smite'] = (ctx) => {
+  H['divine-smite'] = async (ctx) => {
     const { code, player, sheet } = ctx;
     const h = hitContext(code, player, sheet, ctx.data);
     const ok = meleeHitCheck({ hit: h.t.hit, weapon: h.weapon }, 'Divine Smite');
@@ -714,11 +745,10 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { total: res.total, applied: res.applied, slotLevel: spend.level };
   };
 
-  H['sacred-weapon'] = (ctx) => {
+  H['sacred-weapon'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'channel-divinity', 1));
-    economy(code, sheet, ctx.token, ctx.f);
-    update(code, sheet.id, ops);
+    await spendWith(ctx, ops);
     const bonus = Math.max(1, abilityMod(sheet.data.abilities.cha));
     edit(code, sheet.id, (e) => {
       e.sacred = { round: round(code), at: Date.now(), bonus };
@@ -726,7 +756,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { messageId: postCard(code, player, sheet, { feature: 'sacred-weapon', title: 'Sacred Weapon', lines: [`For 1 minute: +${bonus} to weapon attack rolls; the weapon sheds bright light and counts as magical.`] }) };
   };
 
-  H['hunters-mark-move'] = (ctx) => {
+  H['hunters-mark-move'] = async (ctx) => {
     const { code, sheet, player, token } = ctx;
     const mark = fsOf(code, sheet.id).mark;
     if (!mark || !/hunter.s mark/i.test(sheet.data.concentration)) throw new UserError('You are not concentrating on Hunter’s Mark');
@@ -735,7 +765,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const old = mark.tokenId ? tokensState(code)[mark.tokenId] : null;
     const oldHp = old ? services.tokenstatus?.get?.(code, old.id) : null;
     if (old && !(oldHp && oldHp.max > 0 && oldHp.hp <= 0)) throw new UserError('Move the mark when the marked creature drops to 0 hit points');
-    economy(code, sheet, token, ctx.f);
+    await economy(ctx);
     edit(code, sheet.id, (e) => {
       e.mark = { tokenId: target.id };
     });
@@ -792,7 +822,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       },
     });
 
-  H['dark-ones-blessing'] = (ctx) => {
+  H['dark-ones-blessing'] = async (ctx) => {
     const { code, player, sheet, lv } = ctx;
     const h = hitContext(code, player, sheet, ctx.data);
     const key = `bless:${h.msg.id}:${h.t.tokenId}`;
@@ -808,7 +838,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     });
     return { messageId: postCard(code, player, sheet, { feature: 'dark-ones-blessing', title: 'Dark One’s Blessing', lines: [`Gains ${temp} temporary hit points${temp > d.hpTemp ? '' : ' (kept the higher amount they had)'}.`] }), temp };
   };
-  H['dark-ones-own-luck'] = (ctx) => {
+  H['dark-ones-own-luck'] = async (ctx) => {
     const { code, sheet, player } = ctx;
     const ops = ruled(() => spendOps(sheet.data, 'dark-ones-own-luck', 1));
     update(code, sheet.id, ops);
@@ -820,24 +850,24 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const { code, room, sheet, player } = ctx;
     const choice = ['dash', 'disengage', 'hide'].includes(ctx.data.choice) ? ctx.data.choice : null;
     if (!choice) throw new UserError('Pick Dash, Disengage or Hide');
-    economy(code, sheet, ctx.token, ctx.f, choice);
+    const acted = await economy(ctx, choice);
     const messageId = postCard(code, player, sheet, { feature: 'cunning-action', title: `Cunning Action: ${choice[0].toUpperCase()}${choice.slice(1)}`, lines: [choice === 'hide' ? 'Tries to hide (Stealth roll in chat).' : `${choice === 'dash' ? 'Dashes' : 'Disengages'} as a bonus action.`] });
     let rollRes = null;
-    if (choice === 'hide') rollRes = await rooms.invoke('sheets:roll', room, player, { id: sheet.id, kind: 'skill', key: 'stealth', visibility: ctx.data.visibility });
+    if (choice === 'hide' && acted !== 'acted') rollRes = await rooms.invoke('sheets:roll', room, player, { id: sheet.id, kind: 'skill', key: 'stealth', visibility: ctx.data.visibility });
     return { messageId, roll: rollRes?.roll ?? null };
   };
-  H['uncanny-dodge'] = (ctx) => {
-    economy(ctx.code, ctx.sheet, ctx.token, ctx.f);
+  H['uncanny-dodge'] = async (ctx) => {
+    await economy(ctx);
     return { messageId: postCard(ctx.code, ctx.player, ctx.sheet, { feature: 'uncanny-dodge', title: 'Uncanny Dodge', lines: ['Halves the damage of the attack that hit them (apply it with ½).'] }) };
   };
 
-  H['font-of-magic'] = (ctx) => {
+  H['font-of-magic'] = async (ctx) => {
     const { code, sheet, player, lv } = ctx;
     const kind = ctx.data.kind === 'toSlot' ? 'toSlot' : ctx.data.kind === 'toPoints' ? 'toPoints' : null;
     if (!kind) throw new UserError('Pick a conversion');
     const level = validate.clampInt(ctx.data.level, 1, 9, { field: 'slot level' });
     const res = ruled(() => fontOps(sheet.data, { kind, level }, lv.levels.sorcerer));
-    economy(code, sheet, ctx.token, ctx.f);
+    await economy(ctx);
     update(code, sheet.id, res.ops);
     if (res.extra) {
       edit(code, sheet.id, (e) => {
@@ -983,7 +1013,8 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       if (tSheet) {
         const ts = fsOf(code, tSheet);
         if (recklessActive(code, ts) && ts.reckless) res.reasons.push({ effect: 'adv', text: 'target attacks recklessly', about: 'target' });
-        if (dodgeActive(code, ts) && ts.dodge) res.reasons.push({ effect: 'dis', text: 'target is dodging', about: 'target' });
+        // The turn helper's own Dodge (F-070) already counts through services.combatEffectSources.
+        if (dodgeActive(code, ts) && ts.dodge && !services.turnhelper?.dodging?.(code, target.id)) res.reasons.push({ effect: 'dis', text: 'target is dodging', about: 'target' });
       }
       return res.reasons.length || res.toHit || res.damage.length || res.critRange < 20 ? res : null;
     },
@@ -1005,7 +1036,9 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const st = fsOf(code, sheetId);
     const tokConds = token ? condSet(services.tokenstatus?.get?.(code, token.id)?.conditions) : null;
     const conds = tokConds ?? condSet(Object.keys(d.conditions ?? {}).filter((k) => d.conditions[k]));
-    return { raging: !!st.rage?.on, dodging: dodgeActive(code, st), dangerSenseOk: !DANGER_SENSE_OFF.some((c) => conds.has(c)) };
+    const linked = token ? [token.id] : tokensOfSheet(code, sheetId);
+    const thDodge = linked.some((id) => services.turnhelper?.dodging?.(code, id)); // counted by the turn helper itself
+    return { raging: !!st.rage?.on, dodging: dodgeActive(code, st) && !thDodge, dangerSenseOk: !DANGER_SENSE_OFF.some((c) => conds.has(c)) };
   }
 
   // ------------------------------------------------------------- roll adjuster (sheet rolls)

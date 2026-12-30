@@ -10,7 +10,7 @@
 // Keyboard: B opens the browser (ui.shortcut 'spells-browse'); Ctrl+K "Spell browser".
 
 import { SCHOOLS, SPELL_CLASSES, slotChoices, planCast, levelLabel, ordinal } from './spells-rules.js';
-import { abilityMod } from './sheets-rules.js';
+import { abilityMod, spellStatsFor } from './sheets-rules.js';
 import { spellRow } from './sheets-build.js';
 import { floatWindow, paragraphs } from './sheets-ui.js';
 
@@ -261,7 +261,8 @@ export function init(ctx) {
 
     function planNow() {
       try {
-        return planCast(d, spell, row, { slot, ritual: ritualBox.checked, spellMod: x.spellMod ?? 0, spellAttack: x.spellAttack ?? 0, spellDC: x.spellDC ?? 10, charLevel: d.level });
+        const st = spellStatsFor(d, { source: row?.source ?? '', classes: spell?.classes ?? null }, x); // F-068: per-class ability
+        return planCast(d, spell, row, { slot, ritual: ritualBox.checked, spellMod: st?.mod ?? 0, spellAttack: st?.attack ?? 0, spellDC: st?.dc ?? 10, charLevel: d.level });
       } catch (err) {
         return { error: err.message };
       }
@@ -308,6 +309,8 @@ export function init(ctx) {
     useCombat.checked = true;
     ritualBox.addEventListener('change', paint);
     const castBtn = el('button', { type: 'button', class: 'btn btn-primary', text: 'Cast' });
+    // F-068: extra cast options from other modules (sorcerer Metamagic): { node, payload() } | null.
+    const extra = ctx.state.castOptions?.(sheetId, { spell, row, data: d }) ?? null;
     castBtn.addEventListener('click', async () => {
       castBtn.disabled = true;
       try {
@@ -322,6 +325,7 @@ export function init(ctx) {
           targetIds: useCombat.checked ? myTargets() : undefined,
           mode: mode.value,
           visibility: ctx.state.rollVisibility ?? 'public',
+          ...(extra?.payload?.() ?? {}),
         });
         ui.toast(`${spell?.name ?? row.name} cast${res.slotLabel && level ? ` · ${res.slotLabel}` : ''}`, { type: 'success' });
         w.close();
@@ -340,6 +344,7 @@ export function init(ctx) {
       warn,
       combatLine,
       spell?.attack || row.attack ? el('label', { class: 'sh-mini spc-mode' }, 'Attack roll ', mode) : null,
+      extra?.node ?? null,
       spell && spell.level > 0 && spell.higher.length ? el('details', { class: 'spc-higher' }, el('summary', { text: 'At higher levels' }), paragraphs(el, spell.higher)) : null
     );
     w.foot.hidden = false;
@@ -368,6 +373,7 @@ export function init(ctx) {
     if (c.damage) lines.push(el('div', { class: 'spk-line' }, 'Damage ', rollText(c.damage), ` ${c.damageType}`));
     if (c.heal) lines.push(el('div', { class: 'spk-line' }, 'Healing ', rollText(c.heal)));
     if (c.combat) lines.push(el('div', { class: 'spk-line hint', text: 'Targets and rolls on the combat card.' }));
+    for (const f of c.features ?? []) lines.push(el('div', { class: 'spk-line hint', text: f })); // F-068 metamagic / invocations
     const tags = [c.slot && c.spell.level ? c.slot : '', c.concentration ? 'Concentration' : '', c.ritual ? 'Ritual' : ''].filter(Boolean);
     return el(
       'div',

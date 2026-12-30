@@ -360,7 +360,13 @@ export function register({ db, rooms, services, events, validate, UserError, log
     // Roll adjusters (F-067 conditions, F-068 class features): every answer counts, see
     // combineRollAdjustments. Only d20 rolls are adjusted.
     const adjust = built.d20
-      ? combineRollAdjustments(mode, (services.rollAdjusters ?? []).map((fn) => fn(room.code, { sheet, kind: data.kind, key, mode, player })))
+      ? combineRollAdjustments(mode, (services.rollAdjusters ?? []).map((fn) => {
+          try {
+            return fn(room.code, { sheet, kind: data.kind, key, mode, player });
+          } catch {
+            return null; // one broken adjuster must not block the roll
+          }
+        }))
       : null;
     if (adjust) {
       if (adjust.mode !== mode) built = build((mode = adjust.mode));
