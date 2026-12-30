@@ -840,6 +840,16 @@ The `mobile` client module owns phone/tablet behaviour; feature modules rarely n
 - **Floating windows** that call `ui.raise` become full-screen on phones and close on the back gesture through their close button: give it `aria-label="Close"` / `"Close …"` (or `data-mobile-close`).
 - **Performance.** `ctx.state.perf = { tier: 'high'|'mid'|'low', boardDpr, diceDpr, maskScale }`, re-announced on bus `perf:tier`. Expensive renderers should read it (dice3d and lighting do); the board's pixel ratio is capped via `board.setPixelRatioCap(n)`.
 
+## Accessibility (F-023)
+
+Details, checks and known gaps: docs/ACCESSIBILITY.md. Contracts for modules:
+
+- `/js/a11y-boot.js` (classic script in every page's `<head>`) applies the per-browser preferences before first paint: `<html data-contrast data-font data-motion data-palette>` + `--text-scale`, and wraps `matchMedia('(prefers-reduced-motion: reduce)')` so the in-app *Reduce motion* setting reaches every module. `window.rollhavenA11y = { get, set, on }`. Theme variants live in `css/a11y.css`; the UI is sized in rem so the root font size scales it.
+- Client module `a11y` loads **first**: `ctx.ui.announce(text, { urgent })` (polite / assertive live regions; chat, rolls after the dice land, turns and token arrivals are announced by it, so the chat log itself is not a live region), `ctx.state.a11y` (`hpColors(frac)`, `tempColor()`, `conditionColor(c)`, `safeColor(c)`, `palette()`), focus in/out handling for every `ui.raise` window, skip links, the Play → **Board list** tab (Shift+B) and Settings → **Accessibility**.
+- Server module `a11y` (order 129): per-scene descriptions, `a11y:get` (own scene only, spectators allowed), `a11y:set { mapId?, text }` (GM), `a11y:description` to the scene's viewers, backup contributor `a11y`, follows `map:removed` / `map:duplicated`.
+- Pure helpers in `public/js/modules/a11y-logic.js` (coordinates "C5" on square and hex grids, distances, movement steps, HP words, turn announcements, Okabe-Ito palette).
+- Tab panels are named by their chip (`tab-btn-<id>` / `tab-panel-<id>`) and start with a visually hidden `h2`, so section titles (`h3`) nest correctly.
+
 ## Board keyboard shortcuts
 
 Global: **Ctrl+K / ⌘K** opens the command palette (core `ui.js`, works while typing).
@@ -849,7 +859,7 @@ viewer's role, the palette shows the key next to the tab / command (`ui.command(
 and a second id taking the same combo for overlapping roles logs `[ui] keyboard shortcut … is
 bound more than once` (`ui.shortcutConflicts()`); `test/ux.test.js` scans the client and fails on
 a clash. The registry is declarative: modules still handle their own `keydown`. Taken: `Ctrl+K`,
-`M`, `T`, `X`, `Shift+X`, `A`, `D`, `L` (GM), `H` (Handouts), `Shift+H` (GM hot-seat; Esc or H exits), `B` (spell browser), `Delete`.
+`M`, `T`, `X`, `Shift+X`, `A`, `D`, `L` (GM), `H` (Handouts), `Shift+H` (GM hot-seat; Esc or H exits), `B` (spell browser), `Shift+B` (Board list, F-023), `Delete`.
 Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `A` for a quick attack on the token under the cursor (then `1`–`9` in its menu), `H` for Handouts, `Shift+H` for the GM hot-seat view, `D`/`1`–`7`
 for draw, `L`/`1`–`6`/`S`/Del/Esc/Enter for the GM wall tool, fog's
 Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they

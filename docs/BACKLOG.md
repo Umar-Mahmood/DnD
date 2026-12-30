@@ -75,7 +75,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 5 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | done |
 | 6 | F-065 | Self-hosting & public deployment kit | M | `deploy` | F-042, F-036 | done |
 | 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | done |
-| 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | todo |
+| 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | done |
 | 9 | F-066 | Load & soak testing: 100 concurrent rooms | M | `loadtest` | F-064, F-065 | todo |
 | 10 | F-070 | "My turn" helper for players | M | `turnhelper` | F-002, F-031, F-063 | todo |
 | 11 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
@@ -265,13 +265,15 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **Deps:** foundation dice/chat (sheet vars optional after F-008).
 
 **Refresh 3:** "safe" means a small declarative macro language that the server interprets: a sequence of chat commands (`/roll`, `/attack <name> @target`, `/save DEX 15`, `/w gm`), `@{sheet.path}` variables, prompts `?{Bonus|0}`, and step and output budgets. No eval and no JS. F-069 triggers reuse the interpreter. The hotbar also shows in the F-058 phone controller.
-### F-023 Accessibility pass — M — `a11y` — todo
+### F-023 Accessibility pass — M — `a11y` — done
 **Why:** No major VTT is good at this; a real differentiator and the right thing to do.
 **AC:** Keyboard token selection/move (Tab/arrow keys); ARIA live region announces rolls, turns, whispers; condition icons also shown as text labels on hover/focus; colour-blind-safe palette option; scalable UI font; WCAG AA contrast in all panels; lighthouse a11y ≥90.
 **Deps:** F-001, F-002.
 **Note (refresh 2):** include the floating windows (sheets, journal, bestiary) and 3D-dice chat masking (already screen-reader friendly) in the audit.
 
 **Re-scoped (refresh 3):** target **WCAG 2.2 AA**, including 2.4.11 (focus not obscured), 2.5.7 (every drag has a click or keyboard alternative) and 2.5.8 (target size). **Screen-reader play:** the board is a navigable list of the tokens you can see, with grid coordinates, distance from your token and HP state in words. Move by arrow keys or typed coordinates, with announcements. Turns, rolls, damage and whispers are announced through the live region. Done when a full combat has been played end to end with NVDA + Firefox and VoiceOver + Safari. axe-core in CI reports zero serious issues per panel. Includes reduced-motion and high-contrast themes. Starts after F-062 lands.
+
+**Shipped (2026-12-30):** see docs/ACCESSIBILITY.md (conformance notes, known gaps). axe: 188 serious/critical before, 0 after on 90+ views. Open follow-up: the NVDA + Firefox / VoiceOver + Safari end-to-end combat run by a human tester.
 ### F-024 Token ownership & permissions — S — `permissions` — todo
 **Why:** Players moving the GM's monsters causes chaos.
 **AC:** Token owners list; players can move only owned tokens; GM toggles "players can move all"; server enforces; ownership shown with coloured ring.

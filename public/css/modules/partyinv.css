@@ -7,7 +7,7 @@
   background: var(--panel-2);
 }
 .pinv-coin strong { color: var(--text); font-variant-numeric: tabular-nums; }
-.pinv-coin.zero { opacity: 0.75; } /* F-023: still 4.5:1 */
+.pinv-coin.zero { opacity: 0.85; } /* F-023: still 4.5:1 */
 .pinv-coin.coin-pp strong { color: #dfe6ee; }
 .pinv-coin.coin-gp strong { color: var(--gold-hi); }
 .pinv-coin.coin-ep strong { color: #c9d39a; }

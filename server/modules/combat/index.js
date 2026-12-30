@@ -44,7 +44,10 @@
 //   combat:prompt { messageId, kind, tokenId, name, ability, dc, title } (to the player who must roll).
 //
 // services.combat: { settings(code), concentration(code), targetsOf(code, playerId),
-//                   conditions: { canAct(code, tokenId), speed(code, tokenId, base), attack(code, attackerId, targetId, opts) } }
+//                   conditions: { canAct(code, tokenId), speed(code, tokenId, base), attack(code, attackerId, targetId, opts) },
+//                   addDamage(code, player, messageId, tokenId, { expr, label, type }), card(code, id),
+//                   canSeeTarget(code, id, tokenId, player), distanceFt(code, tokenA, tokenB) }   (F-068)
+// services.combatHooks (F-068): shared array of { attack?, save?, defenses? } class-feature hooks (see below).
 //
 // Condition effects (F-067, rules in public/js/modules/conditions-rules.js):
 //   settings.conditions 'auto' (default) | 'suggest' | 'off', settings.exhaustionRules '5.1' | '5.2'.
@@ -95,6 +98,7 @@ import {
   speedFor,
   tokenDistanceFt,
 } from '../../../public/js/modules/conditions-rules.js';
+import { spellStatsFor } from '../../../public/js/modules/sheets-rules.js';
 
 export const order = 160; // after tokens, tokenstatus, sheets, sheetlink (130), lighting (150)
 
@@ -167,6 +171,51 @@ export function register({ rooms, services, events, validate, UserError }) {
     return [...room.players.values()].filter((p) => !isGM(p) && canSee(code, token, p)).map((p) => p.id);
   }
 
+  // ------------------------------------------------------------- feature hooks (F-068)
+  // services.combatHooks: shared array of { attack?, save?, defenses? } objects (class features).
+  //   attack(code, { attacker, target, attack, player }) -> { reasons?: [{effect, text, about}], toHit?: n,
+  //          damage?: [{ expr, label, critOnly? }], critRange?: n } | null
+  //   save(code, { token, ability, card }) -> { reasons?: [...] } | null
+  //   defenses(code, token) -> { resistant?: [text], immune?: [text], vulnerable?: [text] } | null
+  // Hooks only answer; they never change state (consumption happens through their own module).
+  const hooks = () => services.combatHooks ?? [];
+  function ask(kind, code, args) {
+    const out = [];
+    for (const h of hooks()) {
+      if (typeof h?.[kind] !== 'function') continue;
+      try {
+        const r = h[kind](code, args);
+        if (r) out.push(r);
+      } catch {
+        /* a broken hook must not break combat */
+      }
+    }
+    return out;
+  }
+  function hookDefenses(code, token, base) {
+    const extra = ask('defenses', code, token);
+    if (!extra.length) return base;
+    const out = base ? structuredClone(base) : { vulnerable: [], resistant: [], immune: [] };
+    for (const e of extra) for (const k of ['vulnerable', 'resistant', 'immune']) if (Array.isArray(e[k])) out[k].push(...e[k].map((x) => String(x).toLowerCase()));
+    return out;
+  }
+  function attackHooks(code, args) {
+    const res = { reasons: [], toHit: 0, damage: [], critRange: 20 };
+    for (const r of ask('attack', code, args)) {
+      if (Array.isArray(r.reasons)) res.reasons.push(...r.reasons);
+      res.toHit += Math.trunc(Number(r.toHit) || 0);
+      if (Array.isArray(r.damage)) res.damage.push(...r.damage.filter((x) => x && DAMAGE_RE.test(String(x.expr ?? ''))));
+      if (Number(r.critRange) >= 2 && Number(r.critRange) < res.critRange) res.critRange = Math.trunc(Number(r.critRange));
+    }
+    return res;
+  }
+  /** Natural d20 of an attack roll (the kept die). */
+  const naturalOf = (r) => {
+    const t = r?.terms?.find((x) => x.kind === 'dice' && x.sides === 20);
+    const kept = (t?.rolls ?? []).filter((x) => x.kept !== false);
+    return kept.length === 1 ? kept[0].value : null;
+  };
+
   function targetEntry(code, token, { ac = undefined } = {}) {
     const room = rooms.getRoom(code);
     const players = [...(room?.players.values() ?? [])].filter((p) => !isGM(p));
@@ -180,7 +229,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       ac: ac === undefined ? undefined : (services.sheetlink?.acOf?.(code, token.id) ?? null),
       npc: isNpc(code, token),
       ownerId: token.ownerId ?? null,
-      defenses: data ? parseDefenses(data.features) : null,
+      defenses: hookDefenses(code, token, data ? parseDefenses(data.features) : null),
       applied: null,
     };
   }
@@ -294,6 +343,8 @@ export function register({ rooms, services, events, validate, UserError }) {
     for (const k of ['mode', 'cancelled', 'suggested', 'autoCrit', 'autoFail']) if (t[k] !== undefined) out[k] = t[k];
     if (card.kind === 'attack') {
       Object.assign(out, { attack: t.attack, hit: t.hit, crit: t.crit, fumble: t.fumble, damage: t.damage ?? null });
+      if (t.bonus) out.bonus = t.bonus; // F-068: feature damage included in the roll (labels)
+      if (t.extra) out.extra = t.extra.map((e) => ({ label: e.label, total: e.total, type: e.type }));
       if (t.acSeen?.includes(vid)) out.ac = t.ac;
     }
     if (card.kind === 'save' || card.kind === 'concentration') {
@@ -415,8 +466,9 @@ export function register({ rooms, services, events, validate, UserError }) {
     }));
     const spells = [];
     for (const s of data.spells) {
-      if (s.attack && x.spellAttack !== null) {
-        attacks.push({ id: s.id, name: s.name, kind: 'spell', toHit: x.spellAttack, damage: s.roll, damageType: '', concentration: s.concentration });
+      const stats = s.attack ? spellStatsFor(data, { source: s.source }, x) : null; // F-068: per-class ability
+      if (s.attack && stats) {
+        attacks.push({ id: s.id, name: s.name, kind: 'spell', toHit: stats.attack, damage: s.roll, damageType: '', concentration: s.concentration });
       } else if (s.roll) spells.push({ id: s.id, name: s.name, level: s.level, roll: s.roll, concentration: s.concentration });
     }
     return { linked: true, attacks, spells, saves: x.saves, spellDC: x.spellDC };
@@ -597,26 +649,51 @@ export function register({ rooms, services, events, validate, UserError }) {
     const rows = targetsList.map((token) => {
       const t = targetEntry(code, token, { ac: null });
       const eff = effects.get(token.id);
+      // F-068: class features (Reckless Attack, Sacred Weapon, Rage damage, Hunter's Mark...).
+      const fx = attackHooks(code, { attacker, target: token, attack, player });
       let rollMode = mode;
-      let toHit = attack.toHit;
+      let toHit = attack.toHit + fx.toHit;
       if (eff) {
-        const c = combineMode(mode, eff.reasons);
-        cardWhy ??= eff.reasons.filter((r) => r.about === 'attacker');
-        t.why = eff.reasons.filter((r) => r.about !== 'attacker');
+        const c = combineMode(mode, [...eff.reasons, ...fx.reasons]);
+        cardWhy ??= [...eff.reasons, ...fx.reasons].filter((r) => r.about === 'attacker');
+        t.why = [...eff.reasons, ...fx.reasons].filter((r) => r.about !== 'attacker');
         t.cancelled = c.cancelled;
         if (auto === 'auto') {
           rollMode = c.mode;
           toHit += eff.penalty;
-        } else t.suggested = { mode: c.mode, autoCrit: eff.autoCrit, penalty: eff.penalty };
+        } else {
+          rollMode = combineMode(mode, fx.reasons).mode; // features apply even when conditions only suggest
+          t.suggested = { mode: c.mode, autoCrit: eff.autoCrit, penalty: eff.penalty };
+        }
+      } else if (fx.reasons.length) {
+        const c = combineMode(mode, fx.reasons);
+        cardWhy ??= fx.reasons.filter((r) => r.about === 'attacker');
+        t.why = fx.reasons.filter((r) => r.about !== 'attacker');
+        t.cancelled = c.cancelled;
+        rollMode = c.mode;
       }
       t.mode = rollMode;
       t.attack = roll(withMod(d20For(rollMode), toHit));
       Object.assign(t, attackOutcome(t.attack, t.ac));
+      // F-068 Improved Critical: a natural roll in the crit range is a critical hit.
+      const nat = naturalOf(t.attack);
+      if (fx.critRange < 20 && nat !== null && nat >= fx.critRange && !t.crit) Object.assign(t, { hit: true, crit: true, fumble: false });
       t.autoCrit = auto === 'auto' && !!eff?.autoCrit; // a hit becomes a critical hit
       if (t.autoCrit && t.hit === true && !t.crit) t.crit = true;
       // An unknown hit that would be an auto-crit rolls critical dice now (the GM only marks it).
       const critDice = t.crit || (t.autoCrit && t.hit === null);
-      t.damage = damageExpr && t.hit !== false ? roll(critDice ? critExpression(damageExpr) : damageExpr) : null;
+      // Feature dice are doubled on a crit like the weapon's; critOnly extras (Brutal Critical) are added after.
+      const extras = fx.damage.filter((x) => !x.critOnly);
+      const critExtras = critDice ? fx.damage.filter((x) => x.critOnly) : [];
+      const baseExpr = damageExpr ? [damageExpr, ...extras.map((x) => x.expr)].join('+') : '';
+      const expr = baseExpr ? [critDice ? critExpression(baseExpr) : baseExpr, ...critExtras.map((x) => x.expr)].join('+').replace(/\+-/g, '-') : '';
+      if (damageExpr && extras.length + critExtras.length) t.bonus = [...extras, ...critExtras].map((x) => String(x.label ?? '').slice(0, 40)).filter(Boolean);
+      t.damage = expr && t.hit !== false ? roll(expr) : null;
+      if (fx.damage.length && damageExpr) {
+        // Kept for a hit the GM marks later (combat:resolve); stored only, never in a player's view.
+        t.fxBase = baseExpr;
+        t.fxCrit = fx.damage.filter((x) => x.critOnly).map((x) => x.expr);
+      }
       return t;
     });
     if (attack.concentration) setConcentration(code, attacker.id, attack.name);
@@ -632,6 +709,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       secret: isGM(player) && validate.bool(data.secret ?? false),
       source: { tokenId: attacker.id, name: attacker.name, ownerId: attacker.ownerId ?? null, seen: seenBy(code, attacker) },
       targets: rows,
+      weapon: { id: attack.id ?? null, kind: attack.kind ?? 'custom', range: attack.range ?? '', reach: attack.reach ?? null, name: attack.name }, // F-068 (GM view + features only)
     };
     const res = postCard(code, player, card, `Attack: ${attack.name}`);
     const msg = autoApply(code, player, res.messageId);
@@ -765,12 +843,21 @@ export function register({ rooms, services, events, validate, UserError }) {
     } else {
       let rollMode = mode;
       let bonus = saveBonus(code, t.tokenId, ability);
+      // F-068: class features on saves (Rage: STR, Danger Sense / Patient Defense: DEX).
+      const token = tokensState(code)[t.tokenId];
+      const fx = token ? ask('save', code, { token, ability, card }).flatMap((r) => (Array.isArray(r.reasons) ? r.reasons : [])) : [];
+      if (fx.length) t.why = [...(t.why ?? []), ...fx];
       if (rules?.auto === 'auto') {
-        const c = combineMode(mode, rules.eff.reasons);
+        const c = combineMode(mode, [...rules.eff.reasons, ...fx]);
         rollMode = c.mode;
         t.cancelled = c.cancelled;
         bonus += rules.eff.penalty;
-      } else if (rules) t.suggested.mode = combineMode(mode, rules.eff.reasons).mode;
+      } else {
+        const c = combineMode(mode, fx);
+        rollMode = c.mode;
+        if (fx.length) t.cancelled = c.cancelled;
+        if (rules) t.suggested.mode = combineMode(mode, [...rules.eff.reasons, ...fx]).mode;
+      }
       const r = roll(withMod(d20For(rollMode), bonus));
       t.save = { roll: r, total: r.total, success: r.total >= dc, mode: rollMode };
     }
@@ -811,7 +898,10 @@ export function register({ rooms, services, events, validate, UserError }) {
       t.hit = validate.bool(data.hit);
       if (t.hit && t.autoCrit) t.crit = true; // F-067: paralyzed / unconscious within 5 ft
       if (!t.hit && t.autoCrit && !t.attack?.crit) t.crit = false;
-      if (t.hit && !t.damage && msg.card.damageExpr) t.damage = roll(t.crit ? critExpression(msg.card.damageExpr) : msg.card.damageExpr);
+      if (t.hit && !t.damage && msg.card.damageExpr) {
+        const base = t.fxBase ?? msg.card.damageExpr; // F-068 feature dice
+        t.damage = roll(t.crit ? [critExpression(base), ...(t.fxCrit ?? [])].join('+') : base);
+      }
       if (t.hit) {
         saveCard(code, msg);
         const applied = autoApply(code, player, msg.id, t.tokenId);
@@ -831,7 +921,7 @@ export function register({ rooms, services, events, validate, UserError }) {
 
   /** Damage one target of a card would take (before applying). */
   function baseDamage(card, t) {
-    if (card.kind === 'attack') return t.hit ? (t.damage?.total ?? 0) : 0;
+    if (card.kind === 'attack') return t.hit ? (t.damage?.total ?? 0) : 0; // F-068 extras are folded into t.damage
     if (card.kind === 'save') return finalDamage(card.damageRoll?.total ?? 0, { saved: !!t.save?.success, half: card.half });
     return 0;
   }
@@ -1053,7 +1143,66 @@ export function register({ rooms, services, events, validate, UserError }) {
   events.on('token:visibility', ({ roomCode }) => scheduleBroadcast(roomCode));
   events.on('fog:changed', ({ roomCode } = {}) => roomCode && scheduleBroadcast(roomCode));
 
+  /**
+   * F-068: extra damage dice on an attack card target that was hit (Sneak Attack, Divine
+   * Smite...). Doubled on a critical hit. Folded into the row's damage; if the damage was
+   * already applied, the extra is applied at once (with the row's multiplier) and can be
+   * undone like any application. Trusted: the caller checks eligibility.
+   * -> { roll, total, applied: amount | null }
+   */
+  function addDamage(code, player, messageId, tokenId, { expr, label, type = '' }) {
+    const msg = loadCard(code, messageId, ['attack']);
+    const t = msg.card.targets.find((x) => x.tokenId === tokenId);
+    if (!t) throw new UserError('Token not found', 404);
+    if (t.hit !== true) throw new UserError('Only a hit takes extra damage');
+    const clean = cleanDamage(expr, 'extra damage');
+    if (!clean) throw new UserError('Nothing to roll');
+    const r = roll(t.crit ? critExpression(clean) : clean);
+    const name = String(label ?? 'Extra').slice(0, 40);
+    t.extra = [...(t.extra ?? []), { label: name, total: r.total, text: r.text, type: String(type ?? '').slice(0, 20) }].slice(-8);
+    const base = t.damage ?? { expression: '', total: 0, text: '', terms: [], crit: null };
+    t.damage = { ...base, total: (base.total ?? 0) + r.total, text: `${base.text ? `${base.text} + ` : ''}${name}: ${r.text}`.slice(0, 600) };
+    let applied = null;
+    if (t.applied && !t.applied.undone && tokensState(code)[t.tokenId] && services.tokenstatus?.adjust) {
+      const amount = finalDamage(r.total, { mult: t.applied.mult ?? 1 });
+      const before = services.tokenstatus.get(code, t.tokenId) ?? { hp: 0, temp: 0 };
+      const after = amount > 0 ? services.tokenstatus.adjust(code, t.tokenId, -amount) : before;
+      mutate(code, (s) => {
+        s.undo.push({
+          id: crypto.randomUUID(),
+          msgId: msg.id,
+          tokenId: t.tokenId,
+          hpLost: Math.max(0, (before.hp ?? 0) - (after.hp ?? 0)),
+          tempLost: Math.max(0, (before.temp ?? 0) - (after.temp ?? 0)),
+          by: player.id,
+          at: Date.now(),
+        });
+        if (s.undo.length > LIMITS.undo) s.undo.splice(0, s.undo.length - LIMITS.undo);
+      });
+      t.applied.amount += amount;
+      applied = amount;
+    }
+    saveCard(code, msg);
+    if (applied === null) autoApply(code, player, msg.id, t.tokenId);
+    scheduleBroadcast(code);
+    return { roll: r, total: r.total, applied };
+  }
+
   services.combat = {
+    addDamage,
+    /** F-068: the stored card (full, trusted callers only) or null. */
+    card: (code, messageId) => {
+      const msg = services.chat?.getCard?.(code, Number(messageId));
+      return msg?.card?.type === CARD ? structuredClone(msg) : null;
+    },
+    /** F-068: may `player` see this card and this target on it? */
+    canSeeTarget: (code, messageId, tokenId, player) => {
+      const msg = services.chat?.getCard?.(code, Number(messageId));
+      if (!msg || msg.card?.type !== CARD) return false;
+      const view = cardView(msg, player);
+      return !!view?.card.targets.some((x) => x.tokenId === tokenId);
+    },
+    distanceFt: (code, a, b) => distanceFt(code, a, b),
     settings,
     concentration: (code) => structuredClone(state(code).concentration),
     targetsOf: (code, playerId) => structuredClone(roomTargets(code).get(playerId) ?? null),

@@ -90,6 +90,8 @@ without `WEBHOOKS_SECRET` the Discord webhooks must be pasted again.
 | `WEBHOOKS_MAX_FAILURES` | `5` | Failures in a row before a webhook is disabled. |
 | `WEBHOOKS_TEST_ORIGIN` | unset | **Tests only.** Allows one loopback mock server as a webhook target. Never set this in production. |
 | `SCHEDULE_TICK_MS` | `30000` | How often session reminders are checked. |
+| `TURNHELPER_SETTLE_MS` | `600` | Turn helper: a token that rested this long before moving starts a new movement leg (one drag = one leg). |
+| `TURNHELPER_PROMPT_MS` | `20000` | Turn helper: how long an opportunity-attack prompt stays open. |
 
 ## Client
 

@@ -155,6 +155,22 @@ export function parseCoord(grid, text) {
  * 5/10/5 or straight; hex steps on hex grids), edge to edge for big tokens.
  */
 export function distanceFeet(a, b, grid, { feetPerSquare = 5, diagonal = '5' } = {}) {
+  if (!isHex(grid) && !isGridless(grid) && diagonal !== 'euclid') {
+    // Square grid: the gap between the two footprints, in whole cells.
+    const g = sq(grid);
+    const span = (c, o, n) => {
+      const r = (Math.max(1, Number(n) || 1) * g.size) / 2;
+      return [Math.floor((c - r - o) / g.size + 1e-6), Math.ceil((c + r - o) / g.size - 1e-6) - 1];
+    };
+    const [ax0, ax1] = span(a.x, g.offsetX, a.size);
+    const [bx0, bx1] = span(b.x, g.offsetX, b.size);
+    const [ay0, ay1] = span(a.y, g.offsetY, a.size);
+    const [by0, by1] = span(b.y, g.offsetY, b.size);
+    const dx = Math.max(0, bx0 - ax1, ax0 - bx1);
+    const dy = Math.max(0, by0 - ay1, ay0 - by1);
+    const cells = diagonal === '5105' ? Math.max(dx, dy) + Math.floor(Math.min(dx, dy) / 2) : Math.max(dx, dy);
+    return cells * feetPerSquare;
+  }
   const ft = measurePath([{ x: a.x, y: a.y }, { x: b.x, y: b.y }], { grid, feetPerSquare, diagonal }).total;
   const extra = (((Number(a.size) || 1) + (Number(b.size) || 1)) / 2 - 1) * feetPerSquare;
   const edge = ft - Math.max(0, extra);
@@ -248,7 +264,7 @@ export function boardList(tokens, { origin = null, grid, measure, statusOf = () 
 export function describeRow(r) {
   const bits = [r.name + (r.mine && !r.isOrigin ? ' (yours)' : '')];
   if (r.isOrigin) bits.push('you');
-  else if (r.feet !== null) bits.push(`${formatFeet(r.feet)}${r.dir ? ` ${r.dir}` : ''}`);
+  else if (r.feet !== null) bits.push(`${formatFeet(r.feet)} ft${r.dir ? ` ${r.dir}` : ''}`);
   bits.push(`at ${r.coord}`);
   if (r.hp) bits.push(r.hp);
   if (r.conditions) bits.push(r.conditions);

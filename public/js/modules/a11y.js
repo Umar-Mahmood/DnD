@@ -76,8 +76,8 @@ export function init(ctx) {
     'nav',
     { class: 'skip-links', 'aria-label': 'Skip links' },
     el('a', { class: 'skip-link', href: '#tab-panels', onclick: (ev) => { ev.preventDefault(); focusPanel(); } }, 'Skip to side panel'),
-    el('a', { class: 'skip-link', href: '#a11y-boardlist', onclick: (ev) => { ev.preventDefault(); openList(); } }, 'Skip to board list (B)'),
-    el('a', { class: 'skip-link', href: '#a11y-chat', onclick: (ev) => { ev.preventDefault(); ui.activate('chat'); setTimeout(() => document.querySelector('.chat-input')?.focus(), 0); } }, 'Skip to chat')
+    el('a', { class: 'skip-link', href: '#tab-panel-boardlist', onclick: (ev) => { ev.preventDefault(); openList(); } }, 'Skip to board list (Shift+B)'),
+    el('a', { class: 'skip-link', href: '#tab-panel-chat', onclick: (ev) => { ev.preventDefault(); ui.activate('chat'); setTimeout(() => document.querySelector('.chat-input')?.focus(), 0); } }, 'Skip to chat')
   );
   document.body.prepend(skip);
   function focusPanel() {
@@ -86,7 +86,7 @@ export function init(ctx) {
     t?.focus();
   }
   const boardEl = document.querySelector('#board');
-  const boardDesc = el('p', { class: 'sr-only', id: 'a11y-board-desc', text: 'The map is drawn on a canvas. Press B for the Board list: every token you can see, with keyboard movement.' });
+  const boardDesc = el('p', { class: 'sr-only', id: 'a11y-board-desc', text: 'The map is drawn on a canvas. Press Shift+B for the Board list: every token you can see, with keyboard movement.' });
   boardEl?.append(boardDesc);
   boardEl?.setAttribute('aria-describedby', boardDesc.id);
   if (board.canvas) {
@@ -241,13 +241,14 @@ export function init(ctx) {
 
   // ------------------------------------------------------------- Board list tab
   ui.tab('boardlist', { label: 'Board list', order: 15, group: 'play', icon: '☰', keywords: 'accessible screen reader blind keyboard tokens list move distance coordinates describe scene' });
-  ui.shortcut({ id: 'a11y-boardlist', keys: 'B', label: 'Board list: tokens as a list, keyboard movement', tab: 'boardlist' });
+  ui.shortcut({ id: 'a11y-boardlist', keys: 'Shift+B', label: 'Board list: tokens as a list, keyboard movement', tab: 'boardlist' });
   window.addEventListener(
     'keydown',
     (ev) => {
       if (!ctx.keys.isBoardShortcutAllowed(ev)) return;
-      if (ev.key !== 'b' && ev.key !== 'B') return;
-      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+      // Shift+B (plain B is the Sheets v3 spell browser).
+      if (ev.code !== 'KeyB' && ev.key !== 'B') return;
+      if (!ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       ev.preventDefault();
       ev.stopImmediatePropagation();
       openList();
@@ -630,7 +631,7 @@ export function init(ctx) {
       check(ann.chat, 'Chat messages and whispers'),
       check(ann.moves, 'Tokens coming into view')
     ),
-    el('p', { class: 'hint', text: 'Saved in this browser for every table. Press B for the Board list.' })
+    el('p', { class: 'hint', text: 'Saved in this browser for every table. Press Shift+B for the Board list.' })
   );
   const set = (patch) => BOOT()?.set(patch);
   contrast.addEventListener('change', () => set({ contrast: contrast.checked ? 'high' : 'normal' }));
@@ -650,5 +651,5 @@ export function init(ctx) {
   }
   renderPrefs();
   ui.command({ id: 'a11y-contrast', label: 'Toggle high-contrast theme', keywords: 'accessibility contrast theme', run: () => set({ contrast: prefs().contrast === 'high' ? 'normal' : 'high' }) });
-  ui.command({ id: 'a11y-boardlist', label: 'Board list (screen reader view)', keywords: 'accessibility screen reader keyboard', keys: 'B', run: openList });
+  ui.command({ id: 'a11y-boardlist', label: 'Board list (screen reader view)', keywords: 'accessibility screen reader keyboard', keys: 'Shift+B', run: openList });
 }

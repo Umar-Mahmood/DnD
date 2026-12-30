@@ -928,7 +928,7 @@ export function init(ctx) {
   for (const shape of SHAPES) {
     const b = el(
       'button',
-      { class: 'measure-shape-chip', type: 'button', role: 'radio', onclick: () => setShape(shape) },
+      { class: 'measure-shape-chip', type: 'button', role: 'radio', 'aria-checked': 'false', onclick: () => setShape(shape) },
       icon(ICONS[shape]),
       el('span', { text: SHAPE_INFO[shape].label })
     );

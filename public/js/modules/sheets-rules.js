@@ -566,6 +566,8 @@ export function derive(d) {
     spellMod,
     spellDC: spellMod === null ? null : 8 + pb + spellMod,
     spellAttack: spellMod === null ? null : pb + spellMod,
+    // F-068: multiclass sheets cast each class's spells with that class's ability.
+    spellByClass: spellByClass(d, mods, pb),
     attacks,
     hitDiceLeft: Math.max(0, d.level - d.hitDiceUsed),
     hitDice: hitDicePools(d),
@@ -575,6 +577,76 @@ export function derive(d) {
 }
 
 const withMod = (expr, mod) => (mod ? `${expr}${mod > 0 ? '+' : '-'}${Math.abs(mod)}` : expr);
+
+// ------------------------------------------------ per-class spellcasting (F-068)
+
+/** The SRD class a spell row's `source` belongs to (a class or SRD subclass name), or null (species, custom). */
+export function spellClassOf(source) {
+  const s = String(source ?? '').trim().toLowerCase();
+  if (!s) return null;
+  return CLASSES.find((c) => c.spell && (c.name.toLowerCase() === s || c.subclass.toLowerCase() === s)) ?? null;
+}
+
+/** { [Class name]: { ability, mod, dc, attack } } for every spellcasting class of a sheet. */
+function spellByClass(d, mods, pb) {
+  const out = {};
+  for (const c of classesOf(d)) {
+    const info = findClass(c.name);
+    if (!info?.spell) continue;
+    const mod = mods[info.spell];
+    out[info.name] = { ability: info.spell, mod, dc: 8 + pb + mod, attack: pb + mod };
+  }
+  return out;
+}
+
+/**
+ * Spellcasting numbers for one spell: { ability, mod, dc, attack } | null.
+ * Multiclass sheets (2+ classes) use the ability of the class the spell comes
+ * from (row.source, or the first sheet class whose SRD list has the spell);
+ * single-class sheets, species spells and custom rows use the sheet's
+ * spellcasting ability, as before.
+ */
+export function spellStatsFor(d, { source = '', classes = null } = {}, x = derive(d)) {
+  const own = x.spellMod === null ? null : { ability: d.spellAbility, mod: x.spellMod, dc: x.spellDC, attack: x.spellAttack };
+  if (classesOf(d).length < 2) return own;
+  let cls = spellClassOf(source);
+  if (!cls && !source && Array.isArray(classes)) {
+    cls = classesOf(d).map((c) => findClass(c.name)).find((c) => c?.spell && classes.includes(c.name)) ?? null;
+  }
+  return (cls && x.spellByClass[cls.name]) || own;
+}
+
+/**
+ * Combine every answer of the shared `services.rollAdjusters` hooks (F-067 conditions,
+ * F-068 features...). Each answer is { mode?, adv?, dis?, bonus?, dice?, note?, autoFail? };
+ * an answer without adv/dis flags is read from its mode against the chosen one (a
+ * 'normal' answer to an advantage roll means a disadvantage came in). Advantage and
+ * disadvantage from any source cancel. -> { mode, bonus, dice: [expr], notes: [text], autoFail } | null
+ */
+export function combineRollAdjustments(chosen, answers) {
+  const list = (answers ?? []).filter((a) => a && typeof a === 'object');
+  if (!list.length) return null;
+  let adv = chosen === 'adv';
+  let dis = chosen === 'dis';
+  let bonus = 0;
+  const dice = [];
+  const notes = [];
+  let autoFail = false;
+  for (const a of list) {
+    if (a.adv || a.dis) {
+      adv ||= !!a.adv;
+      dis ||= !!a.dis;
+    } else if (a.mode === 'adv') adv = true;
+    else if (a.mode === 'dis') dis = true;
+    else if (a.mode === 'normal' && chosen === 'adv') dis = true;
+    else if (a.mode === 'normal' && chosen === 'dis') adv = true;
+    bonus += Math.trunc(Number(a.bonus) || 0);
+    for (const x of Array.isArray(a.dice) ? a.dice : a.dice ? [a.dice] : []) if (/^\d{1,2}d(4|6|8|10|12|20)$/.test(String(x))) dice.push(String(x));
+    if (a.note) notes.push(String(a.note).slice(0, 160));
+    autoFail ||= !!a.autoFail;
+  }
+  return { mode: adv && dis ? 'normal' : adv ? 'adv' : dis ? 'dis' : 'normal', bonus, dice, notes, autoFail };
+}
 
 /** "1d8" + mod 3 -> "1d8+3". Empty dice -> '' (no damage roll). */
 export function damageExpression(diceExpr, mod = 0) {
@@ -634,9 +706,12 @@ export function buildRoll(d, { kind, key, mode = 'normal', crit = false } = {}) 
       const type = a.damageType ? ` ${a.damageType}` : '';
       return { expression: crit ? critExpression(expr) : expr, label: `${who} · ${a.name} —${type} damage${crit ? ' (critical)' : ''}` };
     }
-    case 'spellattack':
-      if (x.spellAttack === null) throw new SheetError('Choose a spellcasting ability first');
-      return d20(x.spellAttack, key && d.spells.find((s) => s.id === key) ? `${d.spells.find((s) => s.id === key).name} — spell attack` : 'Spell attack');
+    case 'spellattack': {
+      const row = key ? d.spells.find((s) => s.id === key) : null;
+      const stats = spellStatsFor(d, { source: row?.source ?? '' }, x);
+      if (!stats) throw new SheetError('Choose a spellcasting ability first');
+      return d20(stats.attack, row ? `${row.name} — spell attack` : 'Spell attack');
+    }
     case 'spell': {
       const s = d.spells.find((i) => i.id === key);
       if (!s) break;

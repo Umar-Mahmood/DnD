@@ -37,7 +37,8 @@
 //   create(code, { data, ownerId?, private? }) -> sheet copy, remove(code, id)  (trusted, F-044)
 //   canView(code, id, player), canEdit(code, id, player)
 // Domain events on `events`: 'sheet:created' / 'sheet:updated' { roomCode, id, ops, rev } / 'sheet:removed',
-//   'sheet:meta' { roomCode, id } (owner or privacy changed: who may view it).
+//   'sheet:meta' { roomCode, id } (owner or privacy changed: who may view it),
+//   'sheet:rest' { roomCode, id, kind } (after a short / long rest's ops, F-068).
 
 import crypto from 'node:crypto';
 import {
@@ -47,6 +48,7 @@ import {
   normalizeSheet,
   rollEffects,
   summarize,
+  combineRollAdjustments,
   SheetError,
   LIMITS,
   ROLL_KINDS,
@@ -345,21 +347,26 @@ export function register({ db, rooms, services, events, validate, UserError, log
     if (!ROLL_KINDS.includes(data.kind)) throw new UserError('Unknown roll');
     const key = data.key === undefined || data.key === null ? null : validate.cleanString(data.key, { max: 40, field: 'roll' });
     let mode = MODES.has(data.mode) ? data.mode : 'normal';
-    // F-067: condition effects (the combat module registers an adjuster; the first answer wins).
-    let adjust = null;
-    for (const fn of services.rollAdjusters ?? []) if ((adjust = fn(room.code, { sheet, kind: data.kind, key, mode, player }))) break;
-    if (adjust && MODES.has(adjust.mode)) mode = adjust.mode;
-    let built;
-    try {
-      built = buildRoll(sheet.data, { kind: data.kind, key, mode, crit: validate.bool(data.crit) });
-    } catch (err) {
-      if (err instanceof SheetError) throw new UserError(err.message);
-      throw err;
-    }
-    if (adjust && built.d20) {
-      const bonus = Math.trunc(Number(adjust.bonus) || 0);
-      if (bonus) built.expression = `${built.expression}${bonus > 0 ? '+' : '-'}${Math.abs(bonus)}`;
-      if (adjust.note) built.label = `${built.label} · ${adjust.note}`;
+    const crit = validate.bool(data.crit);
+    const build = (m) => {
+      try {
+        return buildRoll(sheet.data, { kind: data.kind, key, mode: m, crit });
+      } catch (err) {
+        if (err instanceof SheetError) throw new UserError(err.message);
+        throw err;
+      }
+    };
+    let built = build(mode); // refuse a roll with nothing to roll before any adjuster spends anything
+    // Roll adjusters (F-067 conditions, F-068 class features): every answer counts, see
+    // combineRollAdjustments. Only d20 rolls are adjusted.
+    const adjust = built.d20
+      ? combineRollAdjustments(mode, (services.rollAdjusters ?? []).map((fn) => fn(room.code, { sheet, kind: data.kind, key, mode, player })))
+      : null;
+    if (adjust) {
+      if (adjust.mode !== mode) built = build((mode = adjust.mode));
+      if (adjust.bonus) built.expression = `${built.expression}${adjust.bonus > 0 ? '+' : '-'}${Math.abs(adjust.bonus)}`;
+      for (const die of adjust.dice) built.expression = `${built.expression}+${die}`;
+      if (adjust.notes.length) built.label = `${built.label} · ${adjust.notes.join('; ')}`;
     }
     if (!services.dice) throw new UserError('Dice are not available');
     const roll = services.dice.roll(built.expression);
@@ -449,6 +456,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
   function rest(code, sheet, kind, spend) {
     const res = ruled(() => (kind === 'short' ? shortRestOps(sheet.data, { spend, roll: diceRoll }) : longRestOps(sheet.data)));
     if (res.ops.length) applyOps(code, sheet, res.ops, { maxOps: 400 });
+    events.emit('sheet:rest', { roomCode: code, id: sheet.id, kind }); // F-068: features end / recharge their own state
     return { ...res.summary, text: restSummaryText(sheet.data.name, kind, res.summary) };
   }
 

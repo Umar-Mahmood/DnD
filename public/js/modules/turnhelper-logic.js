@@ -167,7 +167,7 @@ export function attacksPerAction(data, classes = []) {
   }
   if (n === 1) {
     const text = String(data?.features ?? '');
-    const m = /multiattack[^.]*?\bmakes\s+(two|three|four|five)\b/i.exec(text);
+    const m = /multiattack[\s\S]{0,120}?\bmakes\s+(two|three|four|five)\b/i.exec(text);
     if (m) n = { two: 2, three: 3, four: 4, five: 5 }[m[1].toLowerCase()];
   }
   return Math.min(8, n);

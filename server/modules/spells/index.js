@@ -26,6 +26,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSpell, planCast, levelLabel } from '../../../public/js/modules/spells-rules.js';
 import { canAct } from '../../../public/js/modules/conditions-rules.js';
+import { spellStatsFor, combineRollAdjustments } from '../../../public/js/modules/sheets-rules.js';
+
+/** "2d10" + 3 -> "2d10+3" (no-op for an empty expression or 0). */
+const addMod = (expr, mod) => (!expr || !mod ? expr : `${expr}${mod > 0 ? '+' : '-'}${Math.abs(mod)}`);
 
 export const order = 165; // after sheets, sheetlink (130), combat (160); all looked up lazily
 
@@ -126,26 +130,47 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     const slot = data.slot === undefined || data.slot === null || data.slot === '' ? null : String(data.slot);
     if (slot !== null && slot !== 'pact' && !/^[1-9]$/.test(slot)) throw new UserError('Unknown spell slot');
     const x = services.sheets.derive(d);
+    // F-068: a multiclass sheet casts each class's spells with that class's ability.
+    const stats = spellStatsFor(d, { source: row?.source ?? '', classes: spell?.classes ?? null }, x);
     let plan;
     try {
       plan = planCast(d, spell, row, {
         slot,
         ritual: validate.bool(data.ritual ?? false),
-        spellMod: x.spellMod ?? 0,
-        spellAttack: x.spellAttack ?? 0,
-        spellDC: x.spellDC ?? 10,
+        spellMod: stats?.mod ?? 0,
+        spellAttack: stats?.attack ?? 0,
+        spellDC: stats?.dc ?? 10,
         charLevel: d.level,
       });
     } catch (err) {
       throw new UserError(err.message);
     }
-    if ((plan.attack || plan.save) && x.spellAttack === null && !row?.attack) {
+    if ((plan.attack || plan.save) && !stats && !row?.attack) {
       throw new UserError('Choose a spellcasting ability on the sheet first');
     }
     const name = spell?.name ?? row.name;
     // F-067: an incapacitated (or dead) caster cannot cast; same rule as combat.
     const able = canAct(d.conditions, d.exhaustion);
     if (!able.actions) throw new UserError(`${d.name || 'This character'} can't cast spells right now (${able.reasons.join(', ')})`);
+    // F-068 class features: rage blocks casting; metamagic, Agonizing Blast, Disciple of Life,
+    // Empowered Evocation change the plan (validated and costed there; ops spent with the slot).
+    const extras = services.features?.castPlan
+      ? services.features.castPlan(code, sheet, spell, plan, {
+          metamagic: Array.isArray(data.metamagic) ? data.metamagic.slice(0, 4) : [],
+          targetIds: Array.isArray(data.targetIds) ? data.targetIds : null,
+          player,
+          source: row?.source ?? '',
+        })
+      : null;
+    if (extras) {
+      plan.ops.push(...extras.ops);
+      if (extras.damageMod) {
+        plan.damage = addMod(plan.damage, extras.damageMod);
+        if (plan.attack) plan.attack.damage = addMod(plan.attack.damage, extras.damageMod);
+        if (plan.save) plan.save.damage = addMod(plan.save.damage, extras.damageMod);
+      }
+      if (extras.healMod && plan.heal) plan.heal = addMod(plan.heal, extras.healMod);
+    }
     const label = `${name}${plan.castLevel > plan.level ? ` (${levelLabel(plan.castLevel)})` : ''}`.slice(0, 60);
     let mode = MODES.has(data.mode) ? data.mode : 'normal';
 
@@ -211,16 +236,17 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       save: plan.save ? { ability: plan.save.ability, dc: plan.save.dc, half: plan.save.half } : null,
       heal: null,
       summary: spell ? spell.desc[0].slice(0, 280) + (spell.desc[0].length > 280 ? '…' : '') : row.notes,
+      features: extras?.notes?.length ? extras.notes.slice(0, 6) : undefined, // F-068: metamagic / invocation lines
     };
     if (!combatId) {
       if (plan.attack) {
         // Same path as sheet attack rolls: condition effects from services.rollAdjusters (F-067).
         // Through combat (above) the attack card applies them per target itself.
-        let adjust = null;
-        for (const fn of services.rollAdjusters ?? []) if ((adjust = fn(code, { sheet, kind: 'spellattack', key: row?.id ?? null, mode, player }))) break;
-        if (adjust && MODES.has(adjust.mode)) mode = adjust.mode;
-        const toHit = plan.attack.toHit + Math.trunc(Number(adjust?.bonus) || 0);
-        card.attack = { toHit, mode, note: adjust?.note ? String(adjust.note).slice(0, 160) : '', roll: roll(`${mode === 'adv' ? '2d20kh1' : mode === 'dis' ? '2d20kl1' : '1d20'}${toHit >= 0 ? '+' : '-'}${Math.abs(toHit)}`) };
+        const adjust = combineRollAdjustments(mode, (services.rollAdjusters ?? []).map((fn) => fn(code, { sheet, kind: 'spellattack', key: row?.id ?? null, mode, player })));
+        if (adjust) mode = adjust.mode;
+        const toHit = plan.attack.toHit + (adjust?.bonus ?? 0);
+        const dice = (adjust?.dice ?? []).map((x) => `+${x}`).join('');
+        card.attack = { toHit, mode, note: adjust?.notes.length ? adjust.notes.join('; ').slice(0, 160) : '', roll: roll(`${mode === 'adv' ? '2d20kh1' : mode === 'dis' ? '2d20kl1' : '1d20'}${toHit >= 0 ? '+' : '-'}${Math.abs(toHit)}${dice}`) };
       }
       if (plan.damage) card.damage = roll(plan.damage);
     }
@@ -232,7 +258,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       const msg = services.chat.post(code, { kind: 'card', author: player, text: `${d.name} casts ${label}`, card, visibility });
       messageId = msg.id;
     }
-    events.emit('spell:cast', { roomCode: code, sheetId: sheet.id, spell: card.spell, castLevel: plan.castLevel, by: player.id });
+    events.emit('spell:cast', { roomCode: code, sheetId: sheet.id, spell: card.spell, castLevel: plan.castLevel, by: player.id, tokenId: data.tokenId ?? null, targetIds: Array.isArray(data.targetIds) ? data.targetIds.slice(0, 30) : null });
     return { messageId, combat: combatId, castLevel: plan.castLevel, slotLabel: plan.slotLabel, concentration: plan.concentration };
   });
 
