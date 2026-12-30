@@ -38,73 +38,112 @@ The table is deep on GM tools now; the weakest links are **first impressions** (
 
 ---
 
+## Refresh 3 (2026-12-30): from breadth to depth
+
+**Shipped since refresh 2:** 45 features (every row marked done), including F-031 combat automation, F-045/F-060 vision, F-046 spectator, F-047 scheduling, F-050 combat log, F-051 packs, F-053 PWA, F-055 cinematic, F-057 dungeon generator, F-059 Discord and F-061 room security. **Corrections:** darkvision and scene light shipped with F-045, so F-021 now covers placed light sources only. Single-owner tokens have been enforced on the server since the foundation, so F-024 shrinks to multi-owner plus a "move all" toggle. GM kick and ban shipped in F-061, so F-027 now covers avatars and "is typing" only.
+**In progress:** F-062 UX navigation overhaul (QA sweep #2 UX verdict), F-063 Sheets v3 (SRD spells, builder wizard, level-up; F-033 rests is part of it), F-064 lighting perf + vision-aware filtering (QA P1, O11) and F-058 table mode.
+
+**Thesis.** On breadth we now beat Roll20 and cover more than Owlbear. To be the best D&D site on the internet, the next round is about **depth and quality**:
+1. **Reachable and stays up:** a copy-paste public deployment, then proof under load (F-065, F-066).
+2. **Rules depth where play stalls:** conditions apply themselves, class features take one click, players know what to do on their turn (F-067, F-068, F-070).
+3. **Everyone can play:** WCAG 2.2 AA with real screen-reader play, and tables that don't speak English (F-023, F-052).
+4. **Power without plugins:** safe macros and triggers instead of Foundry's breakable JS modules (F-022, F-069).
+5. **Campaign-scale play:** GM screen, calendar, hex grids, travel (F-071, F-072, F-035, F-073).
+6. **Polish and delight:** token FX, dice stats, initiative variants (F-074, F-076, F-077).
+
+**Quality bar for every new item:** a docs entry, keyboard and screen-reader path, strings through `ctx.t` once F-052 lands, a leak test for anything per-player, a backup contributor for persisted state, and perf HUD numbers for anything on the board.
+
+**Parallel lanes for the top 10:** each is in a different module. Watch for these overlaps:
+- F-023 (a11y) and F-052 (i18n) both touch every module's markup and strings. Start both after F-062 lands, and never put them on the same module on the same day. F-023 starts with the board and live region, and F-052 follows module by module.
+- F-066 waits for F-064 so it measures the fixed lighting, and runs on the F-065 image.
+- F-067 owns `combat-rules.js`. F-068 and F-070 go through `services.combat` and do not copy rules.
+- F-028 and F-071 go to one builder, as do F-074 and F-025.
+**Moved to ideas:** WebRTC voice/video (TURN hosting cost and privacy; most groups already use Discord).
+
+---
+
 ## Index (ranked)
 
-In-progress items first, then todo by rank, then shipped.
+In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3 (2026-12-30).
 
 | # | ID | Title | Size | Module(s) | Deps | Status |
 |---|---|---|---|---|---|---|
-| 1 | F-012 | Handouts | S | `handouts` | foundation | done |
-| 2 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | done |
-| 3 | F-018 | Sound & ambience | M | `audio` | foundation | done |
-| 4 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | done |
-| 5 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | done |
-| 6 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | done |
-| 7 | F-015 | Mobile & touch support | M | `mobile` | foundation | done |
-| 8 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | done |
-| 9 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
-| 10 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | done |
-| 11 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | done |
-| 12 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | done |
-| 13 | F-013 | Simple accounts | M | `accounts` | foundation | done |
-| 14 | F-023 | Accessibility pass | M | `a11y` | F-001, F-002 | todo |
-| 15 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | done |
-| 16 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
-| 17 | F-024 | Token ownership & permissions | S | `permissions` | foundation | todo |
-| 18 | F-048 | Improv toolkit: SRD-based generators | S | `generators` | F-017 | done |
-| 19 | F-037 | Random tables & generators | S | `tables` | foundation | todo |
-| 20 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
-| 21 | F-031 | Combat automation (attack → damage) | L | `combat` | F-002, F-008, F-019, F-044 | done |
-| 22 | F-053 | PWA & connection resilience | S | `pwa` | foundation | done |
-| 23 | F-052 | Internationalisation (i18n) | M | `i18n` | foundation | todo |
-| 24 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | done |
-| 25 | F-020 | Map library | S | `maplibrary` | F-009, F-042 | done |
-| 26 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
-| 27 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
-| 28 | F-027 | Presence polish: avatars, typing, kick | S | `presence` | foundation | todo |
-| 29 | F-054 | Weather & particle effects | S | `weather` | F-009 | done |
-| 30 | F-049 | Shared party inventory & loot | S | `partyinv` | F-008 | done |
-| 31 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | done |
-| 32 | F-033 | Rests & resource tracking | S | `resources` | F-008 | todo |
-| 33 | F-021 | Dynamic lighting phase b: lights & darkvision | L | `lighting` | F-045 | todo |
-| 34 | F-060 | Party vision sharing & "view as" | S | `lighting` | F-045, F-001 | done |
-| 35 | F-050 | Combat log & encounter replay | M | `combatlog` | F-002, F-001 | done |
-| 36 | F-034 | Session log export & recap | S | `logexport` | foundation | todo |
-| 37 | F-039 | Focus/theater mode & themes | S | `theme` | foundation | todo |
-| 38 | F-051 | Prefabs & content packs | M | `packs` | F-036, F-009 | done |
-| 39 | F-038 | Safety tools & moderation | S | `safety` | foundation | todo |
-| 40 | F-025 | Token art tools (auto-crop/ring) | S | `tokenart` | foundation | todo |
-| 41 | F-032 | Token auras & vision radius | S | `auras` | foundation | todo |
-| 42 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | todo |
-| 43 | F-055 | Cinematic scene mode | M | `cinematic` | F-009, F-039 | done |
-| 44 | F-057 | Procedural dungeon generator | M | `dungeon` | F-009 (+F-045, F-016, F-048) | done |
-| 45 | F-059 | Discord & webhook integration | S | `webhooks` | foundation | done |
-| 46 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | todo |
-| 47 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | done |
-| 48 | F-002 | Initiative tracker | M | `initiative` | foundation | done |
-| 49 | F-003 | Ping & laser pointer | S | `ping` | foundation | done |
-| 50 | F-004 | Fog of war (manual reveal) | M | `fog` | foundation | done |
-| 51 | F-005 | Ruler & AoE templates | M | `measure` | foundation | done |
-| 52 | F-006 | Whispers & private/GM rolls | S | `chat`, `dice` | foundation | done |
-| 53 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | done |
-| 54 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | done |
-| 55 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | done |
-| 56 | F-010 | Drawing & annotation | M | `draw` | foundation | done |
-| 57 | F-011 | SRD monster compendium | M | `compendium` | foundation | done |
-| 58 | F-014 | Dice animation (3D-feel) | M | `dice3d` | foundation | done |
-| 59 | F-017 | Journal & notes | M | `journal` | F-009 | done |
-| 60 | F-019 | Sheet ↔ token link & click-to-roll | M | `sheetlink` | F-008, F-001 | done |
-
+| 1 | F-062 | UX navigation overhaul (grouped tabs, visibility switch, links hub) | M | `shell` (+tab registrations) | F-041, F-015 | in-progress |
+| 2 | F-063 | Sheets v3: SRD spells, character builder, level-up | L | `sheets` + `spells` | F-008, F-031 | in-progress |
+| 3 | F-064 | Lighting perf & vision-aware filtering (QA P1, O11) | M | `lighting` + `visibility` | F-045, F-060 | in-progress |
+| 4 | F-033 | Rests & resource tracking | S | `resources` | F-008 | in-progress |
+| 5 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | in-progress |
+| 6 | F-065 | Self-hosting & public deployment kit | M | `deploy` | F-042, F-036 | todo |
+| 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | todo |
+| 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | todo |
+| 9 | F-066 | Load & soak testing: 100 concurrent rooms | M | `loadtest` | F-064, F-065 | todo |
+| 10 | F-070 | "My turn" helper for players | M | `turnhelper` | F-002, F-031, F-063 | todo |
+| 11 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
+| 12 | F-052 | Internationalisation (i18n) | M | `i18n` | F-062 | todo |
+| 13 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
+| 14 | F-071 | GM screen (SRD reference + party glance) | M | `gmscreen` (+`rulesref`) | F-028, F-008, F-002 | todo |
+| 15 | F-068 | SRD class features automation | L | `features` | F-063, F-033, F-031 | todo |
+| 16 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | todo |
+| 17 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
+| 18 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
+| 19 | F-072 | In-world calendar, moons & campaign timeline | M | `calendar` | F-017 | todo |
+| 20 | F-074 | Token FX & procedural token art | M | `tokenfx` | F-040, F-001 | todo |
+| 21 | F-025 | Token art tools (auto-crop/ring) | S | `tokenart` → folded into `tokenfx` (F-074) | foundation | todo |
+| 22 | F-021 | Dynamic lighting phase b: light sources & magical darkness | L | `lighting` | F-045, F-064 | todo |
+| 23 | F-069 | Triggers, traps & regions | M | `triggers` | F-022, F-031, F-045 | todo |
+| 24 | F-038 | Safety tools & moderation | S | `safety` | foundation | todo |
+| 25 | F-076 | Dice stats & "dice goblin" awards | S | `dicestats` | F-006 | todo |
+| 26 | F-077 | Initiative variants & legendary actions | S | `initiative` | F-002, F-011 | todo |
+| 27 | F-073 | Overland travel & hexcrawl | M | `travel` | F-035 (+F-072, F-037) | todo |
+| 28 | F-032 | Token auras & vision radius | S | `auras` | foundation | todo |
+| 29 | F-034 | Session log export & recap | S | `logexport` | foundation | todo |
+| 30 | F-075 | Community pack gallery | L | `gallery` | F-051, F-013, F-038 | todo |
+| 31 | F-024 | Token ownership v2: multi-owner, "move all" | S | `permissions` | foundation | todo |
+| 32 | F-027 | Presence polish: avatars, typing | S | `presence` | foundation | todo |
+| 33 | F-037 | Random tables & generators | S | `tables` | foundation | todo |
+| 34 | F-039 | Focus/theater mode & themes | S | `theme` | foundation | todo |
+| 35 | F-012 | Handouts | S | `handouts` | foundation | done |
+| 36 | F-016 | Encounter builder (SRD) | M | `encounter` | F-011, F-002 | done |
+| 37 | F-018 | Sound & ambience | M | `audio` | foundation | done |
+| 38 | F-042 | Platform hardening: HTTP rate limits & upload GC | S | `core` + `housekeeping` | foundation | done |
+| 39 | F-041 | Onboarding, first-run & polished landing page | M | `onboarding` (+landing) | foundation, F-009 | done |
+| 40 | F-044 | Sheet ↔ token link v2: AC & conditions sync | S | `sheetlink` | F-019 | done |
+| 41 | F-015 | Mobile & touch support | M | `mobile` | foundation | done |
+| 42 | F-045 | Token vision, walls & doors (lighting phase a) | L | `lighting` | F-004, F-007 | done |
+| 43 | F-036 | Campaign backup export/import | M | `backup` | F-009 | done |
+| 44 | F-043 | Compendium completeness (≥300) & SRD accuracy audit | M | `compendium` | F-011 | done |
+| 45 | F-026 | Grid calibration (manual) for uploaded maps | S | `gridcal` | foundation | done |
+| 46 | F-040 | Big-map performance (tiling, culling) | M | `perf` (+core) | foundation | done |
+| 47 | F-013 | Simple accounts | M | `accounts` | foundation | done |
+| 48 | F-056 | Map auto-grid detection | S | `gridcal` | F-026 | done |
+| 49 | F-048 | Improv toolkit: SRD-based generators | S | `generators` | F-017 | done |
+| 50 | F-031 | Combat automation (attack → damage) | L | `combat` | F-002, F-008, F-019, F-044 | done |
+| 51 | F-053 | PWA & connection resilience | S | `pwa` | foundation | done |
+| 52 | F-046 | Spectator & stream mode | M | `spectator` | F-009, F-002, F-006 | done |
+| 53 | F-020 | Map library | S | `maplibrary` | F-009, F-042 | done |
+| 54 | F-054 | Weather & particle effects | S | `weather` | F-009 | done |
+| 55 | F-049 | Shared party inventory & loot | S | `partyinv` | F-008 | done |
+| 56 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | done |
+| 57 | F-060 | Party vision sharing & "view as" | S | `lighting` | F-045, F-001 | done |
+| 58 | F-050 | Combat log & encounter replay | M | `combatlog` | F-002, F-001 | done |
+| 59 | F-051 | Prefabs & content packs | M | `packs` | F-036, F-009 | done |
+| 60 | F-055 | Cinematic scene mode | M | `cinematic` | F-009, F-039 | done |
+| 61 | F-057 | Procedural dungeon generator | M | `dungeon` | F-009 (+F-045, F-016, F-048) | done |
+| 62 | F-059 | Discord & webhook integration | S | `webhooks` | foundation | done |
+| 63 | F-001 | Token HP bars & conditions | M | `tokenstatus` | foundation | done |
+| 64 | F-002 | Initiative tracker | M | `initiative` | foundation | done |
+| 65 | F-003 | Ping & laser pointer | S | `ping` | foundation | done |
+| 66 | F-004 | Fog of war (manual reveal) | M | `fog` | foundation | done |
+| 67 | F-005 | Ruler & AoE templates | M | `measure` | foundation | done |
+| 68 | F-006 | Whispers & private/GM rolls | S | `chat`, `dice` | foundation | done |
+| 69 | F-007 | GM layer & hidden tokens | M | `layers` | foundation | done |
+| 70 | F-008 | 5e SRD character sheets | L | `sheets` | foundation | done |
+| 71 | F-009 | Scenes & campaign persistence | M | `scenes` | foundation | done |
+| 72 | F-010 | Drawing & annotation | M | `draw` | foundation | done |
+| 73 | F-011 | SRD monster compendium | M | `compendium` | foundation | done |
+| 74 | F-014 | Dice animation (3D-feel) | M | `dice3d` | foundation | done |
+| 75 | F-017 | Journal & notes | M | `journal` | F-009 | done |
+| 76 | F-019 | Sheet ↔ token link & click-to-roll | M | `sheetlink` | F-008, F-001 | done |
 ---
 
 ## Feature details
@@ -219,27 +258,32 @@ In-progress items first, then todo by rank, then shipped.
 **Deps:** F-004.
 **Re-scoped (refresh 2):** walls, doors and token vision/line of sight moved to **F-045** (ranked high). This item now covers phase b only: light sources (bright/dim radius, colour, animation), darkvision rendering, magical darkness, global scene light level. Deps: F-045.
 
+**Re-scoped (refresh 3):** darkvision and bright/dark scene light shipped in F-045. Remaining: placed light sources (bright/dim radius, colour, flicker), token-carried lights (torch/lantern/light-cantrip presets), dim-light rendering, magical darkness, ambient light per scene. Same builder as F-064 (same module), after it lands.
 ### F-022 Macros & quick-roll bar — M — `macros` — todo
 **Why:** Repeated rolls (attack + damage) should be one click.
 **AC:** Users create named macros containing chat commands/dice expressions with variables (`@{str_mod}` from linked sheet when present); hotbar of 10 slots (keys 1–0); share macro with room; safe — no arbitrary JS.
 **Deps:** foundation dice/chat (sheet vars optional after F-008).
 
+**Refresh 3:** "safe" means a small declarative macro language that the server interprets: a sequence of chat commands (`/roll`, `/attack <name> @target`, `/save DEX 15`, `/w gm`), `@{sheet.path}` variables, prompts `?{Bonus|0}`, and step and output budgets. No eval and no JS. F-069 triggers reuse the interpreter. The hotbar also shows in the F-058 phone controller.
 ### F-023 Accessibility pass — M — `a11y` — todo
 **Why:** No major VTT is good at this; a real differentiator and the right thing to do.
 **AC:** Keyboard token selection/move (Tab/arrow keys); ARIA live region announces rolls, turns, whispers; condition icons also shown as text labels on hover/focus; colour-blind-safe palette option; scalable UI font; WCAG AA contrast in all panels; lighthouse a11y ≥90.
 **Deps:** F-001, F-002.
 **Note (refresh 2):** include the floating windows (sheets, journal, bestiary) and 3D-dice chat masking (already screen-reader friendly) in the audit.
 
+**Re-scoped (refresh 3):** target **WCAG 2.2 AA**, including 2.4.11 (focus not obscured), 2.5.7 (every drag has a click or keyboard alternative) and 2.5.8 (target size). **Screen-reader play:** the board is a navigable list of the tokens you can see, with grid coordinates, distance from your token and HP state in words. Move by arrow keys or typed coordinates, with announcements. Turns, rolls, damage and whispers are announced through the live region. Done when a full combat has been played end to end with NVDA + Firefox and VoiceOver + Safari. axe-core in CI reports zero serious issues per panel. Includes reduced-motion and high-contrast themes. Starts after F-062 lands.
 ### F-024 Token ownership & permissions — S — `permissions` — todo
 **Why:** Players moving the GM's monsters causes chaos.
 **AC:** Token owners list; players can move only owned tokens; GM toggles "players can move all"; server enforces; ownership shown with coloured ring.
 **Deps:** foundation tokens.
 
+**Re-scoped (refresh 3):** single owner (`ownerId`) with server-enforced moves shipped in the foundation. Remaining: multiple owners per token, the GM "players can move all" toggle, and an owner-coloured ring (with F-074).
 ### F-025 Token art tools — S — `tokenart` — todo
 **Why:** Good-looking tokens in one step without an external tool.
 **AC:** Upload any image → circular crop with draggable focus and coloured border ring; size presets (Tiny–Gargantuan per SRD); default silhouette tokens shipped (original art only).
 **Deps:** foundation uploads.
 
+**Refresh 3:** folded into F-074 (same builder, same token render path).
 ### F-026 Grid calibration for uploaded maps — S — `gridcal` — done
 **Why:** Misaligned grids are a top complaint after map upload.
 **AC:** "Align grid" tool: drag a box over 3x3 squares or set cell px + offset; live preview overlay; saved per scene.
@@ -252,11 +296,13 @@ In-progress items first, then todo by rank, then shipped.
 **Deps:** foundation rooms.
 **Re-scoped (refresh 2):** invite link auto-join and the live presence list shipped in the foundation. Remaining: avatars, "is typing", GM rename/kick (kick may move to F-038).
 
+**Re-scoped (refresh 3):** kick and ban shipped in F-061. Remaining: avatars (upload, or generated by F-074) and "is typing".
 ### F-028 SRD rules quick-reference — M — `rulesref` — todo
 **Why:** Stops "wait, what does grappled do?" stalls.
 **AC:** Search SRD spells, conditions, actions, equipment; `/spell fireball` posts a card to chat; hovering a condition icon shows its rules text; SRD attribution.
 **Deps:** foundation chat.
 
+**Refresh 3:** build together with F-071 (one builder). This item is the SRD rules data, search and chat cards (`/rule`, `/spell`, condition hover). F-071 is the GM panel on top of it.
 ### F-029 Undo/redo for GM actions — M — `history` — todo
 **Why:** One mis-drag shouldn't ruin a prepared scene.
 **AC:** Ctrl+Z/Ctrl+Y for token move/create/delete, fog edits, drawings (last 50 per scene, per user); server-validated.
@@ -278,11 +324,12 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Up to 2 aura rings per token (radius in ft, colour, visible to all/owner/GM); moves with token.
 **Deps:** foundation tokens.
 
-### F-033 Rests & resource tracking — S — `resources` — todo
+### F-033 Rests & resource tracking — S — `resources` — in-progress
 **Why:** Spell slots, hit dice and limited uses are forgotten constantly.
 **AC:** Custom counters on sheet (uses/max, recharge on short/long rest); Short/Long Rest buttons reset appropriately and post summary to chat.
 **Deps:** F-008.
 
+**Refresh 3:** in progress as part of F-063 Sheets v3. SRD class resources defined here are the data F-068 builds on.
 ### F-034 Session log export & recap — S — `logexport` — todo
 **Why:** Players love recaps; GMs need records.
 **AC:** Export chat/roll log for a session as Markdown/HTML; filter by date; GM can pin "key moments" which appear in a recap.
@@ -293,6 +340,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Scene grid type: square, hex (flat/pointy), none; snapping and ruler work in each.
 **Deps:** foundation grid (coordinate with Architect).
 
+**Refresh 3:** promoted, because F-073 travel/hexcrawl needs it. Must cover ruler, hex AoE templates, fog brush, token sizes on hex and gridless distance. Walls and vision are unaffected. The dungeon generator stays square-only.
 ### F-036 Campaign backup export/import — M — `backup` — done
 **Why:** Trust: users never lose their campaign; no lock-in (a Roll20 complaint).
 **AC:** GM downloads a zip/JSON of the campaign (scenes, tokens, sheets, journal, uploads); import creates a new campaign; versioned format.
@@ -384,6 +432,7 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** `ctx.t(key, vars)` with ICU-style plurals; string catalogs per module (`public/js/modules/<m>.i18n.json`); language picker (browser default); RTL-safe layout check; English + 1 pilot language (Spanish or German) at 100% UI coverage; a lint test that fails on new hard-coded user-facing strings in migrated modules; dates/numbers via `Intl`. Rules data translation is out of scope here.
 **Deps:** foundation. Do it before the module count grows further; migrate modules incrementally.
 
+**Refresh 3:** wait for F-062, which moves most shell strings. Then migrate the shell and the five most-used player modules first (chat, dice, sheets, combat, initiative). Never run on the same module as F-023 at the same time. Pilot language: Spanish or German, whichever has a volunteer reviewer.
 ### F-053 PWA & connection resilience — S — `pwa` — done
 **Why:** Flaky Wi-Fi at the table and phones sleeping mid-session cause most "I got kicked" moments. An installable app with cached assets also loads instantly.
 **AC:** Web app manifest + service worker caching the app shell, module JS/CSS, SRD data and viewed map images (cache-busted by version); installable on Android/desktop, add-to-home-screen on iOS; reconnect banner with exponential backoff and full re-sync on reconnect (no duplicate rolls: idempotency keys for `dice:roll`/`chat:send`); offline read-only access to your own sheets and journal entries already loaded; Lighthouse PWA checks pass.
@@ -409,11 +458,12 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Parameters: size, room count, corridor style, theme (crypt, cave, ruin), seed; generates a scene with a rendered map image (client canvas, original tiles), grid matched, fog fully on, walls and doors (when F-045 exists), numbered room keys as GM journal entries, and optional F-048 dressing/treasure and SRD encounter suggestions by party level (F-016). Same seed → same dungeon. Export PNG.
 **Deps:** F-009; uses F-045, F-016, F-048 when present.
 
-### F-058 Physical table mode — M — `tablemode` — todo
+### F-058 Physical table mode — M — `tablemode` — in-progress
 **Why:** Promoted from the ideas pipeline. Many groups play in person with a TV laid flat; no VTT targets them well. A second, huge market.
 **AC:** "Table display" URL: map only, rotated to fit, fixed scale so 1 inch = 1 grid square (calibrate with an on-screen ruler), large touch targets; players join on phones as controllers (their sheets, dice, token move via a minimap); GM controls from a laptop or tablet; minis-friendly: optional hide-tokens mode when physical miniatures are used.
 **Deps:** F-015, F-046 (shares the UI-less view).
 
+**Refresh 3:** in progress.
 ### F-059 Discord & webhook integration — S — `webhooks` — done
 **Why:** Promoted from the ideas pipeline in its cheapest form. Most groups live in Discord; posting invites, session reminders and public rolls there pulls players back in.
 **AC:** GM pastes a Discord (or generic) webhook URL (validated, stored server-side, never sent to players); choose events: session reminders (F-047), public rolls, session start/end, recap posts; rate limited and batched; SSRF-safe (https only, Discord host allow-list for the Discord preset, no private IPs). No bot hosting.
@@ -429,8 +479,150 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Join policy per room: open (default, backward compatible), approval required (new joiners wait in a lobby; GM approves/denies from a toast and a list; existing seats rejoin freely), locked (existing seats only). Invite links with a secret token bypass approval (revocable, optional expiry and use count). GM kick (disconnect, seat kept) and ban (key reset, account link removed, rejoin blocked by seat and optionally by a salted IP hash), unban list; add co-GM / transfer ownership. Join attempts rate limited; blocked users get the same answer as for a room that does not exist. Players tab section for GMs; lobby screen with cancel; landing join flow knows about approval. Backup exports policy + bans (never invite secrets). Spectators unaffected.
 **Deps:** foundation; uses F-013, F-036, F-046.
 
+### F-062 UX navigation overhaul — M — `shell` (+ tab registrations) — in-progress
+**Why:** In QA sweep #2, new GMs hit 18 tabs in a 379 px strip with only 4 visible, fog and vision as two confusing systems, a black board for players without a token, and seat, invite and spectator links scattered across three tabs.
+**AC:** Tabs grouped (*Play* / *Scene* / *Prep* / *Table*) with a visible overflow cue, and the same groups in the phone bottom sheet. A scene-level "Visibility: none / fog / vision" switch. An empty player board shows a hint (place a token, or ask the GM). One **Links** hub (invite, seat, spectator, table display) that says who gets which link. A neutral "Round N" banner for hidden turns (O12). Join cards no longer cover the composer (O14).
+**Deps:** F-041, F-015.
+
+### F-063 Sheets v3: SRD spells, character builder, level-up — L — `sheets` + `spells` — in-progress
+**Why:** The sheet is the player's home, and making a character fills the first 20 minutes of every new player's night. Promotes ideas-pipeline #6.
+**AC:** SRD spell list (with attribution), searchable. Prepared and known spells, slots by class level. Casting creates an F-031 combat card (attack or save, upcast). A guided level-1 builder (species, class, background, ability scores by standard array, point buy or roll, equipment, spells) that always produces a valid sheet. A level-up wizard (HP roll or average, new SRD features, ASI or SRD feat, new spells). F-033 rests and resources are included.
+**Deps:** F-008, F-031.
+
+### F-064 Lighting perf & vision-aware filtering — M — `lighting` + `visibility` — in-progress
+**Why:** QA P1: with vision on (200 tokens, 400 walls, 6 players) one token move costs about 65 ms of server CPU and one wall about 140 ms, so a few players dragging can saturate a server. QA O11: templates, drawings, pings and pins are filtered by fog only, and their labels leak through devtools.
+**AC:** In the QA worst case, a token move costs ≤10 ms and a wall add ≤25 ms of server CPU (bounding-box reject, incremental explored raster, per-player caches). measure, draw, ping and journal use `services.visibility`, with per-player diffs when vision changes, and each has a leak test. docs/PERF.md gets a before/after section.
+**Deps:** F-045, F-060.
+
+### F-065 Self-hosting & public deployment kit — M — `deploy` (Dockerfile, compose, `docs/DEPLOY.md`, health routes) — todo
+**Why:** Self-hosting pain is the top Foundry complaint, and without a public instance we are a repo, not a site. We need this ourselves to run the public instance.
+**AC:** A multi-stage Dockerfile (non-root, slim, HEALTHCHECK). `docker-compose.yml` with Caddy (automatic HTTPS), plus an nginx alternative (WebSocket upgrade, `client_max_body_size` matching upload limits, trust-proxy settings). An env var reference covering every variable the server reads, with defaults (data dir, `WEBHOOKS_SECRET`, rate limits, …). A persistent volume layout. Backups: a nightly snapshot script for the data dir (consistent online copy of any database), rotation, and a restore drill documented step by step. Upgrade procedure and data migration notes. `/healthz` and `/readyz` routes. A security checklist (secrets, CSP, exposed ports, optional fail2ban). Done when someone following the doc word for word on a clean VM has HTTPS play running in ≤15 minutes.
+**Deps:** F-042, F-036.
+
+### F-066 Load & soak testing: 100 concurrent rooms — M — `loadtest` (tooling under `test/load/`) — todo
+**Why:** The best site has to stay fast on a Saturday night. We have profiled one worst-case room, never 100.
+**AC:** A headless socket client simulator. Each room has a scripted GM, 5 players and 1 spectator who move, roll, chat, use fog and take combat turns at realistic rates, with vision on in half the rooms. Run 100 rooms × 7 clients for 30 minutes on one 4 vCPU / 8 GB box. Report p50/p95/p99 event round-trip, server CPU, RSS growth (<5% after warm-up, so no leak) and event-loop lag. **SLO:** p95 move round-trip ≤100 ms, no dropped events. The top 3 bottlenecks are filed as backlog items. `npm run load`, plus a CI smoke run (10 rooms, 2 minutes) with a perf budget that fails on a regression above 20%. Results go in docs/PERF.md.
+**Deps:** F-064 (measure the fixed lighting), F-065 (run on the deployed image).
+
+### F-067 Condition effects automation — M — `combat` (`combat-rules`) — todo
+**Why:** Conditions are tracked (F-001, F-044) but have no effect. "Does prone give advantage?" is the most common rules stall. Foundry users install modules for this; ours should just work.
+**AC:** SRD condition effects apply to every roll made through combat and sheets:
+- **Advantage and disadvantage:** blinded, invisible, poisoned, frightened (GM can toggle "source in sight"), prone (melee within 5 ft has advantage, ranged has disadvantage), restrained.
+- **Incapacitating conditions:** paralyzed, stunned, unconscious and petrified auto-fail STR and DEX saves, attacks against them have advantage, and melee hits within 5 ft are crits.
+- **Movement:** grappled and restrained set speed to 0.
+- **Exhaustion:** 5.1 levels or 5.2 −2 per level on d20 tests, chosen by the campaign rules-version setting.
+
+Advantage and disadvantage cancel. Attack and save cards show "why" chips (e.g. "Advantage: target prone, within 5 ft"). The GM can override any roll. The feature is a per-campaign toggle. Unit tests cover every condition.
+**Deps:** F-031, F-044.
+
+### F-068 SRD class features automation — L (split: a = levels 1–5, b = 6–20) — `features` — todo
+**Why:** Players forget Sneak Attack, Rage and Divine Smite. Features that take one click and track their own uses are the deepest "it just works" moment.
+**AC:** Data-driven definitions of SRD class features only. Each has a resource (uses, short or long rest recharge, level scaling) and an effect type:
+- extra damage dice on a hit (Sneak Attack once per turn, Divine Smite spending a slot)
+- buffs (Rage: resistance, damage bonus, advantage on STR checks)
+- grant a die to another player (Bardic Inspiration)
+- self heal (Second Wind)
+- extra action (Action Surge)
+- counted uses (Channel Divinity, Wild Shape, focus or ki points)
+
+Buttons on the sheet and in F-070. Effects resolve through `services.combat` (no second copy of the rules), and once-per-turn guards reset on initiative. Phase (a) covers levels 1–5 for all 12 SRD classes. Tests for every feature.
+**Deps:** F-063, F-033, F-031; better with F-067.
+
+### F-069 Triggers, traps & regions — M — `triggers` — todo
+**Why:** Foundry users install modules for traps and scene regions. Ours would be built in, safe and leak-free.
+**AC:** The GM draws regions (polygon or rectangle) on a scene.
+- **Triggers:** token enters or leaves, turn starts inside, door opens, HP reaches 0, round N.
+- **Actions (no JS):** run an F-022 macro, post to chat or whisper, call a save through combat (DC, damage, half on success), reveal a fog area, open or close a door, play a sound (F-018), switch scene, start a cinematic (F-055), toggle a light (F-021).
+- **Behaviour:** fires once, always or N times. Shown to players or GM-only. Hidden regions never reach players (leak test). Firings go to the combat log. Backup contributor. Loop guard (chain depth ≤5, rate limited).
+**Deps:** F-022, F-031, F-045.
+
+### F-070 "My turn" helper for players — M — `turnhelper` — todo
+**Why:** Players are the slow part of combat, and new players freeze. QA UX verdict #4: combat needs too many steps.
+**AC:**
+- **Turn start:** a soft chime and vibration (phones, opt-out), and a docked turn card.
+- **Action economy:** an action / bonus action / reaction / movement tracker. Movement counts down in feet from token drags, and Dash doubles it.
+- **One-click options:** your attacks and prepared spells, with targets pre-filled (last target, or nearest visible hostile). F-068 features when present.
+- **Reminders:** concentration, and conditions ("Prone: standing up costs half your speed").
+- **Turn flow:** an *End turn* button (when the GM allows players to pass) and a "you're up next" heads-up.
+- **Reach:** works on phones and in the F-058 controller, and is announced to screen readers.
+**Deps:** F-002, F-031, F-063; better with F-067, F-068.
+
+### F-071 GM screen — M — `gmscreen` (built with F-028 `rulesref`) — todo
+**Why:** Every in-person GM uses a screen. A dockable digital one with live party data beats paper.
+**AC:** A dockable or floating panel made of configurable cards:
+- **SRD quick reference:** conditions, actions in combat, cover, DC table, light and vision, travel pace, exhaustion, improvised damage, object AC/HP, concentration.
+- **Party glance:** each PC's AC, HP, passive Perception/Insight/Investigation, spell save DC, conditions and languages, from linked sheets.
+- **Initiative glance.**
+- **Quick NPC name** (F-048).
+- **One-click secret group check** (e.g. party Perception).
+
+Search over the F-028 rules data. Layouts are saved per GM. SRD attribution.
+**Deps:** F-028 (build together), F-008, F-002.
+
+### F-072 In-world calendar, moons & campaign timeline — M — `calendar` — todo
+**Why:** Long campaigns need "what day is it?", and deadlines and moon phases drive stories. No major VTT has this built in.
+**AC:**
+- **Calendar editor:** months and lengths, weekdays, leap rules, eras, seasons. Presets: a generic Gregorian-style calendar and 2 original fantasy calendars.
+- **Moons:** 1–3, each with cycle and offset, showing the current phase.
+- **Time:** current date and time. Advance by minutes, hours or days, by long rest (+8 h) and by travel days (F-073).
+- **Events:** GM-only or player-visible, recurring (festivals), linked to journal entries.
+- **Timeline:** real session dates against in-world dates, with recap links (F-034).
+- **Elsewhere:** a date chip in the top bar, an optional "new day" webhook post, a backup contributor.
+**Deps:** F-017; pairs with F-073, F-034.
+
+### F-073 Overland travel & hexcrawl — M — `travel` — todo
+**Why:** Exploration is a third of D&D and the pillar VTTs support least. Promotes ideas-pipeline #7.
+**AC:**
+- **Map:** works on a hex map (F-035) or any map. A party marker and route drawing with distance.
+- **Pace:** SRD travel pace (fast, normal or slow, per hour and per day, with their Perception and Stealth effects). Forced-march CON saves after 8 hours.
+- **Terrain:** difficult terrain painted per hex. Unexplored hexes stay fogged for players.
+- **Checks per watch:** random encounter rolls from GM tables (F-037) or the SRD-based generators (F-048), weather, and navigation and foraging prompts.
+- **Records:** travel advances the F-072 calendar, and a journey log is written to the journal.
+**Deps:** F-035; better with F-072, F-037.
+
+### F-074 Token FX & procedural token art — M — `tokenfx` (absorbs F-025) — todo
+**Why:** Players stare at tokens for four hours. Smooth motion and good-looking tokens, with no art skills needed, make the board feel premium.
+**AC:**
+- **Rings:** disposition colour (friendly / neutral / hostile), owner colour, an optional HP ring.
+- **Motion:** remote moves are interpolated (≤150 ms ease, following waypoints).
+- **Effects:** hit flash and shake, heal glow, death fade, selection pulse. All reduced-motion aware, ≤0.5 ms/frame with 100 tokens on the perf HUD.
+- **Procedural token generator:** seeded original art (silhouette by creature type, palette, glyph or initials, frame), via *Generate token* on compendium monsters and NPCs.
+- **F-025 tools:** upload crop with draggable focus and Tiny–Gargantuan size presets.
+**Deps:** F-040, F-001.
+
+### F-075 Community pack gallery — L — `gallery` — todo
+**Why:** Content ecosystems made Foundry. A safe, browsable gallery of SRD and original packs (F-051) creates network effects. Promotes ideas-pipeline #4.
+**AC:**
+- **Publish (account required):** title, description, tags, previews, and a licence declaration (CC-BY-4.0, CC0 or own work). SRD attribution is added automatically.
+- **Content checks:** size limits, images re-encoded, no scripts, a trademark and non-SRD name blocklist.
+- **Browse:** search, sort by new or popular, install into a room in one click. Ratings, and versioned updates.
+- **Moderation:** a report button, an admin moderation queue, takedown.
+- **Self-hosters:** opt-in per instance; can disable it.
+**Deps:** F-051, F-013, F-038.
+
+### F-076 Dice stats & "dice goblin" awards — S — `dicestats` — todo
+**Why:** Players love dice stats. It's cheap delight that gets shared, which brings in new tables.
+**AC:**
+- **Source:** public rolls only (never GM, blind or whispered rolls).
+- **Stats:** per player, per session and per campaign. d20 histogram, nat 20 and nat 1 counts, average against expected, longest streaks.
+- **Session-end awards:** e.g. "Cursed Dice", "Crit Machine".
+- **Fairness note:** a chi-square check behind "your dice are fine".
+- **Sharing:** a shareable image card. Shows up in the F-034 recap and on Discord (F-059).
+- **Privacy:** per-player opt-out. GM stats are GM-only.
+**Deps:** F-006; better with F-034, F-059.
+
+### F-077 Initiative variants & legendary actions — S — `initiative` — todo
+**Why:** Tables run initiative differently, and the tracker only supports classic per-creature order.
+**AC:**
+- **Modes, stored per encounter:** standard; group initiative for identical monsters (one roll, one expandable row); side initiative (party vs. enemies); popcorn (the current actor picks who goes next); re-roll every round.
+- **Legendary and lair actions:** legendary action counters per round (reset at the creature's turn), and a lair action row at initiative 20 when the SRD stat block has lair actions.
+- **Turn options:** a readied-action marker, and delay turn.
+- **Overlay:** the spectator/stream overlay supports every mode.
+**Deps:** F-002, F-011.
+
 ## Ideas pipeline (speculative / wow — later rounds)
 
+Promoted in refresh 3: character builder → F-063, public pack gallery → F-075, hex-crawl → F-073. Voice/video stays here (TURN cost, privacy, Discord covers most groups).
 Promoted in refresh 2: cinematic mode → F-055, weather → F-054, physical table → F-058, dungeon generator → F-057, Discord → F-059, homebrew workshop → F-051 (packs, no marketplace yet).
 
 1. **Auto-walls from map image** — detect walls/doors from an uploaded battlemap (edge detection + GM tidy-up) so F-045 lighting takes seconds. Next after F-045 + F-056 (shares the image-analysis worker).
@@ -440,6 +632,7 @@ Promoted in refresh 2: cinematic mode → F-055, weather → F-054, physical tab
 5. **Opt-in GM assistant** — NPC/recap drafting from the chat log. Keep optional and off by default; the AI-free generators (F-048) come first.
 6. **Character builder wizard** — guided SRD level-1 creation (species → class → background → point buy) feeding F-008 sheets; strong onboarding for new players.
 7. **Hex-crawl overland mode** — on top of F-035: travel pace, random encounter checks per hex, weather from F-048.
+8. **Pack gallery federation** — self-hosted instances share F-075 galleries (after F-075, F-065).
 
 ---
 
