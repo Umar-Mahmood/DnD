@@ -370,6 +370,7 @@ export function init(ctx) {
           {
             type: 'button',
             class: 'ts-cond',
+            dataset: { condition: c.key }, // F-028: rulesref shows the SRD text on hover
             title: `${c.label}: ${c.desc}`,
             'aria-pressed': 'false',
             onclick: () => send('tokenstatus:condition', { id: tokenId, condition: c.key, on: btn.getAttribute('aria-pressed') !== 'true' }),

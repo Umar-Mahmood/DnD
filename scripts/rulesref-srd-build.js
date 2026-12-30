@@ -76,7 +76,7 @@ const SECTIONS = [
   { id: 'passive-checks', at: 'Passive Checks', to: 'Working Together', cat: 'checks', aliases: ['passive perception', 'passive score', 'passive insight', 'passive investigation'] },
   { id: 'working-together', at: 'Working Together', to: 'Using Each Ability', cat: 'checks', aliases: ['help', 'group checks', 'group check'] },
   { id: 'lifting-carrying', at: 'Lifting and Carrying', to: 'Dexterity', after: 'Strength Checks', cat: 'checks', aliases: ['carrying capacity', 'encumbrance', 'push drag lift', 'encumbered'] },
-  { id: 'hiding', at: 'Hiding', to: 'Constitution', after: 'Dexterity Checks', cat: 'checks', aliases: ['hide', 'stealth', 'unseen', 'passive perception'] },
+  { id: 'hiding', at: 'Hiding', to: 'Constitution', after: 'Dexterity Checks', cat: 'checks', aliases: ['stealth', 'unseen', 'hidden'] },
   { id: 'saving-throws', at: 'Saving Throws', to: 'Time', after: 'Charisma Checks', cat: 'checks', aliases: ['save', 'saves', 'saving throw'] },
 
   // ------------------------------------------------ adventuring

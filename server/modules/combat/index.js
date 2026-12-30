@@ -43,7 +43,24 @@
 // Server -> client: combat:state { settings, concentration, targets, undo } (per player),
 //   combat:prompt { messageId, kind, tokenId, name, ability, dc, title } (to the player who must roll).
 //
-// services.combat: { settings(code), concentration(code), targetsOf(code, playerId) }
+// services.combat: { settings(code), concentration(code), targetsOf(code, playerId),
+//                   conditions: { canAct(code, tokenId), speed(code, tokenId, base), attack(code, attackerId, targetId, opts) } }
+//
+// Condition effects (F-067, rules in public/js/modules/conditions-rules.js):
+//   settings.conditions 'auto' (default) | 'suggest' | 'off', settings.exhaustionRules '5.1' | '5.2'.
+//   Attacks: attacker/target conditions, unseen attacker/target (services.lighting.tokenSees),
+//   prone by distance (measure grid: square diagonal rule, hex steps, gridless), auto-crits
+//   (paralyzed/unconscious within 5 ft), incapacitated or charmed-by-target attackers are refused
+//   ('auto'; the GM may pass `override`). Saves: auto-fail STR/DEX, restrained DEX, exhaustion.
+//   Every target row gets `mode` (rolled) + `why` (reasons about the target, or about both
+//   ends); the card gets `why` (reasons about the attacker). Reasons are redacted per viewer
+//   like names: attacker reasons only reach viewers who see the attacker. Advantage and
+//   disadvantage cancel. 'suggest' rolls as chosen and shows `suggested` instead.
+//   Fear / charm sources: state.sources[tokenId] = { frightened?: { sourceId, inSight }, charmed?: { sourceId } }
+//   via combat:conditionSource { tokenId, condition, sourceId?, inSight? (GM) }; sent in combat:state
+//   `effects` only to the token's controllers (a hidden source's id never).
+//   Sheet rolls (checks, saves, initiative, attacks) go through services.rollAdjusters.
+//   With 'auto' + 5.1 rules, exhaustion 4+ caps HP at half the maximum.
 
 import crypto from 'node:crypto';
 import {
@@ -63,12 +80,30 @@ import {
   tokenInTemplate,
   withMod,
 } from '../../../public/js/modules/combat-rules.js';
+import {
+  AUTOMATION_MODES,
+  EXHAUSTION_RULES,
+  attackEffects,
+  canAct,
+  checkEffects,
+  classifyAttack,
+  combineMode,
+  condSet,
+  describeReasons,
+  effectiveMaxHp,
+  saveEffects,
+  speedFor,
+  tokenDistanceFt,
+} from '../../../public/js/modules/conditions-rules.js';
 
 export const order = 160; // after tokens, tokenstatus, sheets, sheetlink (130), lighting (150)
 
 const NS = 'combat';
 const CARD = 'combat';
-export const DEFAULT_SETTINGS = Object.freeze({ enabled: true, playersApply: true, concentration: true, autoApply: false });
+export const DEFAULT_SETTINGS = Object.freeze({ enabled: true, playersApply: true, concentration: true, autoApply: false, conditions: 'auto', exhaustionRules: '5.1' });
+// Settings that are not booleans: their allowed values (F-067).
+const ENUM_SETTINGS = Object.freeze({ conditions: AUTOMATION_MODES, exhaustionRules: EXHAUSTION_RULES });
+const FEAR_CHARM = ['frightened', 'charmed'];
 const ACTIVE_LAYERS = new Set(['tokens', 'gm']); // map/object layer tokens are scenery
 
 export function register({ rooms, services, events, validate, UserError }) {
@@ -83,6 +118,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       settings: { ...DEFAULT_SETTINGS, ...s.settings },
       concentration: s.concentration ?? {},
       undo: Array.isArray(s.undo) ? s.undo : [],
+      sources: s.sources ?? {},
     };
   };
   const mutate = (code, fn) =>
@@ -90,6 +126,7 @@ export function register({ rooms, services, events, validate, UserError }) {
       s.settings ??= {};
       s.concentration ??= {};
       s.undo ??= [];
+      s.sources ??= {};
       fn(s);
     });
   const settings = (code) => state(code).settings;
@@ -188,11 +225,31 @@ export function register({ rooms, services, events, validate, UserError }) {
     return state(code).undo.filter((u) => isGM(player) || u.by === player.id).length;
   }
 
+  /** Fear / charm sources of the tokens `player` controls (a source they cannot see stays anonymous). */
+  function effectsView(code, player) {
+    const tokens = tokensState(code);
+    const out = {};
+    for (const [tokenId, src] of Object.entries(state(code).sources)) {
+      const token = tokens[tokenId];
+      if (!token || !controls(code, player, token) || !canSee(code, token, player)) continue;
+      const v = {};
+      for (const cond of FEAR_CHARM) {
+        if (!src[cond]) continue;
+        const from = src[cond].sourceId ? tokens[src[cond].sourceId] : null;
+        v[cond] = { sourceId: from && canSee(code, from, player) ? from.id : null, known: !!from };
+        if (cond === 'frightened' && typeof src[cond].inSight === 'boolean') v[cond].inSight = src[cond].inSight;
+      }
+      if (Object.keys(v).length) out[tokenId] = v;
+    }
+    return out;
+  }
+
   const viewState = (code, player) => ({
     settings: settings(code),
     concentration: concentrationView(code, player),
     targets: targetsView(code, player),
     undo: undoCount(code, player),
+    effects: effectsView(code, player),
   });
 
   function broadcast(code) {
@@ -230,14 +287,17 @@ export function register({ rooms, services, events, validate, UserError }) {
     return { apply, roll, resolve: gm };
   }
 
-  function redactTarget(t, card, vid) {
+  function redactTarget(t, card, vid, sourceSeen) {
     const out = { tokenId: t.tokenId, name: t.name, applied: t.applied };
+    // F-067 why: reasons about this target are public with it; reasons about both ends need the attacker too.
+    if (t.why) out.why = t.why.filter((r) => r.about !== 'both' || sourceSeen);
+    for (const k of ['mode', 'cancelled', 'suggested', 'autoCrit', 'autoFail']) if (t[k] !== undefined) out[k] = t[k];
     if (card.kind === 'attack') {
       Object.assign(out, { attack: t.attack, hit: t.hit, crit: t.crit, fumble: t.fumble, damage: t.damage ?? null });
       if (t.acSeen?.includes(vid)) out.ac = t.ac;
     }
     if (card.kind === 'save' || card.kind === 'concentration') {
-      if (t.save) out.save = t.npc ? { success: t.save.success } : t.save;
+      if (t.save) out.save = t.npc ? { success: t.save.success, ...(t.save.auto ? { auto: true } : {}) } : t.save;
       if (card.kind === 'concentration') Object.assign(out, { dc: t.dc, damage: t.damage, dropped: t.dropped });
     }
     return out;
@@ -247,20 +307,20 @@ export function register({ rooms, services, events, validate, UserError }) {
   function cardView(msg, viewer) {
     const c = msg.card;
     if (!c || c.type !== CARD || !Array.isArray(c.targets)) return null;
-    const { room: _room, ...stored } = c;
+    const { room: code, ...stored } = c;
     if (viewer && isGM(viewer)) {
       const targetsOut = c.targets.map(({ seen: _s, acSeen: _a, defenses, ...t }) => ({
         ...t,
-        suggest: c.kind === 'concentration' ? null : suggestMultiplier(defenses, c.damageType),
+        suggest: c.kind === 'concentration' ? null : suggestFor(code, { ...t, defenses }, c.damageType),
       }));
       const { gmTitle, ...rest } = stored;
       return { ...msg, card: { ...rest, title: gmTitle ?? rest.title, targets: targetsOut, perm: permsFor(c, viewer) } };
     }
     if (c.secret) return null;
     const vid = viewer?.id ?? null;
-    const visible = c.targets.filter((t) => vid && t.seen.includes(vid)).map((t) => redactTarget(t, c, vid));
-    if (!visible.length && (c.by !== vid || !vid)) return null;
     const sourceSeen = !!c.source && (c.source.ownerId === vid || c.source.seen.includes(vid));
+    const visible = c.targets.filter((t) => vid && t.seen.includes(vid)).map((t) => redactTarget(t, c, vid, sourceSeen));
+    if (!visible.length && (c.by !== vid || !vid)) return null;
     const card = {
       type: CARD,
       v: c.v,
@@ -268,6 +328,8 @@ export function register({ rooms, services, events, validate, UserError }) {
       by: c.by,
       title: c.title,
       mode: c.mode,
+      conditions: c.conditions ?? null,
+      why: sourceSeen ? (c.why ?? []) : [], // reasons about an unseen attacker would describe it
       ability: c.ability,
       dc: c.dc,
       half: c.half,
@@ -362,6 +424,67 @@ export function register({ rooms, services, events, validate, UserError }) {
 
   const saveBonus = (code, tokenId, ability) => derived(sheetData(code, tokenId))?.saves?.[ability] ?? 0;
 
+  // ------------------------------------------------------------- condition effects (F-067)
+  /** { conds, exhaustion } of a token (tokenstatus). */
+  const statusOf = (code, tokenId) => {
+    const s = services.tokenstatus?.get?.(code, tokenId);
+    return { conds: condSet(s?.conditions), exhaustion: s?.exhaustion ?? 0 };
+  };
+  /** 'auto' | 'suggest' | null (off, or a GM override). */
+  const automation = (code, override = false) => {
+    const m = settings(code).conditions;
+    return override || m === 'off' ? null : m === 'suggest' ? 'suggest' : 'auto';
+  };
+  const tokenSees = (code, viewer, target) => {
+    try {
+      return services.lighting?.tokenSees?.(code, viewer, target) ?? null;
+    } catch {
+      return null; // vision data unavailable: rules fall back to the conditions alone
+    }
+  };
+  /** Is the source of `token`'s fear in sight? GM toggle first, then vision, else null (assume yes). */
+  function fearInSight(code, token) {
+    const f = state(code).sources[token.id]?.frightened;
+    if (!f) return null;
+    if (typeof f.inSight === 'boolean') return f.inSight;
+    const src = f.sourceId ? tokensState(code)[f.sourceId] : null;
+    return src ? tokenSees(code, token, src) : null;
+  }
+  /** Feet between two tokens on one scene by its grid and measure rules (null when unknown). */
+  function distanceFt(code, a, b) {
+    if (!a || !b || a.mapId !== b.mapId) return null;
+    const grid = services.maps?.gridOf?.(code, a.mapId) ?? { size: 70 };
+    const ms = services.measure?.settings?.(code, a.mapId) ?? {};
+    try {
+      return tokenDistanceFt(a, b, { grid, feetPerSquare: ms.feetPerSquare ?? 5, diagonal: ms.diagonal ?? '5' });
+    } catch {
+      return null;
+    }
+  }
+  /** attackEffects for attacker -> target with the room's state. */
+  function attackRulesFor(code, attacker, target, attack = {}) {
+    const ranged = classifyAttack({ range: attack.range, kind: attack.kind, reach: attack.reach }).ranged;
+    const a = statusOf(code, attacker.id);
+    return attackEffects({
+      attacker: a,
+      target: statusOf(code, target.id),
+      ranged,
+      distanceFt: distanceFt(code, attacker, target),
+      targetSees: tokenSees(code, target, attacker),
+      attackerSees: tokenSees(code, attacker, target),
+      frightenedInSight: a.conds.has('frightened') ? fearInSight(code, attacker) : null,
+      charmedByTarget: state(code).sources[attacker.id]?.charmed?.sourceId === target.id,
+      version: settings(code).exhaustionRules,
+    });
+  }
+  /** Damage multiplier suggestion: stat-block defences, else petrified (resistance to all damage). */
+  function suggestFor(code, t, damageType) {
+    const fromSheet = suggestMultiplier(t.defenses, damageType);
+    if (fromSheet !== null) return fromSheet;
+    if (code && automation(code) && statusOf(code, t.tokenId).conds.has('petrified')) return 0.5;
+    return null;
+  }
+
   function setConcentration(code, tokenId, spell) {
     mutate(code, (s) => {
       if (spell === null) delete s.concentration[tokenId];
@@ -373,9 +496,15 @@ export function register({ rooms, services, events, validate, UserError }) {
 
   // ------------------------------------------------------------- handlers
   rooms.on('combat:settings', { gm: true, rate: 5 }, ({ room, data }) => {
-    mutate(room.code, (s) => {
-      for (const k of Object.keys(DEFAULT_SETTINGS)) if (data[k] !== undefined) s.settings[k] = validate.bool(data[k]);
-    });
+    const patch = {};
+    for (const k of Object.keys(DEFAULT_SETTINGS)) {
+      if (data[k] === undefined) continue;
+      if (ENUM_SETTINGS[k]) {
+        if (!ENUM_SETTINGS[k].includes(data[k])) throw new UserError(`Invalid ${k} setting`);
+        patch[k] = data[k];
+      } else patch[k] = validate.bool(data[k]);
+    }
+    mutate(room.code, (s) => Object.assign(s.settings, patch));
     broadcast(room.code);
     return { settings: settings(room.code) };
   });
@@ -422,16 +551,47 @@ export function register({ rooms, services, events, validate, UserError }) {
         toHit: validate.clampInt(c.toHit ?? 0, -20, 30, { field: 'to hit' }),
         damage: cleanDamage(c.damage),
         damageType: cleanType(c.damageType),
+        range: validate.cleanString(c.range ?? '', { max: 30, allowEmpty: true, field: 'range' }),
       };
     }
+    if (data.reach === 'melee' || data.reach === 'ranged') attack = { ...attack, reach: data.reach };
     const damageExpr = attack.damage ? cleanDamage(attack.damage) : '';
-    const attackExpr = withMod(d20For(mode), attack.toHit);
 
+    // F-067: condition effects per target (the attacker's own apply to every row).
+    const override = isGM(player) && validate.bool(data.override ?? false);
+    const auto = automation(code, override);
+    const effects = new Map(targetsList.map((token) => [token.id, auto ? attackRulesFor(code, attacker, token, attack) : null]));
+    if (auto === 'auto') {
+      const blocked = [...effects.values()].flatMap((e) => e.blocked);
+      if (blocked.length) {
+        const why = [...new Set(blocked.map((r) => r.text))].join(', ');
+        throw new UserError(`${attacker.name} can’t attack: ${why}${isGM(player) ? ' (tick “Override conditions” to roll anyway)' : ''}`, 409);
+      }
+    }
+    let cardWhy = null;
     const rows = targetsList.map((token) => {
       const t = targetEntry(code, token, { ac: null });
-      t.attack = roll(attackExpr);
+      const eff = effects.get(token.id);
+      let rollMode = mode;
+      let toHit = attack.toHit;
+      if (eff) {
+        const c = combineMode(mode, eff.reasons);
+        cardWhy ??= eff.reasons.filter((r) => r.about === 'attacker');
+        t.why = eff.reasons.filter((r) => r.about !== 'attacker');
+        t.cancelled = c.cancelled;
+        if (auto === 'auto') {
+          rollMode = c.mode;
+          toHit += eff.penalty;
+        } else t.suggested = { mode: c.mode, autoCrit: eff.autoCrit, penalty: eff.penalty };
+      }
+      t.mode = rollMode;
+      t.attack = roll(withMod(d20For(rollMode), toHit));
       Object.assign(t, attackOutcome(t.attack, t.ac));
-      t.damage = damageExpr && t.hit !== false ? roll(t.crit ? critExpression(damageExpr) : damageExpr) : null;
+      t.autoCrit = auto === 'auto' && !!eff?.autoCrit; // a hit becomes a critical hit
+      if (t.autoCrit && t.hit === true && !t.crit) t.crit = true;
+      // An unknown hit that would be an auto-crit rolls critical dice now (the GM only marks it).
+      const critDice = t.crit || (t.autoCrit && t.hit === null);
+      t.damage = damageExpr && t.hit !== false ? roll(critDice ? critExpression(damageExpr) : damageExpr) : null;
       return t;
     });
     if (attack.concentration) setConcentration(code, attacker.id, attack.name);
@@ -439,6 +599,8 @@ export function register({ rooms, services, events, validate, UserError }) {
       kind: 'attack',
       title: attack.name,
       mode,
+      conditions: override ? 'override' : auto,
+      why: cardWhy ?? [],
       toHit: attack.toHit,
       damageExpr,
       damageType: attack.damageType || '',
@@ -466,7 +628,7 @@ export function register({ rooms, services, events, validate, UserError }) {
     if (!list.length) return null;
     const entries = [];
     for (const t of list) {
-      const mult = suggestMultiplier(t.defenses, msg.card.damageType) ?? 1;
+      const mult = suggestFor(code, t, msg.card.damageType) ?? 1;
       try {
         entries.push([t, applyTo(code, msg, t, mult, player)]);
         t.applied.auto = true;
@@ -520,6 +682,8 @@ export function register({ rooms, services, events, validate, UserError }) {
       source: source ? { tokenId: source.id, name: source.name, ownerId: source.ownerId ?? null, seen: seenBy(code, source) } : null,
       targets: list.map((token) => ({ ...targetEntry(code, token), save: null })),
     };
+    card.conditions = automation(code);
+    for (const t of card.targets) previewSave(code, card, t);
     if (source && validate.bool(data.concentration ?? false)) setConcentration(code, source.id, title);
     const res = postCard(code, player, card, `${title} (DC ${dc})`);
     if (!card.secret) promptOwners(code, res.messageId, card);
@@ -538,15 +702,51 @@ export function register({ rooms, services, events, validate, UserError }) {
         ability: card.kind === 'concentration' ? 'con' : card.ability,
         dc: card.kind === 'concentration' ? t.dc : card.dc,
         title: card.title,
+        // F-067: the owner's own token, so its condition reasons are theirs to see.
+        why: describeReasons(t.why ?? [], { cancelled: t.cancelled }),
+        autoFail: !!t.autoFail,
       });
     }
   }
 
-  function rollSave(code, card, t, mode) {
+  /**
+   * F-067: condition effects on one target's save (auto-fail, advantage / disadvantage,
+   * exhaustion) with the token's current state, stored on the row as `why`.
+   */
+  function previewSave(code, card, t, override = false) {
+    const auto = automation(code, override);
+    delete t.why;
+    delete t.autoFail;
+    delete t.cancelled;
+    delete t.suggested;
+    if (!auto) return null;
+    const ability = card.kind === 'concentration' ? 'con' : card.ability;
+    const eff = saveEffects({ ...statusOf(code, t.tokenId), ability, version: settings(code).exhaustionRules });
+    t.why = eff.reasons;
+    if (auto === 'auto') t.autoFail = eff.autoFail;
+    else t.suggested = { autoFail: eff.autoFail, penalty: eff.penalty, mode: combineMode('normal', eff.reasons).mode };
+    return { auto, eff };
+  }
+
+  function rollSave(code, card, t, mode, override = false) {
     const ability = card.kind === 'concentration' ? 'con' : card.ability;
     const dc = card.kind === 'concentration' ? t.dc : card.dc;
-    const r = roll(withMod(d20For(mode), saveBonus(code, t.tokenId, ability)));
-    t.save = { roll: r, total: r.total, success: r.total >= dc, mode };
+    const rules = previewSave(code, card, t, override);
+    if (override) t.override = true;
+    if (rules?.auto === 'auto' && rules.eff.autoFail) {
+      t.save = { success: false, auto: true, mode: 'normal' }; // no roll: the condition decides
+    } else {
+      let rollMode = mode;
+      let bonus = saveBonus(code, t.tokenId, ability);
+      if (rules?.auto === 'auto') {
+        const c = combineMode(mode, rules.eff.reasons);
+        rollMode = c.mode;
+        t.cancelled = c.cancelled;
+        bonus += rules.eff.penalty;
+      } else if (rules) t.suggested.mode = combineMode(mode, rules.eff.reasons).mode;
+      const r = roll(withMod(d20For(rollMode), bonus));
+      t.save = { roll: r, total: r.total, success: r.total >= dc, mode: rollMode };
+    }
     if (card.kind === 'concentration' && !t.save.success) {
       t.dropped = true;
       if (state(code).concentration[t.tokenId]) setConcentration(code, t.tokenId, null);
@@ -557,18 +757,19 @@ export function register({ rooms, services, events, validate, UserError }) {
     const code = room.code;
     const msg = loadCard(code, data.messageId, ['save', 'concentration']);
     const mode = cleanMode(data.mode);
+    const override = isGM(player) && validate.bool(data.override ?? false);
     const rolled = [];
     if (data.npcs) {
       if (!isGM(player)) throw new UserError('Only the GM rolls for NPCs', 403);
       for (const t of msg.card.targets) {
         if (!t.npc || t.save) continue;
-        rollSave(code, msg.card, t, mode);
+        rollSave(code, msg.card, t, mode, override);
         rolled.push(t.tokenId);
       }
     } else {
       const t = cardTarget(msg, player, data.tokenId);
       if (!permsFor(msg.card, player).roll.includes(t.tokenId)) throw new UserError(t.save ? 'Already rolled' : 'You cannot roll for that creature', t.save ? 409 : 403);
-      rollSave(code, msg.card, t, mode);
+      rollSave(code, msg.card, t, mode, override);
       rolled.push(t.tokenId);
     }
     if (rolled.length) saveCard(code, msg);
@@ -581,6 +782,8 @@ export function register({ rooms, services, events, validate, UserError }) {
     const t = cardTarget(msg, player, data.tokenId);
     if (msg.card.kind === 'attack') {
       t.hit = validate.bool(data.hit);
+      if (t.hit && t.autoCrit) t.crit = true; // F-067: paralyzed / unconscious within 5 ft
+      if (!t.hit && t.autoCrit && !t.attack?.crit) t.crit = false;
       if (t.hit && !t.damage && msg.card.damageExpr) t.damage = roll(t.crit ? critExpression(msg.card.damageExpr) : msg.card.damageExpr);
       if (t.hit) {
         saveCard(code, msg);
@@ -655,6 +858,8 @@ export function register({ rooms, services, events, validate, UserError }) {
       source: null,
       targets: [{ ...targetEntry(code, token), dc: concentrationDC(amount), damage: amount, save: null }],
     };
+    card.conditions = automation(code);
+    previewSave(code, card, card.targets[0]);
     // Spell names of NPCs are the GM's business: players only see "Concentration".
     if (card.targets[0].npc) card.title = 'Concentration';
     const gmName = conc?.spell ? `Concentration: ${conc.spell}` : 'Concentration';
@@ -729,6 +934,42 @@ export function register({ rooms, services, events, validate, UserError }) {
     return { tokenId: token.id, spell };
   });
 
+  // F-067: who frightened / charmed a creature (and, GM only, whether the fear's source is in sight).
+  rooms.on('combat:conditionSource', { rate: 6 }, ({ room, player, data }) => {
+    const code = room.code;
+    const token = findToken(code, data.tokenId, player);
+    if (!controls(code, player, token)) throw new UserError('You do not control that token', 403);
+    const cond = data.condition;
+    if (!FEAR_CHARM.includes(cond)) throw new UserError('Only frightened and charmed have a source');
+    if (!statusOf(code, token.id).conds.has(cond)) throw new UserError(`${token.name} is not ${cond}`);
+    let sourceId;
+    if (data.sourceId !== undefined) {
+      if (data.sourceId === null || data.sourceId === '') sourceId = null;
+      else {
+        const src = findToken(code, data.sourceId, player, 'source');
+        if (src.id === token.id || src.mapId !== token.mapId) throw new UserError('Pick another creature on this scene');
+        sourceId = src.id;
+      }
+    }
+    let inSight;
+    if (data.inSight !== undefined) {
+      if (!isGM(player)) throw new UserError('Only the GM decides whether the source is in sight', 403);
+      if (cond !== 'frightened') throw new UserError('Only fear depends on sight');
+      inSight = data.inSight === null ? null : validate.bool(data.inSight);
+    }
+    mutate(code, (s) => {
+      const rec = (s.sources[token.id] ??= {});
+      const entry = (rec[cond] ??= { sourceId: null });
+      if (sourceId !== undefined) entry.sourceId = sourceId;
+      if (inSight !== undefined) {
+        if (inSight === null) delete entry.inSight;
+        else entry.inSight = inSight;
+      }
+    });
+    scheduleBroadcast(code);
+    return { tokenId: token.id, effects: effectsView(code, player)[token.id] ?? {} };
+  });
+
   rooms.onSync(({ socket, room, player }) => socket.emit('combat:state', viewState(room.code, player)));
   rooms.onLeave(({ room, player }) => {
     if (roomTargets(room.code).delete(player.id)) scheduleBroadcast(room.code);
@@ -752,7 +993,35 @@ export function register({ rooms, services, events, validate, UserError }) {
       mutate(roomCode, (s) => delete s.concentration[tokenId]);
       changed = true;
     }
+    const sources = state(roomCode).sources;
+    if (sources[tokenId] || Object.values(sources).some((r) => FEAR_CHARM.some((c) => r[c]?.sourceId === tokenId))) {
+      mutate(roomCode, (s) => {
+        delete s.sources[tokenId];
+        for (const r of Object.values(s.sources)) for (const c of FEAR_CHARM) if (r[c]?.sourceId === tokenId) r[c].sourceId = null;
+      });
+      changed = true;
+    }
     if (changed) scheduleBroadcast(roomCode);
+  });
+
+  // F-067: drop fear / charm sources with their condition; exhaustion 4+ (5.1) caps HP at half the maximum.
+  events.on('tokenstatus:changed', ({ roomCode, tokenId, status }) => {
+    if (!rooms.getRoom(roomCode) && !rooms.getState(roomCode, NS, null)) return;
+    const conds = condSet(status?.conditions);
+    const rec = state(roomCode).sources[tokenId];
+    if (rec && FEAR_CHARM.some((c) => rec[c] && !conds.has(c))) {
+      mutate(roomCode, (s) => {
+        const r = s.sources[tokenId];
+        if (!r) return;
+        for (const c of FEAR_CHARM) if (r[c] && !conds.has(c)) delete r[c];
+        if (!Object.keys(r).length) delete s.sources[tokenId];
+      });
+      scheduleBroadcast(roomCode);
+    }
+    const cfg = settings(roomCode);
+    if (cfg.conditions !== 'auto' || !status || !(status.max > 0)) return;
+    const cap = effectiveMaxHp(status.max, status.exhaustion, cfg.exhaustionRules);
+    if (cap < status.max && status.hp > cap && services.tokenstatus?.set) services.tokenstatus.set(roomCode, tokenId, { hp: cap });
   });
   events.on('token:visibility', ({ roomCode }) => scheduleBroadcast(roomCode));
   events.on('fog:changed', ({ roomCode } = {}) => roomCode && scheduleBroadcast(roomCode));
@@ -761,23 +1030,96 @@ export function register({ rooms, services, events, validate, UserError }) {
     settings,
     concentration: (code) => structuredClone(state(code).concentration),
     targetsOf: (code, playerId) => structuredClone(roomTargets(code).get(playerId) ?? null),
+    // F-067 condition rules for other modules (F-068 features, F-070 turn helper): no second copy of the rules.
+    conditions: {
+      canAct: (code, tokenId) => {
+        const s = statusOf(code, tokenId);
+        return canAct(s.conds, s.exhaustion);
+      },
+      speed: (code, tokenId, base) => {
+        const s = statusOf(code, tokenId);
+        return speedFor(base, s.conds, s.exhaustion, settings(code).exhaustionRules);
+      },
+      attack: (code, attackerId, targetId, attack = {}) => {
+        const tokens = tokensState(code);
+        if (!tokens[attackerId] || !tokens[targetId]) return null;
+        const eff = attackRulesFor(code, tokens[attackerId], tokens[targetId], attack);
+        return { ...eff, ...combineMode(attack.mode ?? 'normal', eff.reasons) };
+      },
+    },
   };
+
+  // F-067: condition effects on sheet rolls (sheets:roll asks every adjuster; first answer wins).
+  const CHECK_KINDS = new Set(['ability', 'skill', 'init']);
+  const ATTACK_KINDS = new Set(['attack', 'spellattack']);
+  (services.rollAdjusters ??= []).push((code, { sheet, kind, key, mode }) => {
+    const auto = automation(code);
+    if (!auto || !sheet?.data) return null;
+    const conds = condSet(sheet.data.conditions);
+    const exhaustion = sheet.data.exhaustion ?? 0;
+    const version = settings(code).exhaustionRules;
+    const tokens = tokensState(code);
+    const linked = (services.sheetlink?.tokensOf?.(code, sheet.id) ?? []).map((id) => tokens[id]).filter(Boolean);
+    const fear = linked.map((t) => fearInSight(code, t)).find((v) => v !== null) ?? null;
+    let eff;
+    if (CHECK_KINDS.has(kind)) eff = checkEffects({ conds, exhaustion, frightenedInSight: fear, version });
+    else if (kind === 'save') eff = saveEffects({ conds, exhaustion, ability: key, version });
+    else if (kind === 'deathsave') eff = saveEffects({ conds, exhaustion, ability: null, version });
+    else if (ATTACK_KINDS.has(kind)) {
+      // No target here: only the roller's own conditions (blocks become a warning).
+      const a = attackEffects({ attacker: { conds, exhaustion }, frightenedInSight: fear, version });
+      eff = { reasons: a.reasons.filter((r) => r.about === 'attacker'), penalty: a.penalty };
+    } else return null;
+    if (!eff.reasons.length) return null;
+    const c = combineMode(mode, eff.reasons);
+    // Leak-safe wording: name the conditions only for a player's own character whose tokens
+    // every player can see; otherwise the chat line just says "conditions".
+    const room = rooms.getRoom(code);
+    const owner = sheet.ownerId ? room?.players.get(sheet.ownerId) : null;
+    const others = [...(room?.players.values() ?? [])].filter((p) => !isGM(p) && !rooms.isSpectator?.(p));
+    const named = !!owner && !isGM(owner) && linked.every((t) => others.every((p) => canSee(code, t, p)));
+    const shown = named ? eff.reasons : [...new Set(eff.reasons.map((r) => r.effect))].map((effect) => ({ effect, text: 'conditions' }));
+    const text = describeReasons(shown, { cancelled: c.cancelled }).join('; ');
+    if (auto === 'suggest') return { mode, bonus: 0, note: `suggested ${c.mode === 'normal' ? 'normal roll' : c.mode === 'adv' ? 'advantage' : 'disadvantage'} (${text})` };
+    return { mode: c.mode, bonus: eff.penalty ?? 0, note: text, autoFail: !!eff.autoFail };
+  });
 
   // ------------------------------------------------------------- backup
   services.backup?.register?.(NS, {
-    version: 1,
+    version: 2, // v2 (F-067): settings.conditions / exhaustionRules, fear & charm sources
     order: 72, // after tokens (20) and initiative (70)
     export({ code, rooms: r }) {
       const s = r.getState(code, NS, null);
       if (!s) return null;
       const conc = Object.entries(s.concentration ?? {}).map(([tokenId, c]) => ({ tokenId, spell: c?.spell ?? '' }));
-      return { settings: { ...DEFAULT_SETTINGS, ...s.settings }, concentration: conc };
+      const sources = [];
+      for (const [tokenId, rec] of Object.entries(s.sources ?? {})) {
+        for (const condition of FEAR_CHARM) {
+          if (!rec?.[condition]) continue;
+          const e = { tokenId, condition, sourceId: rec[condition].sourceId ?? null };
+          if (typeof rec[condition].inSight === 'boolean') e.inSight = rec[condition].inSight;
+          sources.push(e);
+        }
+      }
+      return { settings: { ...DEFAULT_SETTINGS, ...s.settings }, concentration: conc, sources };
     },
     import({ code, rooms: r, warn }, data, ids) {
       if (!data || typeof data !== 'object') return;
-      const out = { settings: { ...DEFAULT_SETTINGS }, concentration: {}, undo: [] };
+      const out = { settings: { ...DEFAULT_SETTINGS }, concentration: {}, undo: [], sources: {} };
       const st = data.settings && typeof data.settings === 'object' ? data.settings : {};
-      for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof st[k] === 'boolean') out.settings[k] = st[k];
+      for (const k of Object.keys(DEFAULT_SETTINGS)) {
+        if (ENUM_SETTINGS[k]) {
+          if (ENUM_SETTINGS[k].includes(st[k])) out.settings[k] = st[k];
+        } else if (typeof st[k] === 'boolean') out.settings[k] = st[k];
+      }
+      for (const e of Array.isArray(data.sources) ? data.sources.slice(0, 1000) : []) {
+        const tokenId = e && typeof e.tokenId === 'string' ? ids.get('token', e.tokenId) : null;
+        if (!tokenId || !FEAR_CHARM.includes(e.condition)) continue;
+        const sourceId = typeof e.sourceId === 'string' ? (ids.get('token', e.sourceId) ?? null) : null;
+        const entry = { sourceId };
+        if (e.condition === 'frightened' && typeof e.inSight === 'boolean') entry.inSight = e.inSight;
+        (out.sources[tokenId] ??= {})[e.condition] = entry;
+      }
       const list = Array.isArray(data.concentration) ? data.concentration.slice(0, 500) : [];
       let skipped = 0;
       for (const c of list) {

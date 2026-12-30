@@ -344,13 +344,22 @@ export function register({ db, rooms, services, events, validate, UserError, log
     if (!canEdit(sheet, player)) throw new UserError('Only the owner or the GM can roll from this sheet', 403);
     if (!ROLL_KINDS.includes(data.kind)) throw new UserError('Unknown roll');
     const key = data.key === undefined || data.key === null ? null : validate.cleanString(data.key, { max: 40, field: 'roll' });
-    const mode = MODES.has(data.mode) ? data.mode : 'normal';
+    let mode = MODES.has(data.mode) ? data.mode : 'normal';
+    // F-067: condition effects (the combat module registers an adjuster; the first answer wins).
+    let adjust = null;
+    for (const fn of services.rollAdjusters ?? []) if ((adjust = fn(room.code, { sheet, kind: data.kind, key, mode, player }))) break;
+    if (adjust && MODES.has(adjust.mode)) mode = adjust.mode;
     let built;
     try {
       built = buildRoll(sheet.data, { kind: data.kind, key, mode, crit: validate.bool(data.crit) });
     } catch (err) {
       if (err instanceof SheetError) throw new UserError(err.message);
       throw err;
+    }
+    if (adjust && built.d20) {
+      const bonus = Math.trunc(Number(adjust.bonus) || 0);
+      if (bonus) built.expression = `${built.expression}${bonus > 0 ? '+' : '-'}${Math.abs(bonus)}`;
+      if (adjust.note) built.label = `${built.label} · ${adjust.note}`;
     }
     if (!services.dice) throw new UserError('Dice are not available');
     const roll = services.dice.roll(built.expression);

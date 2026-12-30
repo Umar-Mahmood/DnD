@@ -213,8 +213,13 @@ export function affectedCells(t, grid, feetPerSquare, limit = 40000) {
   if (!grid?.size || isGridless(grid)) return [];
   const ppf = pxPerFoot(grid, feetPerSquare);
   const b = templateBounds(t, ppf);
-  // Hex grids: hexes whose centre is inside, as [{ q, r }].
-  if (isHex(grid)) return hexesWhere(grid, t.x, t.y, b.w / 2, (x, y) => containsPoint(t, x, y, ppf), limit);
+  // Hex grids: hexes whose centre is inside, as [{ q, r }]. Ring hexes sit exactly on
+  // whole-hex radii (a 10 ft sphere reaches 2 hexes), so allow 1% of a cell of slack
+  // against stored origins that are rounded to 0.1 px.
+  if (isHex(grid)) {
+    const loose = { ...t, size: t.size + 0.01 * (feetPerSquare > 0 ? feetPerSquare : 5) };
+    return hexesWhere(grid, t.x, t.y, b.w / 2 + grid.size, (x, y) => containsPoint(loose, x, y, ppf), limit);
+  }
   const c0 = cellOf(b.x, b.y, grid);
   const c1 = cellOf(b.x + b.w, b.y + b.h, grid);
   const out = [];

@@ -687,6 +687,10 @@ Module `dungeon` (order 180). Layout (`public/js/modules/dungeon-gen.js`) and ar
 
 **Scheduling** is module `schedule` (order 186), table `schedule_rooms` (one JSON row per room + `next_wake`). Times are UTC ms + the GM's IANA zone; recurrence (`weekly`/`fortnightly`) keeps the wall-clock time in that zone across DST, and clients format in their own zone. Pure helpers (zones, recurrence, reminders, countdown, `.ics`, Google/Outlook links) are `public/js/modules/schedule-logic.js`. One interval timer (`SCHEDULE_TICK_MS`, 30 s, plus a catch-up tick 1 s after start) wakes rows whose persisted `next_wake` passed, so 24 h / 1 h reminders survive restarts (missed ones: only the most imminent is sent, none after the start). `schedule:get` is spectator read-only (times only, no names). HTTP: `GET /api/rooms/:code/schedule.ics` (member) and `POST /api/schedule/next { seats: [{ code, key }], accountSeats: [{ code, playerId }] }` for the landing page (answers only for valid keys or seats owned by the signed-in account; reads `room_players` without loading rooms). Landing rows carry `data-room` (+ `data-player` in *My tables*); `public/js/modules/schedule-landing.js` decorates them.
 
+## Grid modes: square, hex, gridless (F-035)
+
+Each scene's grid has a `type` (`square` default and for anything missing, `hex-pointy`, `hex-flat`, `none`). **Never do grid maths by hand**: use the shared pure `public/js/modules/hex-geometry.js` (server and client), so a new grid type or a fix lands everywhere. `size` means "one cell = 5 ft" in every mode: square side, hex centre-to-centre distance, gridless px per square. Hex offset = top-left of the bounding box of hex (0, 0); coordinates are axial `{ q, r }`. Token centres snap with `snapTokenCenter(x, y, cells, grid)` (hex: odd sizes on centres, even on corners; `tokenHexes` gives the footprint); several tokens at once with `hexSpawnPositions` (compendium `spawnPositions(..., grid)` picks it on hex). Move groups of on-grid things by `snapDelta(dx, dy, grid)` (lattice vectors). `measure-geometry.js` is type-aware (`measurePath`, `affectedCells` returns `{ q, r }` on hex and `[]` gridless, `snapOrigin`, `snapToCellCenter/Corner/Half`). Draw hex lines with `traceHexGrid(ctx2d, grid, rect)` and clip to the rect. Prefab placements on hex carry `step: 60` (`rot` 0–5) and re-snap token centres. Grid calibration's preview (`ctx.state.gridPreview`) carries `type`. Fog, vision and the dungeon generator do not depend on the grid type.
+
 ## Board rendering & layer caching (F-040)
 
 The board only draws when asked, and caches slow-changing layers (details and numbers in `docs/PERF.md`):
@@ -804,7 +808,7 @@ container, not to `window`.
 | `room:rename` | GM | `{ name }` |
 | `map:activate` / `map:rename` / `map:remove` | GM | `{ id, name? }` (`id: null` hides the map) |
 | `scene:view` / `scene:move` / `scene:duplicate` / `scene:reorder` | GM | `{ id }` preview; `{ id, playerIds? }` move all or some players; `{ id, name? }`; `{ ids }` (see scenes module) |
-| `map:grid` | GM | any of `{ enabled, snap, size, color, opacity, offsetX, offsetY }` |
+| `map:grid` | GM | any of `{ type, enabled, snap, size, color, opacity, offsetX, offsetY }` (`type`: F-035) |
 | `token:add` | member | `{ name, color, size, image?, x, y, ownerId? (GM only) }` |
 | `token:move` | owner / GM | `{ id, x, y }` |
 | `token:update` | owner / GM | `{ id, name?, color?, size?, image?, ownerId? (GM only) }` |

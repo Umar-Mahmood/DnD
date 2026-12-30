@@ -177,6 +177,12 @@ export function init(ctx) {
       const { size, offsetX, offsetY } = proposal;
       const px = 1 / b.view.scale;
       if (size * b.view.scale >= 4 && x1 > x0 && y1 > y0) {
+        g.save();
+        if (isHex(proposal)) {
+          g.beginPath();
+          g.rect(x0, y0, x1 - x0, y1 - y0);
+          g.clip(); // the trace has a one-hex margin
+        }
         g.beginPath();
         if (isHex(proposal)) traceHexGrid(g, proposal, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
         else {
@@ -196,6 +202,7 @@ export function init(ctx) {
         g.strokeStyle = '#4fe3ff';
         g.lineWidth = 1.25 * px;
         g.stroke();
+        g.restore();
       }
       if (tool?.box) {
         const { x0: bx0, y0: by0, x1: bx1, y1: by1 } = tool.box;

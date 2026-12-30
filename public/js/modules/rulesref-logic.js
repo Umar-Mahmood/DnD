@@ -106,6 +106,9 @@ export function clipBlocks(blocks, maxChars) {
 
 // ------------------------------------------------------------------ fuzzy search
 
+/** Rules sections as search entries (title, aliases, body text; conditions rank a little higher). */
+export const rulesIndexEntries = (sections) => sections.map((s) => ({ ...s, kind: 'rule', text: entryText(s).text, boost: s.cat === 'conditions' ? 15 : 0 }));
+
 /** Optimal-string-alignment distance, stops early above `max`. */
 export function editDistance(a, b, max = 2) {
   if (a === b) return 0;

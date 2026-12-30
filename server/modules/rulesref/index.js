@@ -26,7 +26,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   checkRules, buildIndex, search as fuzzySearch, entryText, clipBlocks, parseRuleArgs, cleanLayout, passive,
-  RULE_USAGE, CONDITION_USAGE, SPELL_USAGE, GM_PANELS,
+  RULE_USAGE, CONDITION_USAGE, SPELL_USAGE, GM_PANELS, rulesIndexEntries,
 } from '../../../public/js/modules/rulesref-logic.js';
 
 export const order = 178; // after sheets, initiative, spells (165), compendium, generators (170), partyinv (175)
@@ -46,9 +46,6 @@ export function loadRules(file = DATA_FILE) {
   if (problems.length) throw new Error(`rules data invalid: ${problems.slice(0, 3).join('; ')}`);
   return data;
 }
-
-/** Search entries for the rules index (title, aliases, body text). */
-export const rulesIndexEntries = (sections) => sections.map((s) => ({ ...s, kind: 'rule', text: entryText(s).text, boost: s.cat === 'conditions' ? 15 : 0 }));
 
 const ordinalLevel = (n) => (n === 0 ? 'cantrip' : `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}-level`);
 const mod = (score) => Math.floor(((Number(score) || 10) - 10) / 2);

@@ -15,10 +15,12 @@
 //   ctx.state.sheets.update(id, ops)   apply + autosave ops (see sheets-rules.js)
 //   ctx.state.sheets.roll(id, { kind, key, mode, crit })
 //   ctx.state.sheets.canEdit(id), .derive(data), .rules (the shared rules module)
+//   ctx.state.sheets.build({ ownerId? }) character builder wizard; .levelUp(id); .rest(id, 'short'|'long')
 // Bus events: 'sheets:list' (summaries changed), 'sheet:changed' { id } (a loaded sheet changed).
 
 import * as rules from './sheets-rules.js';
 import { createSheetView } from './sheets-view.js';
+import { createWizards } from './sheets-wizard.js';
 
 const { applyOp, derive, exportSheet, SheetError } = rules;
 const SAVE_DELAY = 350;
@@ -364,6 +366,13 @@ export function init(ctx) {
       ops: (ops) => update(id, ops),
       roll: (spec) => roll(id, spec),
       toast: ui.toast,
+      // Sheets v3 (spells module + builder dialogs); absent hooks hide their buttons.
+      cast: ctx.state.spells ? (rowId) => ctx.state.spells.cast(id, rowId) : null,
+      browse: ctx.state.spells ? () => ctx.state.spells.browse({ sheetId: id }) : null,
+      spellInfo: ctx.state.spells ? (srd) => ctx.state.spells.browse({ spellId: srd }) : null,
+      endConcentration: ctx.state.spells ? () => ctx.state.spells.endConcentration(id) : () => update(id, [{ op: 'set', path: ['concentration'], value: '' }]),
+      levelUp: () => wizards.openLevelUp(id),
+      rest: (kind) => wizards.openRest(id, kind),
     });
 
     const title = el('span', { class: 'shw-title' });
@@ -565,16 +574,56 @@ export function init(ctx) {
   const listBox = el('div', { class: 'sheets-scroll' });
   ui.section('sheets', { id: 'sheets-list', order: 20, grow: true }).append(listBox);
 
+  // Sheets v3: builder wizard, level-up, rests (sheets-wizard.js).
+  const wizards = createWizards(ctx, {
+    sheets: { get, flush },
+    onCreated: async (sheet, { placeToken }) => {
+      docs.set(sheet.id, sheet);
+      summaries.set(sheet.id, { ...sheet, data: undefined });
+      renderList();
+      await open(sheet.id);
+      if (placeToken && ctx.state.sheetLinks?.place) {
+        const r = ctx.board?.visibleRect?.();
+        if (r) await ctx.state.sheetLinks.place(sheet.id, r.x + r.w / 2, r.y + r.h / 2);
+      }
+    },
+  });
+  const partyRestBtn = (kind) => {
+    let armed = null;
+    const label = kind === 'short' ? 'Party short rest' : 'Party long rest';
+    const b = el('button', { type: 'button', class: 'btn btn-ghost btn-sm sheets-gm-only', text: label, title: `Every player character takes a ${kind} rest (click twice)` });
+    b.addEventListener('click', () => {
+      if (armed) {
+        clearTimeout(armed);
+        armed = null;
+        b.textContent = label;
+        return void wizards.partyRest(kind);
+      }
+      b.textContent = 'Click again';
+      armed = setTimeout(() => ((armed = null), (b.textContent = label)), 3000);
+    });
+    return b;
+  };
+  const gmRow = el('div', { class: 'sheets-toolbar sheets-gm-row' }, partyRestBtn('short'), partyRestBtn('long'));
+  const syncGmRow = () => (gmRow.hidden = !ctx.isGM());
   toolbar.append(
     el(
       'div',
       { class: 'sheets-toolbar' },
-      el('button', { type: 'button', class: 'btn btn-primary btn-sm', text: '+ New character', onclick: () => create({}) }),
-      el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Import JSON', title: 'Create a sheet from an exported JSON file', onclick: importNew })
+      el('button', { type: 'button', class: 'btn btn-primary btn-sm', text: 'Build a character', title: 'Step-by-step SRD character builder', onclick: () => wizards.openBuilder() }),
+      el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: '+ Blank sheet', onclick: () => create({}) }),
+      el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Import JSON', title: 'Create a sheet from an exported JSON file', onclick: importNew }),
+      ctx.state.spells ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Spells', title: 'SRD spell browser (B)', onclick: () => ctx.state.spells.browse() }) : null
     ),
+    gmRow,
     el('p', { class: 'hint sheets-hint', text: ctx.isGM() ? 'Your new sheets are NPCs; hand one to a player from its ⋮ menu.' : 'Click a sheet to open it. Click any bonus on a sheet to roll it.' })
   );
+  syncGmRow();
+  ui.command?.({ id: 'sheets-build', label: 'Build a character (SRD wizard)', keywords: 'new character builder wizard create pc', run: () => wizards.openBuilder() });
+  ui.command?.({ id: 'sheets-party-long-rest', label: 'Party long rest', keywords: 'rest sleep recover slots hp', roles: ['gm'], run: () => wizards.partyRest('long') });
+  ui.command?.({ id: 'sheets-party-short-rest', label: 'Party short rest', keywords: 'rest hit dice', roles: ['gm'], run: () => wizards.partyRest('short') });
   bus.on('room:joined', () => {
+    syncGmRow();
     const hint = toolbar.querySelector('.sheets-hint');
     if (hint) hint.textContent = ctx.isGM() ? 'Your new sheets are NPCs; hand one to a player from its ⋮ menu.' : 'Click a sheet to open it. Click any bonus on a sheet to roll it.';
   });
@@ -663,5 +712,8 @@ export function init(ctx) {
     canEdit,
     derive,
     rules,
+    build: (opts) => wizards.openBuilder(opts),
+    levelUp: (id) => wizards.openLevelUp(id),
+    rest: (id, kind) => wizards.openRest(id, kind),
   };
 }

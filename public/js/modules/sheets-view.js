@@ -323,7 +323,7 @@ export function createSheetView(ctx, api) {
       (() => {
         // Sheets v3: guided level-up (SRD class features, HP, slots, spells).
         const b = el('button', { type: 'button', class: 'btn btn-sm btn-primary sh-levelup', text: 'Level up', title: 'Gain a level: hit points, class features, spells', onclick: () => api.levelUp?.() });
-        bind(b, () => (b.hidden = !editable() || !api.levelUp || data().level >= 20));
+        bind(b, () => (b.hidden = !editable() || !api.levelUp || data().level >= 20 || !data().cls));
         return b;
       })()
     ),

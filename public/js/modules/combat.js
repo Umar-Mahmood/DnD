@@ -15,8 +15,14 @@
 //
 // Results are chat cards (chat kind 'card', type 'combat') rendered here
 // through ctx.state.chatCards. Server events: combat:state, combat:prompt, chat:card.
+//
+// F-067 condition effects: cards show "why" lines (the server already redacted
+// reasons this viewer may not know), the token popover lists what a creature's
+// conditions do (speed, can't act, HP max) and lets its controller name who
+// frightened / charmed it; GM settings pick Automatic / Suggest only / Off.
 
 import { ABILITIES, MULTIPLIERS, abilityShort, tokenInTemplate } from './combat-rules.js';
+import { canAct, condSet, describeReasons, exhaustionEffects, speedFor } from './conditions-rules.js';
 
 const MULT_BUTTONS = [
   { mult: 0, label: '0', title: 'Immune: no damage' },
@@ -43,9 +49,9 @@ export function init(ctx) {
   const prefKey = `rollhaven:combat:${ctx.room?.code ?? ''}`;
   const prefs = (() => {
     try {
-      return { autoTemplate: true, secret: false, ...JSON.parse(localStorage.getItem(prefKey) ?? '{}') };
+      return { autoTemplate: true, secret: false, override: false, ...JSON.parse(localStorage.getItem(prefKey) ?? '{}') };
     } catch {
-      return { autoTemplate: true, secret: false };
+      return { autoTemplate: true, secret: false, override: false };
     }
   })();
   const savePrefs = () => {
@@ -191,7 +197,66 @@ export function init(ctx) {
       setTimeout(() => quick.querySelector('.cb-quick-btn')?.focus({ preventScroll: true }), 0);
     }
     node.append(el('div', { class: 'cb-popbar' }, targetButton(tokenId), myTargets().length ? el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Clear targets', onclick: () => setTargets([]) }) : null));
+    const effects = conditionEffectsBox(tokenId);
+    if (effects) node.append(effects);
   });
+
+  // ------------------------------------------------- condition effects (F-067)
+  /** What a token's conditions do, plus fear / charm source pickers for its controller. Null when nothing applies. */
+  function conditionEffectsBox(tokenId) {
+    if (st.settings.conditions === 'off') return null;
+    const t = tokens().get(tokenId);
+    const status = ctx.state.tokenStatus?.get?.(tokenId);
+    if (!t || !status) return null;
+    const conds = condSet(status.conditions);
+    const exh = status.exhaustion ?? 0;
+    const version = st.settings.exhaustionRules ?? '5.1';
+    const lines = [];
+    const act = canAct(conds, exh);
+    if (!act.actions) lines.push(`Can’t take actions or reactions: ${act.reasons.join(', ')}`);
+    const sp = speedFor(60, conds, exh, version);
+    if (sp.speed === 0) lines.push(`Speed 0: ${sp.reasons.join(', ')}`);
+    else if (sp.reasons.length) lines.push(`Speed: ${sp.reasons.join(', ')}`);
+    const ex = exhaustionEffects(exh, version);
+    if (ex.hpMaxHalved && !ex.dead) lines.push(`Hit point maximum halved (Exhaustion ${ex.level})`);
+    if (ex.d20Penalty) lines.push(`d20 tests ${ex.d20Penalty} (Exhaustion ${ex.level})`);
+    else if (ex.level && !ex.dead) lines.push(`Exhaustion ${ex.level}: disadvantage on ability checks${ex.attackDis ? ', attack rolls and saving throws' : ''}`);
+    const pickers = [];
+    if (canControl(t)) {
+      for (const cond of ['frightened', 'charmed']) if (conds.has(cond)) pickers.push(sourcePicker(t, cond));
+    }
+    if (!lines.length && !pickers.length) return null;
+    return el(
+      'div',
+      { class: 'cb-effects', role: 'group', 'aria-label': 'Condition effects' },
+      lines.map((text) => el('div', { class: 'cb-effect-line', text })),
+      pickers
+    );
+  }
+
+  function sourcePicker(t, cond) {
+    const cur = st.effects?.[t.id]?.[cond] ?? null;
+    const select = el('select', { 'aria-label': cond === 'frightened' ? `${t.name} is frightened of` : `${t.name} is charmed by` });
+    select.append(el('option', { value: '', text: cur && cur.known && !cur.sourceId ? 'a creature you can’t see' : '(not set)' }));
+    for (const o of tokens().values()) {
+      if (o.id === t.id || o.mapId !== t.mapId) continue;
+      select.append(el('option', { value: o.id, text: o.name || 'Token' }));
+    }
+    select.value = cur?.sourceId ?? '';
+    select.addEventListener('change', () => act('combat:conditionSource', { tokenId: t.id, condition: cond, sourceId: select.value || null }));
+    const row = el('label', { class: 'cb-effect-source' }, el('span', { text: cond === 'frightened' ? 'Frightened of ' : 'Charmed by ' }), select);
+    if (cond !== 'frightened' || !ctx.isGM()) return row;
+    const sight = el(
+      'select',
+      { 'aria-label': 'Is the source of fear in sight?' },
+      el('option', { value: '', text: 'in sight: auto' }),
+      el('option', { value: 'yes', text: 'in sight' }),
+      el('option', { value: 'no', text: 'out of sight' })
+    );
+    sight.value = cur?.inSight === true ? 'yes' : cur?.inSight === false ? 'no' : '';
+    sight.addEventListener('change', () => act('combat:conditionSource', { tokenId: t.id, condition: cond, inSight: sight.value === '' ? null : sight.value === 'yes' }));
+    return el('div', { class: 'cb-effect-source' }, row, sight);
+  }
 
   let targetMenu = null;
   function closeTargetMenu() {
@@ -566,11 +631,22 @@ export function init(ctx) {
       savePrefs();
     },
   });
+  const overrideBox = el('input', {
+    type: 'checkbox',
+    checked: !!prefs.override,
+    onchange: () => {
+      prefs.override = overrideBox.checked;
+      savePrefs();
+    },
+  });
   const prefsRow = el(
     'div',
     { class: 'combat-prefs' },
     el('label', { class: 'combat-check' }, autoTplBox, ' Target creatures in my new templates'),
-    ctx.isGM() ? el('label', { class: 'combat-check', title: 'Cards only the GM sees' }, secretBox, ' Secret (GM-only cards)') : null
+    ctx.isGM() ? el('label', { class: 'combat-check', title: 'Cards only the GM sees' }, secretBox, ' Secret (GM-only cards)') : null,
+    ctx.isGM()
+      ? el('label', { class: 'combat-check', title: 'Roll exactly the mode you pick: condition effects are not applied (the card says “GM override”)' }, overrideBox, ' Override conditions (my rolls)')
+      : null
   );
 
   // The latest card I made, mirrored here so the result is visible without switching to Chat.
@@ -678,7 +754,7 @@ export function init(ctx) {
     if (!attackerId) return ui.toast('Select the token that attacks first', { type: 'error' });
     if (!myTargets().length) return ui.toast('Target a token first (X)', { type: 'error' });
     try {
-      const res = await socket.request('combat:attack', { attackerId, targetIds: myTargets(), mode, secret: ctx.isGM() && prefs.secret, ...what });
+      const res = await socket.request('combat:attack', { attackerId, targetIds: myTargets(), mode, secret: ctx.isGM() && prefs.secret, override: ctx.isGM() && !!prefs.override, ...what });
       showLast(res.message);
     } catch (err) {
       fail(err);
@@ -748,8 +824,28 @@ export function init(ctx) {
       row('concentration', 'Concentration checks', 'Prompt a CON save when a concentrating creature takes damage'),
       row('autoApply', 'Apply damage automatically once a hit is known', 'Hits against a known AC (or that you mark as hits) lose HP at once, with resist/vuln/immune from NPC sheets; Undo stays on the card')
     );
+    // F-067: condition effects
+    const selects = {};
+    const choice = (key, label, opts, hint) => {
+      selects[key] = el('select', {
+        'aria-label': label,
+        onchange: async () => {
+          try {
+            await socket.request('combat:settings', { [key]: selects[key].value });
+          } catch (err) {
+            fail(err);
+          }
+        },
+      }, opts.map(([value, text]) => el('option', { value, text })));
+      return el('label', { class: 'combat-check', title: hint }, `${label} `, selects[key]);
+    };
+    sbody.append(
+      choice('conditions', 'Condition effects', [['auto', 'Automatic'], ['suggest', 'Suggest only'], ['off', 'Off']], 'SRD conditions change rolls: advantage/disadvantage, auto-crits, auto-failed saves, exhaustion. Suggest only shows the effect on the card but rolls as chosen.'),
+      choice('exhaustionRules', 'Exhaustion', [['5.1', 'SRD 5.1 levels'], ['5.2', '−2 per level (5.2)']], 'How exhaustion levels affect d20 rolls and speed')
+    );
     socket.on('combat:state', (s) => {
       for (const [k, box] of Object.entries(boxes)) box.checked = !!s.settings?.[k];
+      for (const [k, sel] of Object.entries(selects)) if (s.settings?.[k]) sel.value = s.settings[k];
     });
   }
 
@@ -780,6 +876,8 @@ export function init(ctx) {
       'div',
       { class: 'combat-prompt', role: 'dialog', 'aria-label': 'Roll requested' },
       el('div', { class: 'combat-prompt-text' }, el('strong', { text: what }), el('span', { class: 'muted', text: ` · DC ${p.dc}` })),
+      p.autoFail ? el('div', { class: 'cc-why', text: 'This save fails automatically.' }) : null,
+      p.why?.length ? el('div', { class: 'cc-why', text: p.why.join(' · ') }) : null,
       el('div', { class: 'combat-actions' }, btn('Roll', 'normal', 'btn-primary'), btn('Adv.', 'adv'), btn('Disadv.', 'dis'), el('button', { class: 'btn btn-sm btn-ghost', type: 'button', text: 'Later', onclick: () => close() }))
     );
     node.addEventListener('keydown', (ev) => ev.key === 'Escape' && close());
@@ -813,6 +911,30 @@ export function init(ctx) {
   }
 
   const dieTitle = (r) => r?.text ?? '';
+  const MODE_WORD = { adv: 'Advantage', dis: 'Disadvantage', normal: 'Normal roll' };
+
+  /**
+   * F-067 "why" line for one target row: condition reasons (already redacted by the
+   * server), the mode they produce, "suggested" in suggest-only rooms, GM override.
+   */
+  function whyLine(c, t) {
+    if (c.conditions === 'override') return el('div', { class: 'cc-why is-override', text: 'GM override: conditions ignored' });
+    const reasons = [...(c.kind === 'attack' ? (c.why ?? []) : []), ...(t.why ?? [])];
+    const parts = describeReasons(reasons, { cancelled: !!t.cancelled });
+    if (c.conditions === 'suggest' && t.suggested) {
+      const sug = [];
+      if (t.suggested.autoFail) sug.push('automatic failure');
+      else if (t.suggested.mode && t.suggested.mode !== (t.mode ?? t.save?.mode ?? 'normal')) sug.push(MODE_WORD[t.suggested.mode].toLowerCase());
+      if (t.suggested.autoCrit && t.hit) sug.push('a critical hit');
+      if (!parts.length && !sug.length) return null;
+      return el('div', { class: 'cc-why is-suggest' }, el('strong', { text: sug.length ? `Suggested: ${sug.join(', ')}` : 'Conditions' }), parts.length ? ` — ${parts.join('; ')}` : '');
+    }
+    const mode = t.mode ?? t.save?.mode;
+    // Reasons hidden from this viewer still leave the mode visible in the dice: say only that.
+    if (!parts.length && mode && mode !== 'normal' && c.conditions === 'auto') parts.push(MODE_WORD[mode]);
+    if (!parts.length) return null;
+    return el('div', { class: 'cc-why', title: 'Condition effects (SRD)' }, parts.join(' · '));
+  }
   const signed = (n) => `${n >= 0 ? '+' : ''}${n}`;
 
   function applyControls(msg, t) {
@@ -867,7 +989,8 @@ export function init(ctx) {
         el('span', { class: `cc-result ${cls}`, text: result }),
         resolve
       ),
-      t.damage ? el('div', { class: 'cc-damage', title: dieTitle(t.damage) }, el('strong', { text: String(t.damage.total) }), ` ${c.damageType || 'damage'}${t.crit ? ' (crit dice doubled)' : ''}`) : null,
+      t.damage ? el('div', { class: 'cc-damage', title: dieTitle(t.damage) }, el('strong', { text: String(t.damage.total) }), ` ${c.damageType || 'damage'}${t.crit ? ' (crit dice doubled)' : t.autoCrit && t.hit === null ? ' (critical if it hits)' : ''}`) : null,
+      whyLine(c, t),
       applyControls(msg, t)
     );
   }
@@ -881,7 +1004,7 @@ export function init(ctx) {
         'span',
         { class: `cc-result ${t.save.success ? 'is-hit' : 'is-miss'}` },
         t.save.total !== undefined ? el('span', { class: 'cc-roll', title: dieTitle(t.save.roll), text: String(t.save.total) }) : null,
-        t.save.success ? ' Success' : ' Failure'
+        t.save.success ? ' Success' : t.save.auto ? ' Failure (automatic)' : ' Failure'
       );
     } else if (canRoll) {
       const b = el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Roll save' });
@@ -904,7 +1027,7 @@ export function init(ctx) {
       c.kind === 'concentration'
         ? el('div', { class: 'cc-damage' }, `DC ${t.dc} (took ${t.damage})`, t.dropped ? el('strong', { class: 'cc-note', text: ' · concentration lost' }) : t.save?.success ? ' · holds' : '')
         : null;
-    return el('li', { class: 'cc-target' }, el('div', { class: 'cc-line' }, el('span', { class: 'cc-name', text: t.name }), status, resolve), extra, c.kind === 'save' ? applyControls(msg, t) : null);
+    return el('li', { class: 'cc-target' }, el('div', { class: 'cc-line' }, el('span', { class: 'cc-name', text: t.name }), status, resolve), extra, whyLine(c, t), c.kind === 'save' ? applyControls(msg, t) : null);
   }
 
   function renderCard(msg) {
@@ -912,7 +1035,9 @@ export function init(ctx) {
     if (!c || !Array.isArray(c.targets)) return null;
     const icon = c.kind === 'attack' ? '⚔' : c.kind === 'save' ? '✦' : '◎';
     let sub = '';
-    if (c.kind === 'attack') sub = `${c.source?.name ?? ''}${c.mode === 'adv' ? ' · advantage' : c.mode === 'dis' ? ' · disadvantage' : ''}`;
+    // Cards with condition effects roll each target in its own mode (shown in the row); older ones in the chosen one.
+    const chosen = c.conditions === 'auto' ? null : c.mode;
+    if (c.kind === 'attack') sub = `${c.source?.name ?? ''}${chosen === 'adv' ? ' · advantage' : chosen === 'dis' ? ' · disadvantage' : ''}`;
     if (c.kind === 'save') sub = `${abilityShort(c.ability)} save DC ${c.dc}${c.damageRoll ? (c.half ? ' · half on success' : ' · none on success') : ''}${c.source ? ` · ${c.source.name}` : ''}`;
     if (c.kind === 'concentration') sub = 'CON save to keep concentrating';
     const list = el('ul', { class: 'cc-targets' }, c.targets.map((t) => (c.kind === 'attack' ? attackRow(msg, t) : saveRow(msg, t))));

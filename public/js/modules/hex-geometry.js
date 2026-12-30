@@ -351,8 +351,7 @@ export function forEachHexInRect(grid, rect, fn) {
 export function traceHexGrid(path, grid, rect) {
   return forEachHexInRect(grid, rect, (q, r) => {
     const c = hexCorners(grid, q, r);
-    path.moveTo(c[2].x, c[2].y);
-    path.lineTo(c[3].x, c[3].y);
+    path.moveTo(c[3].x, c[3].y);
     path.lineTo(c[4].x, c[4].y);
     path.lineTo(c[5].x, c[5].y);
     path.lineTo(c[0].x, c[0].y);

@@ -547,7 +547,7 @@ test('backup: settings and concentration survive export / import', async () => {
   const imp = await srv.services.backup.importArchive(exp.buffer, { gmName: 'Gemma' });
   const code = imp.room.code;
   const settings = srv.services.combat.settings(code);
-  assert.deepEqual(settings, { enabled: true, playersApply: false, concentration: false, autoApply: true });
+  assert.deepEqual(settings, { enabled: true, playersApply: false, concentration: false, autoApply: true, conditions: 'auto', exhaustionRules: '5.1' });
 
   // A backup made before autoApply existed (no such field) imports with the default (off).
   const zip = readZip(exp.buffer);
@@ -562,7 +562,7 @@ test('backup: settings and concentration survive export / import', async () => {
     return { name, data };
   });
   const legacy = await srv.services.backup.importArchive(writeZip(entries), { gmName: 'Gemma' });
-  assert.deepEqual(srv.services.combat.settings(legacy.room.code), { enabled: true, playersApply: false, concentration: false, autoApply: false });
+  assert.deepEqual(srv.services.combat.settings(legacy.room.code), { enabled: true, playersApply: false, concentration: false, autoApply: false, conditions: 'auto', exhaustionRules: '5.1' });
   const conc = Object.values(srv.services.combat.concentration(code));
   assert.deepEqual(conc.map((c) => c.spell), ['Shield of Faith']);
   const [tokenId] = Object.keys(srv.services.combat.concentration(code));

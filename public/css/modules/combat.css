@@ -137,3 +137,12 @@
 @media (pointer: coarse) {
   .cb-target-menu .btn, .cb-popbar .btn { min-height: 40px; }
 }
+
+/* F-067 condition effects */
+.cc-why { margin-top: 3px; font-size: 12px; color: var(--text-dim); line-height: 1.35; }
+.cc-why.is-suggest strong { color: var(--gold-hi); font-weight: 600; }
+.cc-why.is-override { font-style: italic; }
+.cb-effects { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; }
+.cb-effect-line { color: var(--text-dim); }
+.cb-effect-source { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cb-effect-source select { max-width: 160px; font-size: 12px; padding: 2px 4px; }

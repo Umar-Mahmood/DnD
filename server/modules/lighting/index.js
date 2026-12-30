@@ -217,11 +217,14 @@ export function register({ db, rooms, events, services, validate, UserError, log
     }
   }
 
-  /** Vision of a token on its map: { r: sight radius px (Infinity = unlimited), sense: truesight/blindsight px }. */
-  function visionOf(code, token, rec) {
+  /**
+   * Vision of a token on its map: { r: sight radius px (Infinity = unlimited), sense: truesight/blindsight px }.
+   * `force` (F-067 tokenSees): every creature has eyes, even one that is not a vision source for players.
+   */
+  function visionOf(code, token, rec, { force = false } = {}) {
     const cfg = tokenCfg(code, token.id);
     const enabled = cfg.enabled ?? isPartyToken(code, token);
-    if (!enabled) return null;
+    if (!enabled && !force) return null;
     const conds = conditionsOf(code, token.id);
     const blind = conds.includes('blinded');
     const toPx = (ft) => (ft > 0 ? px(code, token.mapId, ft) : 0);
@@ -1051,8 +1054,28 @@ export function register({ db, rooms, events, services, validate, UserError, log
     return false;
   }
 
+  /**
+   * F-067: can creature `viewer` see creature `target` (walls, darkness and darkvision,
+   * blinded, invisible vs truesight/blindsight)? null = unknown (vision is off on that
+   * scene). Uncached on purpose: it must not disturb the per-source polygon cache.
+   */
+  function tokenSees(code, viewer, target) {
+    if (!viewer || !target || viewer.mapId !== target.mapId) return null;
+    if (viewer.id === target.id) return true;
+    const rec = mapRec(code, viewer.mapId);
+    if (!rec?.enabled) return null;
+    const v = visionOf(code, viewer, rec, { force: true });
+    if (!v || !(v.r > 0)) return false;
+    const rad = ((target.size || 1) * gridSize(code, target.mapId)) / 2;
+    if (conditionsOf(code, target.id).includes('invisible') && Math.hypot(viewer.x - target.x, viewer.y - target.y) > v.sense + rad) return false;
+    const poly = computeVisibility(viewer.x, viewer.y, v.r, wallIndex(code, viewer.mapId), { bounds: boundsOf(code, viewer.mapId) });
+    const h = rad * 0.5;
+    return [[0, 0], [-h, -h], [h, -h], [-h, h], [h, h]].some(([dx, dy]) => polyContains(poly, target.x + dx, target.y + dy));
+  }
+
   services.lighting = {
     canSee: (code, token, player) => visionAllows(code, token, player),
+    tokenSees,
     pointInSight,
     enabled: (code, mapId) => !!mapRec(code, mapId)?.enabled,
     viewFor: (code, player) => viewFor(code, player),

@@ -83,7 +83,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 13 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
 | 14 | F-071 | GM screen (SRD reference + party glance) | M | `gmscreen` (+`rulesref`) | F-028, F-008, F-002 | todo |
 | 15 | F-068 | SRD class features automation | L | `features` | F-063, F-033, F-031 | todo |
-| 16 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | todo |
+| 16 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | done |
 | 17 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
 | 18 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
 | 19 | F-072 | In-world calendar, moons & campaign timeline | M | `calendar` | F-017 | todo |
@@ -335,7 +335,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **AC:** Export chat/roll log for a session as Markdown/HTML; filter by date; GM can pin "key moments" which appear in a recap.
 **Deps:** foundation chat.
 
-### F-035 Hex & gridless modes — M — `gridmodes` — todo
+### F-035 Hex & gridless modes — M — `gridmodes` — done
 **Why:** Overland/hex crawls and theatre-of-the-mind maps.
 **AC:** Scene grid type: square, hex (flat/pointy), none; snapping and ruler work in each.
 **Deps:** foundation grid (coordinate with Architect).

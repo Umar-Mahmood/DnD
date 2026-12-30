@@ -67,7 +67,9 @@ export function registerContentContributors(register) {
         if (!obj(s) || !isId(s.id) || !obj(s.data)) throw new Error('invalid');
         const ownerId = ids.player(s.ownerId);
         const opts = { data: s.data, ownerId, private: s.private === true };
-        // Trusted create normalises the data exactly like a JSON import (sheets-rules normalizeSheet).
+        // Trusted create normalises the data exactly like a JSON import (sheets-rules normalizeSheet),
+        // which also migrates older sheets to the Sheets v3 schema (pact slots, resources, featureList).
+        // The sheet document is stored whole, so v3 fields need no contributor change.
         const sheet = services.sheets?.create ? services.sheets.create(code, opts) : (await invoke('sheets:create', opts)).sheet;
         ids.set('sheet', s.id, sheet.id);
       });
