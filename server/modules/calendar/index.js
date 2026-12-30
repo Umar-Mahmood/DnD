@@ -236,7 +236,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       const a = ADVANCES[data.by];
       if (!a || !Object.hasOwn(ADVANCES, data.by)) throw new UserError('Unknown time step');
       const minutes = a.dawn ? minutesToDawn(s.cal, s.now) : a.days ? a.days * dayMinutes(s.cal) : a.minutes;
-      return advance(room, player, minutes, { label: a.title ?? a.label, rest: a.rest ?? null, applyRest: validate.bool(data.applyRest) });
+      return advance(room, player, minutes, { label: a.title ? a.label : '', rest: a.rest ?? null, applyRest: validate.bool(data.applyRest) });
     }
     const minutes = validate.clampInt(data.minutes, -LIMITS.advanceMinutes, LIMITS.advanceMinutes, { field: 'minutes' });
     if (!minutes) throw new UserError('Advance by at least one minute');

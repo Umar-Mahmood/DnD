@@ -17,3 +17,4 @@
 - [Grid modes](project_gridmodes.md) — F-035: grid.type, hex-geometry.js shared snapping/spawn/delta, hex template slack, prefab 60° steps
 - [Rules ref & GM screen](project_rulesref.md) — F-028/F-071: PDF-only rules build gotchas, rulesref card, data-condition hover, GM screen layout/watch
 - [Condition effects](project_conditions.md) — F-067: conditions-rules.js, reason redaction, rollAdjusters hook, SRD auto-crit choice, test gotchas
+- [Sheets v3](project_sheets_v3.md) — F-063/F-033: SRD spell+character data builds, pure build rules, server-only rolls, cast via combat, append gotcha
