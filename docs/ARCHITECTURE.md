@@ -134,7 +134,7 @@ Tabs are sorted by their `order` option, not by load order.
 | `connection` | Reconnect controller (F-053): `state`, `retryNow()`, `probe()`. Bus events `connection:state`, `connection:lost`, `connection:restored { downMs, restarted }`. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
 | `ui` | `tab(id, {label, order, icon})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). |
-| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end, cancel?, secondTap?} \| null, cache?, deps? })`, `requestRender(...layerIds)`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `drawImage(g, img\|levels, x, y, w, h)`, `sprite(key, w, h, paint)`, `zooming`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile* and *Board rendering & layer caching*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
+| `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end, cancel?, secondTap?} \| null, cache?, deps? })`, `requestRender(...layerIds)`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `drawImage(g, img\|levels, x, y, w, h)`, `sprite(key, w, h, paint)`, `zooming`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile* and *Board rendering & layer caching*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, grid calibration preview 87, wall tool 88, weather 70, cinematic 96). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
 | `room`, `me`, `players`, `isGM()` | Session info (read-only). |
@@ -606,6 +606,14 @@ Module `dungeon` (order 180). Layout (`public/js/modules/dungeon-gen.js`) and ar
   *Reload* in the banner. **E2E gotcha:** a controlled page bypasses Playwright `page.route`;
   use a fresh context, `serviceWorkers: 'block'`, `?nosw`, or `PWA_SW=off`. Edits to `public/`
   show up after a reload + the update banner (dev: the version is rechecked every 2 s).
+
+## Weather & cinematics (F-054 / F-055)
+
+- **Animated overlays** are uncached board layers (`weather` z 70, `cinematic` z 96) that draw in screen space (`g.setTransform(board.pixelRatio, …)`). Their rAF loops only call `requestRender('<layer id>')` and stop when nothing animates, so an idle board stays at zero frames. Copy this pattern for new animated effects.
+- **Time-synced effects without traffic.** Lightning strikes are a pure function of the weather `seed` and server time (`strikesBetween` in `weather-logic.js`). Cinematics are a pure function of `t = (serverNow - startedAt)/1000` (`frameAt` in `cinematic-logic.js`). The server sends one timestamp, and clients measure their offset (`cinematic:time`, or `ctx.state.audio.serverNow`).
+- **Audio hooks.** `ctx.state.audio.playLocalSfx(synth, volume)` plays a built-in one-shot on this client only. Weather presets pair ambience through `rooms.invoke('audio:mix:scene' | 'audio:layer:add' | 'audio:layer:remove')` as the GM, and only for the scene the GM is hearing.
+- **Cinematic contract.** While one plays, `ctx.state.cinematic.playing` is true, the body has class `cine-on` (chrome hidden by `css/modules/cinematic.css`), and bus `cinematic:playing` fires on start and stop. Modules that move the camera on their own (the stream camera does) should stand down meanwhile.
+- **Events.** Weather: `weather:get` (spectator-safe), `weather:set` / `weather:clear` (GM); server to client `weather:state { mapId, weather, now }` to the viewers of that scene. Cinematic: `cinematic:time` / `cinematic:get` (spectator-safe), `cinematic:skip` (viewer), `cinematic:list` / `save` / `remove` / `play` / `stop` (GM); server to client `cinematic:start` (audience), `cinematic:end`, and GM-only `cinematic:library` and `cinematic:status`.
 
 ## Board rendering & layer caching (F-040)
 

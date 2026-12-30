@@ -428,7 +428,7 @@ export function createWeatherRenderer() {
       const ox = (c.view?.x ?? 0) * 0.85 + c.dir.x * drift * dirK + Math.sin(c.t * 0.0004) * 14;
       const oy = (c.view?.y ?? 0) * 0.85 + c.dir.y * drift * dirK + Math.cos(c.t * 0.00033) * 14;
       pat.setTransform?.(new DOMMatrix([scale, 0, 0, scale, ox, oy]));
-      g.globalAlpha = (0.12 + 0.3 * e.intensity) * alphaK;
+      g.globalAlpha = (0.06 + 0.17 * e.intensity) * alphaK;
       g.fillStyle = pat;
       g.fillRect(0, 0, c.w, c.h);
     }

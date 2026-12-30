@@ -72,7 +72,7 @@ In-progress items first, then todo by rank, then shipped.
 | 26 | F-022 | Macros & quick-roll bar | M | `macros` | foundation | todo |
 | 27 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | todo |
 | 28 | F-027 | Presence polish: avatars, typing, kick | S | `presence` | foundation | todo |
-| 29 | F-054 | Weather & particle effects | S | `weather` | F-009 | todo |
+| 29 | F-054 | Weather & particle effects | S | `weather` | F-009 | done |
 | 30 | F-049 | Shared party inventory & loot | S | `partyinv` | F-008 | done |
 | 31 | F-047 | Session scheduling & RSVP | M | `schedule` | foundation | todo |
 | 32 | F-033 | Rests & resource tracking | S | `resources` | F-008 | todo |
@@ -86,7 +86,7 @@ In-progress items first, then todo by rank, then shipped.
 | 40 | F-025 | Token art tools (auto-crop/ring) | S | `tokenart` | foundation | todo |
 | 41 | F-032 | Token auras & vision radius | S | `auras` | foundation | todo |
 | 42 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | todo |
-| 43 | F-055 | Cinematic scene mode | M | `cinematic` | F-009, F-039 | todo |
+| 43 | F-055 | Cinematic scene mode | M | `cinematic` | F-009, F-039 | done |
 | 44 | F-057 | Procedural dungeon generator | M | `dungeon` | F-009 (+F-045, F-016, F-048) | done |
 | 45 | F-059 | Discord & webhook integration | S | `webhooks` | foundation | todo |
 | 46 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | todo |
@@ -389,12 +389,12 @@ In-progress items first, then todo by rank, then shipped.
 **AC:** Web app manifest + service worker caching the app shell, module JS/CSS, SRD data and viewed map images (cache-busted by version); installable on Android/desktop, add-to-home-screen on iOS; reconnect banner with exponential backoff and full re-sync on reconnect (no duplicate rolls: idempotency keys for `dice:roll`/`chat:send`); offline read-only access to your own sheets and journal entries already loaded; Lighthouse PWA checks pass.
 **Deps:** foundation; coordinate with Architect on socket reconnect.
 
-### F-054 Weather & particle effects — S — `weather` — todo
+### F-054 Weather & particle effects — S — `weather` — done
 **Why:** Promoted from the ideas pipeline. Cheap immersion: rain, snow, fog, embers, leaves per scene, synced. Alchemy-style atmosphere without video.
 **AC:** Per-scene effect (rain, snow, fog bank, embers, ash, leaves, sandstorm) with intensity, wind direction, tint; drawn on a single canvas overlay above the map and below the UI; ≤1 ms/frame at 1080p; pauses in hidden tabs; respects prefers-reduced-motion (static tint instead) and a per-user "effects off"; optional pairing with an F-018 ambience track.
 **Deps:** F-009; pairs with F-018.
 
-### F-055 Cinematic scene mode — M — `cinematic` — todo
+### F-055 Cinematic scene mode — M — `cinematic` — done
 **Why:** Promoted from the ideas pipeline. Theatre-of-the-mind moments (arrival in a city, a villain reveal) deserve full-screen art, a title and music, not a battle map.
 **AC:** GM creates "cinematic" scenes: full-bleed art with slow pan/zoom (Ken Burns), title/subtitle, narration text that types in, optional music cue (F-018) and weather (F-054); GM pushes it to all or chosen players and dismisses it; players can still chat and roll underneath; reduced-motion respected.
 **Deps:** F-009, F-039; better with F-018.
