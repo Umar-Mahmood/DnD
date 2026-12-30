@@ -1,0 +1,24 @@
+# Rollhaven behind Caddy: automatic HTTPS (Let's Encrypt / ZeroSSL), HTTP->HTTPS
+# redirect, HTTP/2 + HTTP/3. WebSockets (socket.io) are proxied automatically.
+# DOMAIN and ACME_EMAIL come from .env through docker-compose.yml.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	# Caddy replaces any client-sent X-Forwarded-For with the real client
+	# address and sets X-Forwarded-Proto/Host; the app trusts it via TRUST_PROXY.
+	reverse_proxy app:3000 {
+		# Large campaign imports (BACKUP_MAX_MB, default 600 MB) stream straight through.
+		flush_interval -1
+	}
+
+	# The app sets its own security headers (CSP, HSTS over HTTPS, nosniff,
+	# frame-ancestors). Only hide the proxy's banner.
+	header -Server
+
+	log {
+		output stdout
+		format console
+	}
+}

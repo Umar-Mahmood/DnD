@@ -1,7 +1,7 @@
 import { el, clear } from './dom.js';
 import {
   GROUPS, resolveTab, resolveSection, homeOf, visibleFor, splitCount, badgeText, groupBadge, pickGroupTab,
-  parseNavState, pushRecent, searchCommands,
+  parseNavState, pushRecent, searchCommands, normalizeShortcut, findShortcutConflicts, shortcutsFor,
 } from './nav-logic.js';
 
 /**
@@ -12,6 +12,7 @@ import {
  *   ui.action({ id: 'fit', label: 'Fit', onClick })                  // top-bar button
  *   ui.badge('chat', 3)                                              // unread count on a tab (true = dot, 0 = clear)
  *   ui.command({ id: 'x', label: 'Do X', run })                      // extra entry in the Ctrl+K palette
+ *   ui.shortcut({ id: 'x', keys: 'Shift+X', label: 'Do X' })          // declare a key (Help, palette, clash check)
  *   ui.toast('Saved', { type: 'success' })
  *
  * Navigation (UX pass): tabs are grouped into four sections (Play / Map / World /
@@ -276,17 +277,43 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
   // ------------------------------------------------------------ command palette
   const extraCommands = new Map(); // id -> { id, label, keywords, run, roles, group }
   /** Add an entry to the Ctrl+K palette. `run()` is called when it is picked. */
-  function command({ id, label, keywords = '', run, roles = null, context = 'Command' }) {
+  function command({ id, label, keywords = '', run, roles = null, context = 'Command', keys = null }) {
     if (!id || typeof run !== 'function') return;
-    extraCommands.set(id, { id: `cmd:${id}`, kind: 'action', label, keywords, run, roles, context });
+    extraCommands.set(id, { id: `cmd:${id}`, kind: 'action', label, keywords, run, roles, context, keys: normalizeShortcut(keys) ?? keys });
   }
+
+  // ------------------------------------------------------------ keyboard shortcuts
+  // A registry of who binds which key, so two modules cannot silently take the
+  // same one. Modules keep handling their own keydown; they declare the binding
+  // here so Help and the palette can list it and clashes are reported.
+  const shortcutMap = new Map(); // id -> { id, keys, label, roles, order, scope, tab, context }
+  const reportedClashes = new Set();
+  /**
+   * Declare a binding. `keys` like "H", "Shift+H", "Ctrl+K"; `scope: 'mouse'`
+   * for gestures such as "Alt + click" (listed, not checked). `tab`: the key
+   * opens that tab (its palette entry shows the key).
+   */
+  function shortcut({ id, keys, label, roles = null, order = 100, scope = 'key', tab: tabId = null, context = '' }) {
+    if (!id || !keys || !label) return;
+    const norm = scope === 'mouse' ? keys : normalizeShortcut(keys) ?? keys;
+    shortcutMap.set(id, { id, keys: norm, label, roles, order, scope, tab: tabId ? resolveTab(tabId) : null, context });
+    for (const c of findShortcutConflicts([...shortcutMap.values()])) {
+      const sig = `${c.keys}:${c.ids.sort().join(',')}`;
+      if (reportedClashes.has(sig)) continue;
+      reportedClashes.add(sig);
+      console.warn(`[ui] keyboard shortcut ${c.keys} is bound more than once: ${c.ids.join(', ')}`);
+    }
+    renderCommandsLater();
+  }
+  const shortcutList = () => shortcutsFor([...shortcutMap.values()], role);
 
   function allCommands() {
     const out = [];
     for (const t of tabs.values()) {
       if (!shown(t)) continue;
       const groupLabel = GROUPS.find((g) => g.id === t.group)?.label ?? '';
-      out.push({ id: `tab:${t.id}`, kind: 'tab', label: t.label, context: groupLabel, keywords: t.keywords, group: t.group, order: t.order, badge: t.badge, run: () => activate(t.id, { user: true }) });
+      const tabKey = [...shortcutMap.values()].find((k) => k.tab === t.id)?.keys ?? null;
+      out.push({ id: `tab:${t.id}`, kind: 'tab', label: t.label, context: groupLabel, keys: tabKey, keywords: t.keywords, group: t.group, order: t.order, badge: t.badge, run: () => activate(t.id, { user: true }) });
       for (const [sid, s] of t.sections) {
         if (!s.title || s.node.hidden) continue;
         out.push({
@@ -310,6 +337,7 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
     }
     for (const a of actions) {
       if (!a.node.isConnected || a.node.hidden || a.node.closest('[hidden]')) continue;
+      if (extraCommands.has(a.id)) continue; // the module listed it itself (with a better label)
       out.push({ id: `act:${a.id}`, kind: 'action', label: a.label, context: 'Top bar', keywords: a.title ?? '', run: () => a.node.click() });
     }
     for (const c of extraCommands.values()) if (!c.roles || !role || c.roles.includes(role)) out.push(c);
@@ -372,7 +400,8 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
           el('span', { class: 'palette-kind', 'aria-hidden': 'true', text: c.kind === 'tab' ? '▣' : c.kind === 'section' ? '§' : '▸' }),
           el('span', { class: 'palette-label', text: c.label }),
           b !== null ? el('span', { class: `nav-badge${b === '' ? ' dot' : ''}`, text: b }) : null,
-          el('span', { class: 'palette-context', text: c.context ?? '' })
+          el('span', { class: 'palette-context', text: c.context ?? '' }),
+          c.keys ? el('kbd', { class: 'palette-keys', text: c.keys }) : null
         )
       );
     });
@@ -471,6 +500,8 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
     node.style.zIndex = String(++windowZ);
   }
 
+  shortcut({ id: 'palette', keys: 'Ctrl+K', label: 'Find any tool or panel (⌘K on a Mac)', order: 1 });
+
   return {
     tab,
     section,
@@ -482,6 +513,11 @@ export function createUI({ tabsNav, tabsBody, actionsBar, toastHost, bus, storag
     openGroup,
     badge,
     command,
+    shortcut,
+    /** Declared bindings for the current role, for Help. */
+    shortcuts: shortcutList,
+    /** Clashing bindings: [{ keys, ids }] (also logged as a console warning). */
+    shortcutConflicts: () => findShortcutConflicts([...shortcutMap.values()]),
     openPalette,
     setRole,
     clear,

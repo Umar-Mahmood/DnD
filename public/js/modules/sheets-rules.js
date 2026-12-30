@@ -98,6 +98,29 @@ const FULL_SLOTS = [
   [4, 3, 3, 3, 3, 2, 2, 1, 1],
 ];
 
+/**
+ * Spell slots for a (multi)class list: { slots: {1..9}, pact: { level, max } }.
+ * One class uses its own table; several combine full + half (rounded down)
+ * caster levels on the full-caster table (SRD multiclass spellcaster rule).
+ * Warlock Pact Magic stays separate.
+ */
+export function slotsForClasses(list) {
+  const out = { slots: Object.fromEntries(SPELL_LEVELS.map((l) => [l, 0])), pact: { level: 0, max: 0 } };
+  const casters = list.map((c) => ({ ...c, info: findClass(c.name) })).filter((c) => c.info?.caster);
+  for (const c of casters.filter((x) => x.info.caster === 'pact')) {
+    const p = slotsFor(c.info.name, c.level);
+    const lvl = SPELL_LEVELS.find((l) => p[l] > 0) ?? 0;
+    out.pact = { level: lvl, max: lvl ? p[lvl] : 0 };
+  }
+  const others = casters.filter((x) => x.info.caster !== 'pact');
+  if (others.length === 1) Object.assign(out.slots, slotsFor(others[0].info.name, others[0].level));
+  else if (others.length > 1) {
+    const casterLevel = others.reduce((n, c) => n + (c.info.caster === 'full' ? c.level : Math.floor(c.level / 2)), 0);
+    if (casterLevel > 0) (FULL_SLOTS[Math.min(20, casterLevel) - 1] ?? []).forEach((n, i) => (out.slots[i + 1] = n));
+  }
+  return out;
+}
+
 export const findClass = (name) => CLASSES.find((c) => c.name.toLowerCase() === String(name ?? '').trim().toLowerCase()) ?? null;
 
 /** Spell slot maxima for a class and level: { 1: n, ..., 9: n } (zeros where none). */
@@ -134,9 +157,15 @@ const obj = (fields) => ({ t: 'obj', fields });
 const list = (max, fields) => ({ t: 'list', max, item: obj(fields) });
 const perKey = (keys, node) => obj(Object.fromEntries(keys.map((k) => [k, node])));
 
-export const LIMITS = { attacks: 40, spells: 300, inventory: 300, opsPerUpdate: 60, sheetBytes: 200_000 };
+export const LIMITS = { attacks: 40, spells: 300, inventory: 300, opsPerUpdate: 60, sheetBytes: 200_000, classes: 4, resources: 30, featureList: 150 };
+
+// Sheets v3: schema version of new / migrated sheets (see migrateSheet).
+export const SHEET_VERSION = 3;
+export const RECHARGES = ['short', 'long', 'none'];
+export const RECHARGE_LABELS = { short: 'Short rest', long: 'Long rest', none: 'Manual' };
 
 export const SCHEMA = obj({
+  v: int(0, 99), // schema version (0 = before Sheets v3; migrateSheet sets SHEET_VERSION)
   name: str(60, { def: 'New Adventurer' }),
   cls: str(40),
   subclass: str(60),
@@ -161,6 +190,10 @@ export const SCHEMA = obj({
   initBonus: int(-20, 20),
   hitDie: oneOf(HIT_DICE, 'd8'),
   hitDiceUsed: int(0, 20),
+  // v3 multiclass: per-class levels (empty or one entry = single class, read cls/subclass/level),
+  // and hit dice spent per die size (hitDiceUsed stays the total; see hitDicePools).
+  classes: list(LIMITS.classes, { name: str(40), subclass: str(60), level: int(1, 20, 1) }),
+  hitDiceSpent: perKey(HIT_DICE, int(0, 20)),
   deathSaves: obj({ success: int(0, 3), failure: int(0, 3) }),
   conditions: perKey(CONDITION_KEYS, bool()), // F-044: mirrored with linked tokens
   exhaustion: int(0, MAX_EXHAUSTION),
@@ -179,6 +212,9 @@ export const SCHEMA = obj({
 
   spellAbility: oneOf(['', 'int', 'wis', 'cha'], ''),
   slots: perKey(SPELL_LEVELS.map(String), obj({ max: int(0, 9), used: int(0, 9) })),
+  // v3: warlock Pact Magic slots (all of one level, back on a short rest).
+  pact: obj({ level: int(0, 5), max: int(0, 4), used: int(0, 4) }),
+  concentration: str(60), // the spell this character is concentrating on ('' = none)
   spells: list(LIMITS.spells, {
     name: str(60, { def: 'New spell' }),
     level: int(0, 9),
@@ -188,6 +224,27 @@ export const SCHEMA = obj({
     attack: bool(), // roll a spell attack
     roll: dice(), // damage / healing dice
     notes: str(300),
+    srd: str(60), // v3: SRD spell id (spells module) for details and click-to-cast
+    always: bool(), // v3: always prepared (domain / oath spells)
+    source: str(40), // v3: class that grants it (multiclass)
+  }),
+
+  // v3 (F-033): limited-use features with their recharge. `key` ties an entry to an
+  // SRD class / species resource so level-up keeps its maximum current.
+  resources: list(LIMITS.resources, {
+    name: str(40, { def: 'Resource' }),
+    key: str(30),
+    max: int(0, 999, 1),
+    used: int(0, 999),
+    recharge: oneOf(RECHARGES, 'long'),
+    die: str(6),
+  }),
+  // v3: SRD features & traits (wizard / level-up), shown as cards; `features` stays free text.
+  featureList: list(LIMITS.featureList, {
+    name: str(80, { def: 'Feature' }),
+    source: str(60),
+    level: int(0, 20),
+    text: text(6000),
   }),
 
   inventory: list(LIMITS.inventory, {
@@ -299,12 +356,80 @@ export function defaultSheet(overrides = {}) {
  */
 export function normalizeSheet(raw) {
   const src = raw && typeof raw === 'object' && raw.format === 'rollhaven-sheet' && raw.data ? raw.data : raw;
-  return build(SCHEMA, src);
+  return migrateSheet(build(SCHEMA, src));
+}
+
+/**
+ * Bring a clean sheet up to SHEET_VERSION (idempotent). v3: a single-class
+ * Warlock's slots move to `pact` (Pact Magic comes back on a short rest);
+ * multiclass entries are made consistent with `level`; hit dice spent per die
+ * are reconciled with `hitDiceUsed`.
+ */
+export function migrateSheet(d) {
+  if (d.v < 3) {
+    const cls = classesOf(d);
+    if (cls.length === 1 && findClass(cls[0].name)?.caster === 'pact' && d.pact.max === 0) {
+      const lvl = [...SPELL_LEVELS].reverse().find((l) => d.slots[l].max > 0);
+      if (lvl && lvl <= 5) {
+        d.pact = { level: lvl, max: Math.min(4, d.slots[lvl].max), used: Math.min(4, d.slots[lvl].used) };
+        for (const l of SPELL_LEVELS) d.slots[l] = { max: 0, used: 0 };
+      }
+    }
+  }
+  if (d.classes.length >= 2) {
+    d.level = Math.min(20, d.classes.reduce((n, c) => n + c.level, 0));
+    d.cls = d.classes[0].name;
+    d.subclass = d.classes[0].subclass;
+  }
+  d.pact.used = Math.min(d.pact.used, d.pact.max);
+  for (const l of SPELL_LEVELS) d.slots[l].used = Math.min(d.slots[l].used, d.slots[l].max);
+  for (const r of d.resources) r.used = Math.min(r.used, r.max);
+  d.hitDiceUsed = Math.min(d.hitDiceUsed, d.level);
+  d.v = Math.max(d.v, SHEET_VERSION);
+  return d;
+}
+
+/** Classes with levels: the multiclass list, or the single class from cls/subclass/level. */
+export function classesOf(d) {
+  if (d.classes?.length >= 2) return d.classes.map((c) => ({ name: c.name, subclass: c.subclass, level: c.level }));
+  return d.cls ? [{ name: d.cls, subclass: d.subclass, level: d.level }] : [];
+}
+
+/**
+ * Hit dice per die size: [{ die, total, used }] (largest die first). Single-class
+ * sheets have one pool (the sheet's hitDie). For multiclass sheets, the spent
+ * counts come from hitDiceSpent, reconciled with the hitDiceUsed total (an older
+ * client may have changed only the total: the difference goes to the largest dice).
+ */
+export function hitDicePools(d) {
+  const cls = classesOf(d);
+  const totals = new Map();
+  if (cls.length >= 2) for (const c of cls) {
+    const die = findClass(c.name)?.hitDie ?? d.hitDie;
+    totals.set(die, (totals.get(die) ?? 0) + c.level);
+  }
+  else totals.set(d.hitDie, d.level);
+  const pools = [...totals].map(([die, total]) => ({ die, total, used: 0 })).sort((a, b) => Number(b.die.slice(1)) - Number(a.die.slice(1)));
+  if (pools.length === 1) {
+    pools[0].used = Math.min(pools[0].total, d.hitDiceUsed);
+    return pools;
+  }
+  let left = Math.min(d.hitDiceUsed, pools.reduce((n, p) => n + p.total, 0));
+  for (const p of pools) {
+    p.used = Math.min(p.total, d.hitDiceSpent?.[p.die] ?? 0, left);
+    left -= p.used;
+  }
+  for (const p of pools) {
+    const more = Math.min(p.total - p.used, left);
+    p.used += more;
+    left -= more;
+  }
+  return pools;
 }
 
 /** The export file for a sheet. */
 export function exportSheet(data) {
-  return { format: 'rollhaven-sheet', version: 1, exportedAt: new Date().toISOString(), srd: SRD_ATTRIBUTION, data };
+  return { format: 'rollhaven-sheet', version: SHEET_VERSION, exportedAt: new Date().toISOString(), srd: SRD_ATTRIBUTION, data };
 }
 
 // -------------------------------------------------------------------- ops
@@ -443,6 +568,7 @@ export function derive(d) {
     spellAttack: spellMod === null ? null : pb + spellMod,
     attacks,
     hitDiceLeft: Math.max(0, d.level - d.hitDiceUsed),
+    hitDice: hitDicePools(d),
     weight: Math.round(weight * 100) / 100,
     capacity: d.abilities.str * 15,
   };
@@ -517,9 +643,14 @@ export function buildRoll(d, { kind, key, mode = 'normal', crit = false } = {}) 
       if (!s.roll) throw new SheetError(`${s.name} has no dice to roll`);
       return { expression: crit ? critExpression(s.roll) : s.roll, label: `${who} · ${s.name}${crit ? ' (critical)' : ''}` };
     }
-    case 'hitdie':
+    case 'hitdie': {
       if (x.hitDiceLeft <= 0) throw new SheetError('No hit dice left');
-      return { expression: withMod(`1${d.hitDie}`, x.mods.con), label: `${who} · Hit die (${d.hitDie})`, hitDie: true };
+      // key: a die size to spend (multiclass); default the largest die with any left.
+      const pools = hitDicePools(d);
+      const pool = (HIT_DICE.includes(key) ? pools.find((p) => p.die === key) : null) ?? pools.find((p) => p.used < p.total);
+      if (!pool || pool.used >= pool.total) throw new SheetError(`No ${key ?? ''} hit dice left`.replace('  ', ' '));
+      return { expression: withMod(`1${pool.die}`, x.mods.con), label: `${who} · Hit die (${pool.die})`, hitDie: pool.die };
+    }
     default:
   }
   throw new SheetError('Nothing to roll');
@@ -545,6 +676,10 @@ export function rollEffects(d, built, roll) {
   }
   if (built.hitDie) {
     ops.push({ op: 'set', path: ['hitDiceUsed'], value: Math.min(d.level, d.hitDiceUsed + 1) });
+    if (typeof built.hitDie === 'string' && classesOf(d).length >= 2) {
+      const pool = hitDicePools(d).find((p) => p.die === built.hitDie);
+      ops.push({ op: 'set', path: ['hitDiceSpent', built.hitDie], value: Math.min(20, (pool?.used ?? 0) + 1) });
+    }
     ops.push({ op: 'set', path: ['hp'], value: Math.min(d.hpMax, Math.max(0, d.hp) + Math.max(0, roll.total)) });
   }
   return ops;
@@ -564,5 +699,7 @@ export function summarize(d) {
     hpTemp: d.hpTemp,
     ac: d.ac,
     init: derive(d).init,
+    classes: classesOf(d).map((c) => `${c.name} ${c.level}`).join(' / '),
+    concentration: d.concentration,
   };
 }

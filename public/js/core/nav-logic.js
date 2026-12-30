@@ -214,3 +214,77 @@ export function searchCommands(commands, query, { recent = [], limit = 12 } = {}
     .slice(0, limit)
     .map((x) => x.c);
 }
+
+// ------------------------------------------------------------------ keyboard shortcuts
+const MOD_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+const MOD_NAMES = { ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift', meta: 'Meta', cmd: 'Meta', '⌘': 'Meta' };
+
+/**
+ * Canonical form of a key combo: modifiers in a fixed order, one-letter keys
+ * upper-case ("shift+h" → "Shift+H", "ctrl + k" → "Ctrl+K"). Returns null for
+ * an empty or modifier-only combo. Free text such as "Alt + click" is kept as
+ * written (it is listed in Help, but is not a key binding to check).
+ */
+export function normalizeShortcut(keys) {
+  const parts = String(keys ?? '').split('+').map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const mods = new Set();
+  let key = null;
+  for (const p of parts) {
+    const mod = MOD_NAMES[p.toLowerCase()];
+    if (mod) mods.add(mod);
+    else if (key === null) key = p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1);
+    else return null; // two non-modifier keys: not a combo
+  }
+  if (!key) return null;
+  return [...MOD_ORDER.filter((m) => mods.has(m)), key].join('+');
+}
+
+/** Combo of a keydown event in the same canonical form ("Shift+H"). */
+export function shortcutOfEvent(ev) {
+  const key = ev?.key;
+  if (!key || ['Control', 'Alt', 'Shift', 'Meta'].includes(key)) return null;
+  const mods = [ev.ctrlKey && 'Ctrl', ev.altKey && 'Alt', ev.shiftKey && 'Shift', ev.metaKey && 'Meta'].filter(Boolean);
+  return normalizeShortcut([...mods, key.length === 1 ? key.toUpperCase() : key].join('+'));
+}
+
+/** Do two role lists overlap? null / empty means "everyone". */
+function rolesOverlap(a, b) {
+  if (!a?.length || !b?.length) return true;
+  return a.some((r) => b.includes(r));
+}
+
+/**
+ * Bindings that clash: the same canonical combo registered by two different
+ * ids for roles that overlap. Returns [{ keys, ids: [...] }].
+ */
+export function findShortcutConflicts(shortcuts) {
+  const byKeys = new Map();
+  for (const s of shortcuts) {
+    const k = normalizeShortcut(s.keys);
+    if (!k || s.scope === 'mouse') continue;
+    if (!byKeys.has(k)) byKeys.set(k, []);
+    byKeys.get(k).push(s);
+  }
+  const out = [];
+  for (const [keys, list] of byKeys) {
+    const ids = new Set();
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        if (list[i].id !== list[j].id && rolesOverlap(list[i].roles, list[j].roles)) {
+          ids.add(list[i].id);
+          ids.add(list[j].id);
+        }
+      }
+    }
+    if (ids.size) out.push({ keys, ids: [...ids] });
+  }
+  return out;
+}
+
+/** Bindings for one role, sorted for display (keys order, then label). */
+export function shortcutsFor(shortcuts, role) {
+  return shortcuts
+    .filter((s) => !s.roles?.length || !role || s.roles.includes(role))
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || String(a.label).localeCompare(String(b.label)));
+}

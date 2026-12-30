@@ -134,7 +134,7 @@ Where a tab shows up in the side panel (section, order, label) is decided by
 | `socket` | `request(event, data, { timeout, queue })` returns a Promise of the ack and rejects with `Error(message)`. `send(event, data)` is fire-and-forget (dropped while offline). `on(event, fn)` returns an unsubscribe function. `ready`, `stats()`, `onChange(fn)`, `idle(ms)`: offline queue (F-053). |
 | `connection` | Reconnect controller (F-053): `state`, `retryNow()`, `probe()`. Bus events `connection:state`, `connection:lost`, `connection:restored { downMs, restarted }`. |
 | `bus` | Client event bus: `on`, `once`, `emit`. Core events: `room:joined`, `room:presence`, `room:updated`, `board:view`, `board:click`, `board:image`, `ui:tab`. Module events: `map:changed`, `token:selected`, `chat:message`, `chat:send` (post text through chat). |
-| `ui` | `tab(id, {label, order, icon, group?, keywords?, roles?})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `badge(tabId, n \| true \| 0)` (unread count / dot on a tab and its section), `command({id, label, keywords, run, roles?, context?})` (extra Ctrl+K palette entry), `activate(tabId)`, `openGroup(id)`, `openPalette(query)`, `isShowing(tabId)` (tab open and panel not collapsed), `openInvite(pane?)` (set by the invite module), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). `setRole(role)` is called by core before modules load. |
+| `ui` | `tab(id, {label, order, icon, group?, keywords?, roles?})`, `section(tabId, {id, order, grow, title})`, `action({...})` (top-bar button), `shortcut({id, keys, label, roles?, tab?})` / `shortcuts()` / `shortcutConflicts()` (key registry, see *Board keyboard shortcuts*), `badge(tabId, n \| true \| 0)` (unread count / dot on a tab and its section), `command({id, label, keywords, run, roles?, context?})` (extra Ctrl+K palette entry), `activate(tabId)`, `openGroup(id)`, `openPalette(query)`, `isShowing(tabId)` (tab open and panel not collapsed), `openInvite(pane?)` (set by the invite module), `toast(msg, {type})`, `field(label, control, hint)`, `stylesheet(href)`, `clear(node)`, `raise(node)` (bring a floating window to the front: one stacking order shared by all modules, z 40–800). `setRole(role)` is called by core before modules load. |
 | `board` | Canvas: `addLayer({ id, z, draw(g, board), pointerDown(e) -> {move, end, cancel?, secondTap?} \| null, cache?, deps? })`, `requestRender(...layerIds)`, `toWorld`, `toScreen`, `fit`, `fitContent`, `centerOn`, `zoomAt`, `visibleRect()`, `image(url)`, `drawImage(g, img\|levels, x, y, w, h)`, `sprite(key, w, h, paint)`, `zooming`, `view`, `bounds`, `cancelGesture()`, `setPixelRatioCap(n)` (see *Touch & mobile* and *Board rendering & layer caching*). Layers draw in world coordinates (map pixels). Current z values: map 0, grid 10, tokens 20 (vision darkness 16, walls/door icons 27, table display footprint 86 (GM), grid calibration preview 87, wall tool 88, weather 70, cinematic 96). Grid `size`/`offsetX`/`offsetY` may be fractional (2 decimals, F-026). |
 | `api` | `get/post/put/del(path, { json \| form })`. Sends the player key automatically. |
 | `el` | `el(tag, attrs, ...children)` DOM builder. Children are added as text nodes. |
@@ -384,9 +384,50 @@ on top of the token visibility pipeline:
   lighting also follows `tokenstatus:changed` (blinded / invisible) and
   `sheet:updated` (darkvision from the linked sheet's species). Polygons are
   cached per token by position, radius and wall revision.
+- **Incremental work (QA P1).** A wall edit or door toggle recomputes only the
+  polygons the changed walls can affect (`wallAffects`: the wall was hit by a
+  ray, or touches a conservative bound of the polygon); the others carry over
+  to the new revision. Each polygon caches which tokens it sees and its
+  explored-cell spans, and each player's memory remembers which polygon of
+  every source it has absorbed, so an unchanged source costs a Map lookup. A
+  moving source re-checks only the players who see through it and only the
+  tokens its old and new polygons disagree on, via
+  `services.tokens.refresh(code, { playerIds, tokenIds })` (both optional;
+  default = everyone, every token). Wall edits likewise refresh only the tokens
+  a replaced polygon disagrees on. `test/lighting.test.js` has a randomized
+  test comparing this with a from-scratch recompute after every step; keep it
+  green when touching the caches. Benchmark: `scripts/perf/lighting-bench.js`
+  (numbers in docs/PERF.md).
 - **Geometry** (ray casting over a uniform grid, point-in-polygon, movement
   blocking, explored rasters) is the pure module
   `public/js/modules/lighting-geometry.js`, shared by server, client and tests.
+  Polygons from `computeVisibility` carry their origin and vertex angles, so
+  `polyContains` is a binary search over the fan (O(log n), with an even-odd
+  fallback within 1e-6 px of an edge). Explored memory is rasterized with
+  `polygonSpans` (scanline, computed once per polygon) + `applySpans`.
+
+### Position-based hidden content: `services.visibility` (QA O11)
+
+Fog is the same for every player; vision is per player. Anything a GM places
+on the map by position (measure templates, drawings, pings and lasers,
+journal pins) is filtered with ONE helper from the `visibility` module
+(order 151):
+
+- `services.visibility.pointVisibleTo(code, mapId, player, where, { memory })`:
+  `where` is `{ x, y }`, `[x, y]`, a list of points (visible if any is) or a
+  rect `{ x, y, w, h }`. A point must be revealed by fog AND, on scenes with
+  vision, inside one of the player's vision polygons
+  (`services.lighting.pointInSight`). `memory: true` also accepts cells the
+  player has explored: use it for static annotations (drawings, pins), not for
+  live things (templates, pings). GMs always see.
+- `services.visibility.hides(code, mapId)`: fog or vision on (e.g. draw keeps
+  GM live previews from players then).
+- Domain event `visibility:changed { roomCode, mapId, playerIds|null }` fires on
+  `fog:changed` and `lighting:changed` (vision sources moved, walls/doors,
+  settings). It can fire for every step of a drag, so listeners must batch
+  (debounce) and send per-player differences, tracking what each player was
+  sent, never full re-broadcasts. New position-based hidden content should do
+  the same.
 
 ## Campaign backup: the contributor contract (F-036)
 
@@ -719,7 +760,14 @@ The `mobile` client module owns phone/tablet behaviour; feature modules rarely n
 ## Board keyboard shortcuts
 
 Global: **Ctrl+K / ⌘K** opens the command palette (core `ui.js`, works while typing).
-Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `A` for a quick attack on the token under the cursor (then `1`–`9` in its menu), `H` for the GM hot-seat view, `D`/`1`–`7`
+**Declare every key you bind** with `ui.shortcut({ id, keys, label, roles?, tab?, scope? })`
+(id named after the owning module, e.g. `handouts-open`): Help lists the registry for the
+viewer's role, the palette shows the key next to the tab / command (`ui.command({ …, keys })`),
+and a second id taking the same combo for overlapping roles logs `[ui] keyboard shortcut … is
+bound more than once` (`ui.shortcutConflicts()`); `test/ux.test.js` scans the client and fails on
+a clash. The registry is declarative: modules still handle their own `keydown`. Taken: `Ctrl+K`,
+`M`, `T`, `X`, `Shift+X`, `A`, `D`, `L` (GM), `H` (Handouts), `Shift+H` (GM hot-seat; Esc or H exits), `Delete`.
+Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `A` for a quick attack on the token under the cursor (then `1`–`9` in its menu), `H` for Handouts, `Shift+H` for the GM hot-seat view, `D`/`1`–`7`
 for draw, `L`/`1`–`6`/`S`/Del/Esc/Enter for the GM wall tool, fog's
 Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they
 would also fire while the user works in a sheet window or the side panel.

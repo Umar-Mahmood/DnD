@@ -1,0 +1,38 @@
+# Bare-Node deployment (docs/DEPLOY.md, path B).
+# /etc/systemd/system/rollhaven.service
+[Unit]
+Description=Rollhaven virtual tabletop
+Documentation=https://github.com/Umar-Mahmood/DnD/blob/main/docs/DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rollhaven
+Group=rollhaven
+WorkingDirectory=/opt/rollhaven
+EnvironmentFile=/etc/rollhaven/rollhaven.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server/index.js
+# SIGTERM = graceful shutdown (rooms flushed, DB closed; hard exit after 10 s)
+KillSignal=SIGTERM
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=3
+
+# Hardening: the app only writes its data dir (and backups via the timer).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/rollhaven
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

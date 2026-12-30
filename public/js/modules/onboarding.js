@@ -103,18 +103,23 @@ export const PLAYER_TIPS = [
   { title: 'Point things out', text: 'Alt+click the map to ping a spot for everyone. Alt+drag draws a laser trail.' },
 ];
 
+// The map's built-in bindings, declared into the shared registry (ui.shortcut)
+// with ids named after the module that handles each key, so a module that
+// binds the same key later shows up as a clash. Help lists the registry, so
+// keys other modules declare (H Handouts, Shift+H hot-seat…) appear too.
 const SHORTCUTS = [
-  ['Alt + click', 'Ping'],
-  ['Alt + drag', 'Laser pointer'],
-  ['M or Ctrl + drag', 'Measure distance'],
-  ['T', 'Area templates'],
-  ['Ctrl + K', 'Find any tool or panel'],
-  ['X', 'Target the token under the cursor (Shift+X clears)'],
-  ['A', 'Attack the token under the cursor (then 1–9)'],
-  ['D', 'Drawing tools'],
-  ['Delete', 'Remove the selected token'],
-  ['Scroll / pinch', 'Zoom'],
-  ['Drag the map', 'Pan'],
+  { id: 'ping', keys: 'Alt + click', label: 'Ping', scope: 'mouse', order: 10 },
+  { id: 'pointer', keys: 'Alt + drag', label: 'Laser pointer', scope: 'mouse', order: 11 },
+  { id: 'measure', keys: 'M', label: 'Measure distance (or Ctrl + drag)', order: 20 },
+  { id: 'measure-templates', keys: 'T', label: 'Area templates', order: 21 },
+  { id: 'combat-target', keys: 'X', label: 'Target the token under the cursor', order: 30 },
+  { id: 'combat-target-clear', keys: 'Shift+X', label: 'Clear your targets', order: 31 },
+  { id: 'combat-attack', keys: 'A', label: 'Attack the token under the cursor (then 1–9)', order: 32 },
+  { id: 'draw-tools', keys: 'D', label: 'Drawing tools', order: 35 },
+  { id: 'lighting-walls', keys: 'L', label: 'Wall tool', roles: ['gm'], order: 36 },
+  { id: 'tokens-delete', keys: 'Delete', label: 'Remove the selected token', order: 50 },
+  { id: 'board-zoom', keys: 'Scroll / pinch', label: 'Zoom', scope: 'mouse', order: 90 },
+  { id: 'board-pan', keys: 'Drag the map', label: 'Pan', scope: 'mouse', order: 91 },
 ];
 
 export function init(ctx) {
@@ -254,11 +259,13 @@ export function init(ctx) {
       anchor,
       'Help',
       el('div', { class: 'onb-help-actions' }, items),
-      el('h3', { class: 'onb-h3', text: 'Shortcuts on the map' }),
-      el('dl', { class: 'onb-keys' }, SHORTCUTS.map(([k, v]) => [el('dt', {}, el('kbd', { text: k })), el('dd', { text: v })])),
+      el('h3', { class: 'onb-h3', text: 'Shortcuts' }),
+      el('dl', { class: 'onb-keys' }, (ui.shortcuts?.() ?? SHORTCUTS).map((k) => [el('dt', {}, el('kbd', { text: k.keys })), el('dd', { text: k.label })])),
       el('p', { class: 'onb-muted onb-small', text: 'Shortcuts pause while you type or work in a window.' })
     );
   }
+  for (const k of SHORTCUTS) ui.shortcut?.(k);
+  ui.command?.({ id: 'onboarding-shortcuts', label: 'Keyboard shortcuts', keywords: 'keys hotkeys help shortcut', context: 'Help', run: () => openHelp(helpBtn) });
   const helpBtn = ui.action({ id: 'onboarding-help', label: 'Help', icon: '?', title: 'Help, tour and shortcuts', order: 200, onClick: () => (openPop?.anchor === helpBtn ? closePopover() : openHelp(helpBtn)) });
   helpBtn.setAttribute('aria-haspopup', 'dialog');
   helpBtn.setAttribute('aria-expanded', 'false');

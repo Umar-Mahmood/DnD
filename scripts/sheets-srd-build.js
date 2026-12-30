@@ -10,6 +10,9 @@
 //           -Subclasses, -Races, -Subraces, -Traits, -Backgrounds, -Feats, -Equipment,
 //           -Equipment-Categories), from
 //           https://github.com/5e-bits/5e-database/tree/main/src/2014/en
+//   --pdf52 (optional) SRD 5.2.1 PDF as text (`pdftotext SRD_CC_v5.2.1.pdf`), to re-check the
+//           class gold alternatives taken from it
+//           https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf
 // The content is SRD 5.1 by Wizards of the Coast LLC, CC-BY-4.0.
 //
 // Every rules text paragraph (class/subclass features, species traits, the
@@ -172,9 +175,29 @@ function main() {
 
   const eqByIndex = new Map(equipment.map((e) => [e.index, e]));
   const usedCategories = new Map();
+  // Items carry the numbers the wizard needs: weapon dice/properties (attacks), armor AC, pack contents.
   const itemOf = (ref, qty = 1) => {
     const e = eqByIndex.get(ref.index);
-    return { name: tidy(e?.name ?? ref.name), qty, ...(e?.weight ? { weight: e.weight } : {}) };
+    // Ammunition is sold (and weighed) in bundles: weight per piece.
+    const each = e?.weight ? Math.round((e.weight / (e.quantity > 1 ? e.quantity : 1)) * 100) / 100 : 0;
+    const out = { name: tidy(e?.name ?? ref.name), qty, ...(each ? { weight: each } : {}) };
+    if (e?.damage?.damage_dice) {
+      const props = (e.properties ?? []).map((p) => p.index);
+      out.weapon = {
+        dice: e.damage.damage_dice,
+        type: e.damage.damage_type?.index ?? '',
+        ranged: e.weapon_range === 'Ranged',
+        finesse: props.includes('finesse'),
+        range: e.range?.long ? `${e.range.normal}/${e.range.long} ft` : e.throw_range ? `${e.throw_range.normal}/${e.throw_range.long} ft` : `${e.range?.normal ?? 5} ft`,
+        martial: e.weapon_category === 'Martial',
+        props,
+      };
+    }
+    if (e?.armor_class) {
+      out.armor = { category: e.armor_category, base: e.armor_class.base, dex: !!e.armor_class.dex_bonus, max: e.armor_class.max_bonus ?? null };
+    }
+    if (e?.contents?.length) out.contents = e.contents.map((c) => ({ name: tidy(eqByIndex.get(c.item.index)?.name ?? c.item.name), qty: c.quantity ?? 1 }));
+    return out;
   };
   /** 5e-bits option tree -> [bundle], bundle = [item | { pick: categoryIndex, count, label }]. */
   function optionBundle(opt) {
@@ -211,6 +234,17 @@ function main() {
     });
   }
 
+  // SRD 5.1 has no starting-wealth table. SRD 5.2 (also CC-BY-4.0) offers each
+  // class a gold alternative to its starting equipment ("Choose A or B: ... (B) 75 GP").
+  // Checked against the SRD 5.2.1 PDF text when --pdf52 is given.
+  const GOLD_52 = { barbarian: 75, bard: 90, cleric: 110, druid: 50, fighter: 155, monk: 50, paladin: 150, ranger: 150, rogue: 100, sorcerer: 50, warlock: 100, wizard: 55 };
+  if (args.pdf52) {
+    const t = fs.readFileSync(args.pdf52, 'utf8').replace(/\s+/g, ' ');
+    const found = [...t.matchAll(/Starting Equipment[^.]{0,30}Choose A(?:, B,)? or [BC]:[^]{0,500}?\((?:B|C)\) (\d+) GP/g)].map((m) => Number(m[1]));
+    const want = Object.values(GOLD_52);
+    if (found.join() !== want.join()) report.unresolved.push({ where: 'SRD 5.2 class gold', miss: [found.join(), want.join()], text: '' });
+  } else report.decisions.push({ where: 'SRD 5.2 class gold', msg: 'not re-checked (no --pdf52)' });
+
   // --------------------------------------------------------------- classes
   const featureById = new Map(features.map((f) => [f.index, f]));
   const outClasses = [];
@@ -245,6 +279,7 @@ function main() {
       key: c.index,
       name: c.name,
       hitDie: c.hit_die,
+      gold52: GOLD_52[c.index],
       saves: c.saving_throws.map((s) => s.index),
       proficiencies: c.proficiencies.map((p) => tidy(p.name)).filter((n) => !/^Saving Throw/.test(n)),
       skillChoices: choice ? { count: choice.choose, from: choice.from.options.map((o) => skillOf(o.item.index)).filter(Boolean) } : { count: 0, from: [] },

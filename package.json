@@ -11,7 +11,15 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --watch --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 test/*.test.js",
+    "start:prod": "NODE_ENV=production node --disable-warning=ExperimentalWarning server/index.js",
+    "backup": "node --disable-warning=ExperimentalWarning scripts/ops/backup.mjs",
+    "restore": "node --disable-warning=ExperimentalWarning scripts/ops/restore.mjs",
+    "restore:drill": "node --disable-warning=ExperimentalWarning scripts/ops/restore.mjs --drill",
+    "smoke": "node --disable-warning=ExperimentalWarning scripts/ops/smoke.mjs",
+    "preflight": "node --disable-warning=ExperimentalWarning scripts/ops/preflight.mjs",
+    "env:check": "node --disable-warning=ExperimentalWarning scripts/ops/env-scan.mjs --check",
+    "docker:build": "docker build -t rollhaven:latest ."
   },
   "license": "UNLICENSED",
   "dependencies": {

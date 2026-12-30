@@ -5,7 +5,7 @@
 //             active turn / fixed area / whole map), rotation, real-world scale
 //             (screen diagonal; 1 square = N inches), minis mode, which table sides
 //             get overlays, mirrored initiative. The TV's footprint is drawn on the
-//             GM's map. Hot-seat (H, or the top-bar ♜ button): this device shows the
+//             GM's map. Hot-seat (Shift+H, or the top-bar ♜ button): this device shows the
 //             party's view full screen (the display page in a same-origin frame, so
 //             it is the real spectator view, not the GM's data with things hidden).
 //   display   /tabledisplay.html#watch=TOKEN : the map only, rotated, at physical scale,
@@ -529,13 +529,14 @@ function gmControls(ctx) {
     label: 'Table display', order: 35, group: 'table', roles: ['gm'],
     keywords: 'tv projector physical table in person minis miniatures hot-seat display screen calibrate rotate',
   });
-  ui.command?.({ id: 'tablemode-hotseat', label: 'Hot-seat: show the party’s view on this screen', keywords: 'hide gm stuff table display tv', roles: ['gm'], context: 'Table display', run: () => toggleHotseat() });
+  ui.command?.({ id: 'tablemode-hotseat', label: 'Hot-seat: show the party’s view on this screen', keywords: 'hide gm stuff table display tv', roles: ['gm'], context: 'Table display', keys: 'Shift+H', run: () => toggleHotseat() });
+  ui.shortcut?.({ id: 'tablemode-hotseat', keys: 'Shift+H', label: 'Hot-seat: the party’s view on this screen (Esc exits)', roles: ['gm'], order: 60 });
   const linkBody = ui.section('tablemode', { id: 'tablemode-link', order: 10, title: 'Table display (TV / projector)' });
   const linkInfo = el('p', { class: 'hint' });
   const copyBtn = el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Copy display link' });
   const openBtn = el('button', { class: 'btn btn-sm', type: 'button', text: 'Open here' });
   const identifyBtn = el('button', { class: 'btn btn-sm', type: 'button', text: 'Show sides on TV', title: 'Each table side shows its name on the display for a few seconds' });
-  const hotseatBtn = el('button', { class: 'btn btn-sm', type: 'button', text: 'Hot-seat: hide GM stuff (H)', title: 'Show the party’s view full screen on this device' });
+  const hotseatBtn = el('button', { class: 'btn btn-sm', type: 'button', text: 'Hot-seat: hide GM stuff (Shift+H)', title: 'Show the party’s view full screen on this device' });
   const displaysList = el('ul', { class: 'list tm-displays' });
   copyBtn.addEventListener('click', async () => {
     const inv = await ensureInvite();
@@ -770,13 +771,16 @@ function gmControls(ctx) {
       ev.preventDefault();
       return;
     }
+    // Shift+H (plain H opens Handouts). While hot-seat is on, H alone also exits.
     if (ev.key !== 'h' && ev.key !== 'H') return;
-    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (!ev.shiftKey && !hotseatOn) return;
     if (!hotseatOn && !ctx.keys.isBoardShortcutAllowed(ev)) return;
     ev.preventDefault();
+    ev.stopPropagation(); // the key is ours: Handouts' plain-H listener must not also fire
     toggleHotseat();
   }, { capture: true });
-  const actionBtn = ui.action?.({ id: 'tablemode-hotseat', icon: '♜', title: 'Hot-seat: show the party’s view on this screen (H)', onClick: () => toggleHotseat(), order: 80 });
+  const actionBtn = ui.action?.({ id: 'tablemode-hotseat', icon: '♜', title: 'Hot-seat: show the party’s view on this screen (Shift+H)', onClick: () => toggleHotseat(), order: 80 });
 
   function select(opts, value) {
     const node = el('select', { class: 'input' }, ...opts.map(([v, t]) => el('option', { value: v, text: t })));

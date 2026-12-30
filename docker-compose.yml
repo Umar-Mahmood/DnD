@@ -1,0 +1,87 @@
+# Rollhaven + Caddy (automatic HTTPS) + nightly backups. See docs/DEPLOY.md.
+#   cp .env.example .env   # set DOMAIN and ACME_EMAIL at least
+#   docker compose up -d --build
+name: rollhaven
+
+services:
+  app:
+    build: .
+    image: rollhaven:latest
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      # Caddy reaches the app over the compose network (a private address), so
+      # trust X-Forwarded-For from private ranges. The app port is never
+      # published, so nothing else can reach it to spoof the header.
+      TRUST_PROXY: ${TRUST_PROXY:-loopback, uniquelocal}
+      DATA_DIR: /app/data
+      HOST: 0.0.0.0
+      PORT: "3000"
+    volumes:
+      - rollhaven-data:/app/data
+    expose:
+      - "3000"
+    stop_grace_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates: keep this volume
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # Nightly backup (scripts/ops/backup.mjs --daily): consistent DB copy + data
+  # tarball + one campaign zip per room, newest BACKUP_KEEP kept in /backups.
+  backup:
+    image: rollhaven:latest
+    restart: unless-stopped
+    init: true
+    depends_on:
+      app:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATA_DIR: /app/data
+      BACKUP_DIR: /backups
+    command: ["node", "--disable-warning=ExperimentalWarning", "scripts/ops/backup.mjs", "--daily"]
+    volumes:
+      - rollhaven-data:/app/data
+      - rollhaven-backups:/backups
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  rollhaven-data:
+  rollhaven-backups:
+  caddy-data:
+  caddy-config:

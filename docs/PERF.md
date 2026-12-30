@@ -181,3 +181,100 @@ rect/circle culling (including 300 tokens on an 8k map), band planning and
 invalidation, the blit / stretch / re-bake decision, mip sizes and level
 choice, tiles, the move coalescer (leading edge, bursts, trailing flush,
 per-key slots, drop) and the HUD's rolling stats.
+
+## Lighting server (QA P1)
+
+Server CPU for vision scenes: the cost of one token move or wall edit, which
+blocks the event loop for everyone in every room on the process.
+
+### Scene and method
+
+`scripts/perf/lighting-bench.js` starts a server in-process (temp data dir),
+connects a GM and 6 players over real socket.io clients, and builds:
+
+- 200 tokens: 12 heroes (2 per player, vision sources) + 188 GM NPCs, size 1, grid 70 px;
+- 400 walls, either `scatter` (random 200–800 px walls on an 8000 px map, like
+  `seed.mjs`: long sight lines, polygons of ~2500 vertices) or `dungeon`
+  (10 × 10 rooms of 420 px with doorways);
+- light `bright` (unlimited sight) or `dark` (60 ft darkvision); `--party`
+  turns on party vision, so every player sees through all 12 heroes (the QA
+  probe's case: 6 players × 12 sources).
+
+Each scenario calls the socket handler through `rooms.invoke` and times the
+synchronous handler (what blocks the loop), including the per-player
+filtering and emits: player moves (a hero stepping around its spot; moves
+refused by a wall are kept in the stats), a 40-step drag of one hero, GM NPC
+moves, adding/removing one wall, toggling a door in a hero's room.
+
+```
+node --disable-warning=ExperimentalWarning scripts/perf/lighting-bench.js --n 200 --party
+node ... --n 200                        # no party vision
+node ... --n 200 --party --light dark
+node ... --n 200 --layout dungeon --party
+node ... --profile                      # + lighting-bench.cpuprofile (open in Chrome DevTools)
+```
+
+"Before" is the pre-fix lighting module and geometry run on a copy of the
+same tree. Same machine, Node 25, n = 200 (40 for wall/door scenarios).
+
+### Results (ms per call, mean / p95)
+
+| Scenario | scatter, bright, party | scatter, bright | scatter, dark, party | dungeon, bright, party |
+|---|---|---|---|---|
+| Player move, before | 128.6 / 155.3 | 27.1 / 32.3 | 15.9 / 20.5 | 129.4 / 156.8 |
+| Player move, **after** | **2.2 / 3.8** | **1.8 / 2.8** | **0.7 / 1.2** | **2.0 / 3.3** |
+| Player drag (40 steps), before | 148.0 / 159.2 | 28.4 / 30.6 | 17.3 / 19.4 | 137.5 / 156.8 |
+| Player drag, **after** | **2.3 / 4.3** | **1.8 / 2.4** | **0.6 / 1.2** | **1.5 / 2.0** |
+| GM wall add, before | 175.8 / 205.3 | 56.7 / 77.7 | 23.1 / 24.9 | 154.3 / 172.1 |
+| GM wall add, **after** | **7.0 / 25.0** | **6.5 / 21.2** | **2.5 / 4.5** | **5.4 / 9.4** |
+| GM wall remove, before | 176.7 / 203.7 | 55.3 / 68.1 | 22.3 / 23.7 | 149.6 / 171.2 |
+| GM wall remove, **after** | **5.9 / 12.2** | **6.3 / 11.5** | **2.3 / 3.1** | **5.4 / 9.7** |
+| Door toggle, before | 175.9 / 199.4 | 53.7 / 74.4 | 24.2 / 37.7 | 147.0 / 160.2 |
+| Door toggle, **after** | **5.8 / 7.3** | **6.0 / 9.3** | **3.1 / 4.1** | **7.4 / 13.7** |
+| GM NPC move (before → after) | 0.30 → 0.10 | 0.13 → 0.11 | 0.11 → 0.08 | 0.53 → 0.09 |
+
+Targets were < 5 ms per player move and < 20 ms per wall edit: a player move
+is now 0.7–2.2 ms on average (55–65× faster in the QA case) and a wall edit
+2.5–7.4 ms (25×). The wall-add p95 of 21–25 ms on the scatter map is a new
+wall that every one of the 12 unlimited polygons can see, so all 12 are
+recomputed (~1.2 ms each).
+
+### What changed
+
+Before, every source move re-ran the token filter for every player × token ×
+source with an O(n) point-in-polygon on ~2500-vertex polygons (the bbox
+reject never fires for unlimited sight), and re-rasterized every source's
+polygon into every player's explored memory, row by row over all edges. A
+wall edit dropped every polygon in the room.
+
+- **O(log n) point test.** Visibility polygons are star-shaped around the
+  viewer and their vertices are sorted by angle, so `polyContains` binary
+  searches the fan triangle holding the point (70× faster than even-odd on
+  2500 vertices; an even-odd fallback within 1e-6 px of an edge keeps answers
+  identical).
+- **Per-polygon caches.** Each polygon remembers which tokens it sees (keyed
+  by token position and size) and its explored-cell spans; player memories
+  remember which polygon of each source they absorbed. An unchanged source
+  costs a Map lookup; explored rasterization runs once per new polygon
+  (scanline with per-row edge buckets, byte-wide bit fills: 0.15 ms instead of
+  1.3 ms for a full-map polygon), then a cheap span apply per player.
+- **Only affected viewers and tokens.** A moving source re-checks only the
+  players who see through it, and only the tokens its old and new polygons
+  disagree on (plus invisible ones), through
+  `services.tokens.refresh(code, { playerIds, tokenIds })`.
+- **Wall edits invalidate selectively.** `wallAffects(poly, wall)` is a
+  conservative test (wall hit by a ray, or touching the polygon grown to a
+  sound bound: exact edges where both rays hit the same wall, the vision range
+  or world rect elsewhere). Unaffected polygons carry over to the new wall
+  revision (76 % of polygons in a randomized test); only tokens a replaced
+  polygon disagrees on are re-checked.
+- **Cheaper ray casting.** Unique wall endpoints are precomputed per wall
+  index, angles sort as a Float64Array, and the slab clip allocates nothing
+  (computeVisibility 2.5 → 1.2 ms for 400 walls, unlimited range).
+
+Correctness: `test/lighting.test.js` compares the incremental server state
+with a from-scratch recompute after each of 160 random moves, wall
+adds/removes/edits, door toggles and party-vision flips (3 players); it fails
+if either the wall test or the token diff is weakened. All earlier lighting
+leak tests are unchanged and green. Not needed so far: a worker thread or
+move coalescing (one move now costs about 2 % of a 40/s drag budget).

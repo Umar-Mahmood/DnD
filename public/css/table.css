@@ -133,6 +133,7 @@
 .palette-item[aria-selected='true'] { background: rgba(212, 169, 55, 0.14); box-shadow: inset 3px 0 0 var(--gold); }
 .palette-kind { width: 18px; text-align: center; color: var(--gold); flex: none; }
 .palette-label { color: var(--text); font-weight: 600; }
+.palette-keys { flex: none; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; font-size: 0.72rem; color: var(--text-dim); }
 .palette-context { margin-left: auto; color: var(--text-faint); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .palette-empty { padding: 14px; color: var(--text-faint); font-style: italic; }
 .palette-foot { display: flex; gap: 14px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--text-faint); font-size: 0.74rem; }

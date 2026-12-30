@@ -11,3 +11,4 @@
 - [Prefabs & packs](project_packs.md) — F-051: per-owner prefab library, stamp via owning modules, .rhpack rules, new maplibrary/handouts services
 - [Webhooks/schedule](project_webhooks_schedule.md) — F-059/F-047: outbound SSRF/secret pattern, mock-Discord env, reminder timer, nav-rail e2e gotcha
 - [Table mode](project_tablemode.md) — F-058: display = spectator link, canvas-only rotation, hot-seat iframe framing, ui.tab group/roles nav
+- [Lighting perf + visibility](project_lighting_perf.md) — P1/O11: cache invariants, wallAffects soundness, differential test, bench, visibility:changed

@@ -1,0 +1,12 @@
+# /etc/systemd/system/rollhaven-backup.timer — enable with:
+#   systemctl enable --now rollhaven-backup.timer
+[Unit]
+Description=Nightly Rollhaven backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

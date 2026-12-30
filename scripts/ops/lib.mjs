@@ -67,7 +67,7 @@ export function integrityCheck(file) {
  * Stage a copy of the data dir: the DB first (VACUUM INTO), then every other
  * file. In that order a file uploaded during the copy is at worst an unused
  * extra; the server's housekeeping sweeps it later. `backups/` (in-app room
- * snapshots, kept per room) and `skip` paths are left out.
+ * snapshots, kept per room), restore leftovers and `skip` paths are left out.
  */
 export function stageDataDir(dataDir, stageDir, { skip = [] } = {}) {
   if (!fs.existsSync(path.join(dataDir, 'dnd.db'))) throw new Error(`No dnd.db in ${dataDir}`);
@@ -75,7 +75,7 @@ export function stageDataDir(dataDir, stageDir, { skip = [] } = {}) {
   copyDatabase(path.join(dataDir, 'dnd.db'), path.join(stageDir, 'dnd.db'));
   const skipAbs = new Set(skip.map((s) => path.resolve(s)));
   for (const entry of fs.readdirSync(dataDir)) {
-    if (DB_FILES.has(entry) || entry === 'backups') continue;
+    if (DB_FILES.has(entry) || entry === 'backups' || entry.startsWith('.before-restore-') || entry.startsWith('.restoring-')) continue;
     const src = path.join(dataDir, entry);
     if (skipAbs.has(path.resolve(src))) continue;
     fs.cpSync(src, path.join(stageDir, entry), {

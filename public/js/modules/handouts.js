@@ -974,6 +974,8 @@ export function init(ctx) {
   });
 
   // Keyboard: H opens the Handouts tab (not while typing or with modifiers).
+  // Declared in the shared registry so Help / the palette list it and clashes are caught.
+  ui.shortcut?.({ id: 'handouts-open', keys: 'H', label: 'Open Handouts', tab: 'handouts', order: 40 });
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'h' && ev.key !== 'H') return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey || overlay.open || editor?.dialog.open) return;

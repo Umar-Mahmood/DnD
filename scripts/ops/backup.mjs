@@ -23,7 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BACKUP_FORMAT, BACKUP_VERSION, ROOT, listBackups, resolveBackupDir, resolveDataDir,
-  runStageWorker, sha256File, stageDataDir, stamp, tarDir, tmpDir, integrityCheck,
+  runStageWorker, sha256File, stageDataDir, stamp, tarDir, integrityCheck,
 } from './lib.mjs';
 
 const envKeep = () => {
@@ -46,7 +46,8 @@ export async function runBackup({ dataDir, outDir, keep = envKeep(), rooms = tru
   fs.rmSync(partial, { recursive: true, force: true });
   fs.mkdirSync(partial, { mode: 0o700 });
 
-  const stage = tmpDir('rollhaven-backup-');
+  // Stage next to the backups (same disk, usually roomier than /tmp).
+  const stage = fs.mkdtempSync(path.join(outDir, '.stage-'));
   const started = Date.now();
   try {
     const dataStage = path.join(stage, 'data');
@@ -86,7 +87,7 @@ export async function runBackup({ dataDir, outDir, keep = envKeep(), rooms = tru
     }
     // Leftovers of crashed runs.
     for (const n of fs.readdirSync(outDir)) {
-      if (n.startsWith('.partial-') && n !== path.basename(partial)) {
+      if ((n.startsWith('.partial-') && n !== path.basename(partial)) || (n.startsWith('.stage-') && n !== path.basename(stage))) {
         const p = path.join(outDir, n);
         if (Date.now() - fs.statSync(p).mtimeMs > 24 * 3600e3) fs.rmSync(p, { recursive: true, force: true });
       }

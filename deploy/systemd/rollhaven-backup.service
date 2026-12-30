@@ -1,0 +1,22 @@
+# Nightly backup, run by rollhaven-backup.timer (docs/DEPLOY.md, path B).
+[Unit]
+Description=Rollhaven backup (data tarball + campaign archives)
+After=rollhaven.service
+
+[Service]
+Type=oneshot
+User=rollhaven
+Group=rollhaven
+WorkingDirectory=/opt/rollhaven
+EnvironmentFile=/etc/rollhaven/rollhaven.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning scripts/ops/backup.mjs
+# exit 3 = data saved but a room archive failed: still worth a look in the journal
+SuccessExitStatus=3
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/rollhaven /var/backups/rollhaven
+UMask=0077

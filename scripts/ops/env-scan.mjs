@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const SCAN_DIRS = ['server', 'scripts/ops'];
+/** Read by docker-compose.yml / the Caddyfile, not by the code: documented, never "stale". */
+export const DEPLOY_ONLY = new Set(['DOMAIN', 'ACME_EMAIL']);
 
 const NAME = '[A-Z][A-Z0-9_]*';
 const PATTERNS = [
@@ -106,8 +108,8 @@ export function checkDocs(root = ROOT) {
     unscannable,
     missingFromEnvMd: used.filter((v) => !md.has(v)),
     missingFromExample: used.filter((v) => !ex.has(v)),
-    staleInEnvMd: [...md].filter((v) => !vars.has(v)).sort(),
-    staleInExample: [...ex].filter((v) => !vars.has(v)).sort(),
+    staleInEnvMd: [...md].filter((v) => !vars.has(v) && !DEPLOY_ONLY.has(v)).sort(),
+    staleInExample: [...ex].filter((v) => !vars.has(v) && !DEPLOY_ONLY.has(v)).sort(),
   };
 }
 

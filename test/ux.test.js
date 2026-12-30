@@ -11,6 +11,7 @@ import { startServer } from '../server/core/server.js';
 import {
   GROUPS, TAB_HOME, resolveTab, resolveSection, homeOf, visibleFor, splitCount, badgeText, groupBadge, pickGroupTab,
   parseNavState, pushRecent, scoreCommand, searchCommands,
+  normalizeShortcut, shortcutOfEvent, findShortcutConflicts, shortcutsFor,
 } from '../public/js/core/nav-logic.js';
 import {
   PRESETS, presetOf, planFor, defaultPresetFor, libraryScenePlan, gmWarning, emptyReason, playersWithoutSight, nameList,
@@ -97,6 +98,56 @@ test('nav: command search ranks labels, words, keywords and recents', () => {
   assert.equal(empty[1].id, 'tab:chat');
   assert.ok(!empty.some((c) => c.kind === 'section'), 'sections only when searched');
   assert.ok(searchCommands(cmds, 'c', { limit: 2 }).length <= 2);
+});
+
+test('shortcuts: canonical combos, clash detection, per-role lists', () => {
+  assert.equal(normalizeShortcut('shift+h'), 'Shift+H');
+  assert.equal(normalizeShortcut('h + shift'), 'Shift+H');
+  assert.equal(normalizeShortcut('ctrl + k'), 'Ctrl+K');
+  assert.equal(normalizeShortcut('Cmd+K'), 'Meta+K');
+  assert.equal(normalizeShortcut('delete'), 'Delete');
+  assert.equal(normalizeShortcut('Shift'), null);
+  assert.equal(normalizeShortcut(''), null);
+  assert.equal(normalizeShortcut('Alt + click + drag'), null);
+  assert.equal(shortcutOfEvent({ key: 'H', shiftKey: true }), 'Shift+H');
+  assert.equal(shortcutOfEvent({ key: 'h' }), 'H');
+  assert.equal(shortcutOfEvent({ key: 'k', ctrlKey: true }), 'Ctrl+K');
+  assert.equal(shortcutOfEvent({ key: 'Shift', shiftKey: true }), null);
+
+  // The clash the QA found: handouts and table mode both on plain H.
+  assert.deepEqual(findShortcutConflicts([
+    { id: 'handouts-open', keys: 'H' },
+    { id: 'tablemode-hotseat', keys: 'h', roles: ['gm'] },
+  ]), [{ keys: 'H', ids: ['handouts-open', 'tablemode-hotseat'] }]);
+  assert.deepEqual(findShortcutConflicts([{ id: 'handouts-open', keys: 'H' }, { id: 'tablemode-hotseat', keys: 'Shift+H', roles: ['gm'] }]), []);
+  assert.deepEqual(findShortcutConflicts([{ id: 'a', keys: 'L', roles: ['gm'] }, { id: 'b', keys: 'L', roles: ['player'] }]), [], 'different roles never meet');
+  assert.deepEqual(findShortcutConflicts([{ id: 'a', keys: 'X' }, { id: 'a', keys: 'X' }]), [], 'the same id re-declaring is an update');
+  assert.deepEqual(findShortcutConflicts([{ id: 'a', keys: 'Alt + click', scope: 'mouse' }, { id: 'b', keys: 'Alt + click', scope: 'mouse' }]), []);
+
+  const list = [{ id: 'z', keys: 'L', label: 'Walls', roles: ['gm'], order: 5 }, { id: 'y', keys: 'H', label: 'Handouts', order: 1 }];
+  assert.deepEqual(shortcutsFor(list, 'player').map((s) => s.id), ['y']);
+  assert.deepEqual(shortcutsFor(list, 'gm').map((s) => s.id), ['y', 'z']);
+});
+
+test('shortcuts: the keys declared across modules do not clash', () => {
+  // Every ui.shortcut declaration in the client (and onboarding's built-in list).
+  const dir = path.resolve('public/js');
+  const files = [...fs.readdirSync(path.join(dir, 'modules')).map((f) => path.join(dir, 'modules', f)), path.join(dir, 'core', 'ui.js')].filter((f) => f.endsWith('.js'));
+  const found = [];
+  const re = /\{\s*id:\s*'([^']+)',\s*keys:\s*'([^']+)'([^}]*)\}/g;
+  for (const f of files) {
+    // Code only: drop block comments and whole-line // comments (doc examples).
+    const src = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    if (!src.includes('shortcut')) continue;
+    for (const m of src.matchAll(re)) {
+      const roles = /roles:\s*\[([^\]]*)\]/.exec(m[3])?.[1].match(/'([^']+)'/g)?.map((r) => r.slice(1, -1)) ?? null;
+      found.push({ id: m[1], keys: m[2], roles, scope: /scope:\s*'mouse'/.test(m[3]) ? 'mouse' : 'key', file: path.basename(f) });
+    }
+  }
+  const ids = found.map((s) => s.id);
+  for (const want of ['handouts-open', 'tablemode-hotseat', 'combat-attack', 'palette']) assert.ok(ids.includes(want), `${want} is declared`);
+  assert.equal(found.find((s) => s.id === 'tablemode-hotseat').keys, 'Shift+H');
+  assert.deepEqual(findShortcutConflicts(found), []);
 });
 
 // ------------------------------------------------------------------ visibility (pure)
