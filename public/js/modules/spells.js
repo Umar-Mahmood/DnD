@@ -363,7 +363,7 @@ export function init(ctx) {
   ctx.state.chatCards.spell = (msg) => {
     const c = msg.card;
     const lines = [];
-    if (c.attack) lines.push(el('div', { class: 'spk-line' }, 'Spell attack ', rollText(c.attack.roll), c.attack.roll.crit === 'success' ? el('strong', { class: 'spk-crit', text: ' critical!' }) : null));
+    if (c.attack) lines.push(el('div', { class: 'spk-line' }, 'Spell attack ', rollText(c.attack.roll), c.attack.roll.crit === 'success' ? el('strong', { class: 'spk-crit', text: ' critical!' }) : null, c.attack.note ? el('span', { class: 'hint', text: ` (${c.attack.note})` }) : null));
     if (c.save) lines.push(el('div', { class: 'spk-line', text: `DC ${c.save.dc} ${ABL[c.save.ability] ?? c.save.ability} save${c.save.half ? ' · half on a success' : ''}` }));
     if (c.damage) lines.push(el('div', { class: 'spk-line' }, 'Damage ', rollText(c.damage), ` ${c.damageType}`));
     if (c.heal) lines.push(el('div', { class: 'spk-line' }, 'Healing ', rollText(c.heal)));

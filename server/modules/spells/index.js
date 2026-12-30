@@ -25,6 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSpell, planCast, levelLabel } from '../../../public/js/modules/spells-rules.js';
+import { canAct } from '../../../public/js/modules/conditions-rules.js';
 
 export const order = 165; // after sheets, sheetlink (130), combat (160); all looked up lazily
 
@@ -142,8 +143,11 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       throw new UserError('Choose a spellcasting ability on the sheet first');
     }
     const name = spell?.name ?? row.name;
+    // F-067: an incapacitated (or dead) caster cannot cast; same rule as combat.
+    const able = canAct(d.conditions, d.exhaustion);
+    if (!able.actions) throw new UserError(`${d.name || 'This character'} can't cast spells right now (${able.reasons.join(', ')})`);
     const label = `${name}${plan.castLevel > plan.level ? ` (${levelLabel(plan.castLevel)})` : ''}`.slice(0, 60);
-    const mode = MODES.has(data.mode) ? data.mode : 'normal';
+    let mode = MODES.has(data.mode) ? data.mode : 'normal';
 
     // Hand attacks and saves to combat first: if that fails (no target, combat
     // off), nothing has been spent yet.
@@ -209,7 +213,15 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       summary: spell ? spell.desc[0].slice(0, 280) + (spell.desc[0].length > 280 ? '…' : '') : row.notes,
     };
     if (!combatId) {
-      if (plan.attack) card.attack = { toHit: plan.attack.toHit, roll: roll(`${mode === 'adv' ? '2d20kh1' : mode === 'dis' ? '2d20kl1' : '1d20'}${plan.attack.toHit >= 0 ? '+' : '-'}${Math.abs(plan.attack.toHit)}`) };
+      if (plan.attack) {
+        // Same path as sheet attack rolls: condition effects from services.rollAdjusters (F-067).
+        // Through combat (above) the attack card applies them per target itself.
+        let adjust = null;
+        for (const fn of services.rollAdjusters ?? []) if ((adjust = fn(code, { sheet, kind: 'spellattack', key: row?.id ?? null, mode, player }))) break;
+        if (adjust && MODES.has(adjust.mode)) mode = adjust.mode;
+        const toHit = plan.attack.toHit + Math.trunc(Number(adjust?.bonus) || 0);
+        card.attack = { toHit, mode, note: adjust?.note ? String(adjust.note).slice(0, 160) : '', roll: roll(`${mode === 'adv' ? '2d20kh1' : mode === 'dis' ? '2d20kl1' : '1d20'}${toHit >= 0 ? '+' : '-'}${Math.abs(toHit)}`) };
+      }
       if (plan.damage) card.damage = roll(plan.damage);
     }
     if (plan.heal) card.heal = roll(plan.heal);

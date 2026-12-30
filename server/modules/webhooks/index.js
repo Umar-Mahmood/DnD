@@ -40,7 +40,7 @@ const envInt = (name, def, min, max, env = process.env) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
 };
 
-const DEFAULT_EVENTS = { rolls: false, combat: true, recap: true, schedule: true, handouts: true };
+const DEFAULT_EVENTS = { rolls: false, combat: true, recap: true, schedule: true, handouts: true, calendar: false };
 const MAX_QUEUE = 100;
 const MAX_TRIES = 4;
 

@@ -353,7 +353,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
               ch.species ? null : el('p', { class: 'hint', text: 'Pick a species first for tailored suggestions.' })
             )
           : null;
-        return el('div', {}, h('Choose a class', 'SRD 5.1 classes with one SRD subclass each.'), el('label', { class: 'wz-level' }, el('span', { text: 'Starting level' }), levelSel), grid, info);
+        return el('div', {}, h('Choose a class', 'SRD 5.1 classes with one SRD subclass each.'), el('label', { class: 'wz-startlevel' }, el('span', { text: 'Starting level' }), levelSel), grid, info);
       },
       background() {
         const opts = [...data.backgrounds, CUSTOM_BACKGROUND];

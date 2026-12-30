@@ -53,3 +53,9 @@
 .spk-crit { color: var(--gold-hi); }
 .spk-more { font-size: 0.8rem; color: var(--text-dim); margin-top: 3px; }
 .spk-more summary { cursor: pointer; }
+.spw-filters .sh-in { width: auto; flex: 0 1 auto; }
+.spw-filters .spw-q { flex: 1 1 220px; }
+.spw-filters .sh-checkline { display: inline-flex; align-items: center; gap: 4px; }
+.spc-slot input { width: auto; flex: none; margin: 0; }
+.spc-slot span { flex: 1; }
+.spc-mode .sh-in { width: auto; }

@@ -521,6 +521,23 @@ reaches players who know it, NPC save totals are GM-only. Its pure rules
 `public/js/modules/combat-rules.js`. Targets are drawn on board layer
 `combat-targets` (z 24) and exist only in memory.
 
+**Condition effects (F-067).** All condition rules live in the pure
+`public/js/modules/conditions-rules.js` (`attackEffects`, `saveEffects`,
+`checkEffects`, `combineMode`, `exhaustionEffects`, `speedFor`, `canAct`,
+`tokenDistanceFt`); other modules use `services.combat.conditions`
+(`canAct`, `speed`, `attack`) and never copy them. Each reason is
+`{ effect, text, about }`, and `about` (`attacker` / `target` / `both`) decides
+who may see it: card rows keep target reasons, and attacker and vision reasons
+need the viewer to see the attacker. Combat settings `conditions`
+(`auto` | `suggest` | `off`) and `exhaustionRules` (`5.1` | `5.2`); GM rolls may
+pass `override`. Fear and charm sources are combat state (`sources`), cleared
+with the condition or the source token. Vision comes from
+`services.lighting.tokenSees(code, viewer, target)` (true / false / null when
+vision is off). Sheet rolls go through the shared hook array
+`services.rollAdjusters` (`(code, { sheet, kind, key, mode, player }) =>
+{ mode, bonus, note } | null`, first answer wins), so other roll sources can
+plug in the same way.
+
 ## Combat log & replay (F-050)
 
 Module `combatlog` (server order 175) records one timeline per encounter (initiative start to end) by **listening only**. Domain events it consumes (the last four were added for it, emit-only): `tokenstatus:changed`, `token:moved`, `token:updated`, `initiative:changed { roomCode }` (initiative `broadcast()`; read `services.initiative.state`), `chat:posted { roomCode, message }` (full message: never forward it raw), `chat:cardUpdated { roomCode, message }` and `combat:concentration { roomCode, tokenId, spell|null }`. Damage is credited to the card's attacker by matching the card's `applied` change to the HP change just recorded; `combat:undo` marks both sides.
@@ -715,6 +732,44 @@ Server module `rulesref` (order 178) owns `rulesref:*` and `gmscreen:*`; client 
 - **Condition text on hover:** give any element `data-condition="<key>"` (tokenstatus keys) and the rulesref client shows the SRD text (it hides the native `title` meanwhile). `ctx.state.rulesref = { ready, open(idOrQuery), entry(id), conditionText(key) }`; bus `rulesref:open`.
 - **GM screen:** room state `gmscreen = { layouts: { [gmPlayerId]: { panels, collapsed, columns } } }` (backup contributor `gmscreen`, players mapped with `ids.player`). Panel ids are the built-ins in `GM_PANELS` or `rule:<sectionId>`. `gmscreen:party` builds the party from `services.sheets.list` (owned by a non-GM) + `services.sheets.derive`, and the tracker from `services.initiative.state` + `services.tokenstatus.get`; pushes go only to GMs that sent `gmscreen:watch { on: true }` (screen visible), batched 250 ms on `sheet:*`, `initiative:changed`, `tokenstatus:changed`. `ctx.state.gmscreen = { pin(sectionId), isPinned(id), open() }`.
 
+## Character sheets v3: spells, builder, level-up, rests (F-063 / F-033)
+
+Rules are pure and shared (server validates, client previews, tests run them):
+`sheets-rules.js` (schema + migration), `sheets-build.js` (builder, level-up,
+class resources, rests, AC, multiclass), `spells-rules.js` (spell record check,
+slot choices, `planCast`). Data is injected, never fetched by the rules:
+`server/modules/sheets/data/srd-character.json` (served by `sheets:srd`) and
+`server/modules/spells/data/srd-spells.json` (`spells:list` / `spells:get`,
+`services.spells`). Both are generated and audited against the SRD 5.1 PDF by
+`scripts/sheets-srd-build.js` and `scripts/spells-srd-build.js` (audit JSON next to
+the data must say 0 unresolved; add hand fixes to the scripts' fix tables, never edit
+the JSON).
+
+- **Schema v3** (`v: 3`): `classes` (authoritative only with 2+ entries; read
+  through `classesOf(d)`), `hitDiceSpent` per die (reconciled with the
+  `hitDiceUsed` total by `hitDicePools`), `pact` (warlock slots), `concentration`,
+  `resources` (`recharge: short | long | none`, `key` ties SRD resources to
+  `resourcesFor`), `featureList` (SRD feature text cards), spell rows `srd` /
+  `always` / `source`. `normalizeSheet` runs `migrateSheet` (idempotent), so stored
+  sheets, imports and backups migrate on read.
+- **Server-only randomness:** 4d6-drop-lowest ability rolls (`sheets:rollAbilities`,
+  kept per player in memory, one character per set), rolled HP and hit dice go
+  through `services.dice`; the builder rules take a `roll(expr)` callback.
+- **Big edits:** level-ups and rests apply all their ops in one atomic
+  `applyOps(..., { maxOps: 400 })`, not through `sheets:update` (60-op limit).
+- **Casting** (`spells:cast`): `canAct` (F-067) first; the combat hand-off
+  (`rooms.invoke('combat:attack' | 'combat:save')`) runs before the slot is spent, so a
+  refused cast costs nothing. Off-combat spell attacks ask `services.rollAdjusters`
+  like `sheets:roll`. Concentration lives on the sheet and on linked tokens
+  (`combat:concentrate`); `combat:concentration` events with `spell: null` clear the
+  sheet. Chat card type `spell` (public view).
+- **Client:** `spells` module (browser, cast dialog, card renderer; key **B**,
+  `ctx.state.spells`), `sheets-wizard.js` (builder, level-up, rest dialogs; via
+  `ctx.state.sheets.build / levelUp / rest`), floating windows from `sheets-ui.js`
+  (`floatWindow`: ui.raise, data-no-board-keys, `aria-label="Close"`, Esc).
+  Gotcha: native `Element.append` prints arrays and `null`; these files use a `put()`
+  helper that flattens and skips them.
+
 ## Side-panel navigation (UX pass)
 
 The side panel is a **section rail** (`#tabs`: *Find*, *Play*, *Map*, *World*,
@@ -785,7 +840,7 @@ viewer's role, the palette shows the key next to the tab / command (`ui.command(
 and a second id taking the same combo for overlapping roles logs `[ui] keyboard shortcut … is
 bound more than once` (`ui.shortcutConflicts()`); `test/ux.test.js` scans the client and fails on
 a clash. The registry is declarative: modules still handle their own `keydown`. Taken: `Ctrl+K`,
-`M`, `T`, `X`, `Shift+X`, `A`, `D`, `L` (GM), `H` (Handouts), `Shift+H` (GM hot-seat; Esc or H exits), `Delete`.
+`M`, `T`, `X`, `Shift+X`, `A`, `D`, `L` (GM), `H` (Handouts), `Shift+H` (GM hot-seat; Esc or H exits), `B` (spell browser), `Delete`.
 Board-wide shortcuts (Delete for a token, `M`/`T`/`[ ]` for measure, `X`/Shift+`X` for combat targets, `A` for a quick attack on the token under the cursor (then `1`–`9` in its menu), `H` for Handouts, `Shift+H` for the GM hot-seat view, `D`/`1`–`7`
 for draw, `L`/`1`–`6`/`S`/Del/Esc/Enter for the GM wall tool, fog's
 Esc/Enter/Backspace/Ctrl+Z, ...) listen on `window`, so they

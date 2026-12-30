@@ -4,9 +4,9 @@
 // "@everyone" can never ping a server.
 import { formatDuration } from '../../../public/js/modules/combatlog-logic.js';
 
-export const KINDS = ['rolls', 'combat', 'recap', 'schedule', 'handouts'];
+export const KINDS = ['rolls', 'combat', 'recap', 'schedule', 'handouts', 'calendar'];
 export const LIMITS = { title: 256, description: 4096, fieldName: 256, fieldValue: 1024, fields: 25, embeds: 10, total: 5800, footer: 2048 };
-const COLORS = { rolls: 0xd9a441, combat: 0xb5473a, recap: 0x6b8f71, schedule: 0x4f7cac, handouts: 0x8b6bb0, test: 0x888888 };
+const COLORS = { rolls: 0xd9a441, combat: 0xb5473a, recap: 0x6b8f71, schedule: 0x4f7cac, handouts: 0x8b6bb0, calendar: 0x5d8aa8, test: 0x888888 };
 
 /** Escape Discord markdown and neutralise mentions/links in user text. */
 export function md(value, max = 200) {

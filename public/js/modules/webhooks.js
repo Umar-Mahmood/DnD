@@ -7,6 +7,7 @@ const EVENTS = [
   ['recap', 'Session recaps (when you click Post)'],
   ['combat', 'Combat summaries (what all players saw)'],
   ['handouts', 'Handouts shared with everyone (title only)'],
+  ['calendar', 'In-world calendar: a post for each new in-game day (also tick it in Calendar settings)'],
   ['rolls', 'Public rolls (never GM, blind, self or whispered rolls)'],
 ];
 const fmt = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });

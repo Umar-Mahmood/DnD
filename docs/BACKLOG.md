@@ -41,7 +41,7 @@ The table is deep on GM tools now; the weakest links are **first impressions** (
 ## Refresh 3 (2026-12-30): from breadth to depth
 
 **Shipped since refresh 2:** 45 features (every row marked done), including F-031 combat automation, F-045/F-060 vision, F-046 spectator, F-047 scheduling, F-050 combat log, F-051 packs, F-053 PWA, F-055 cinematic, F-057 dungeon generator, F-059 Discord and F-061 room security. **Corrections:** darkvision and scene light shipped with F-045, so F-021 now covers placed light sources only. Single-owner tokens have been enforced on the server since the foundation, so F-024 shrinks to multi-owner plus a "move all" toggle. GM kick and ban shipped in F-061, so F-027 now covers avatars and "is typing" only.
-**In progress:** F-062 UX navigation overhaul (QA sweep #2 UX verdict), F-063 Sheets v3 (SRD spells, builder wizard, level-up; F-033 rests is part of it), F-064 lighting perf + vision-aware filtering (QA P1, O11). F-058 table mode is done.
+**In progress:** F-062 UX navigation overhaul (QA sweep #2 UX verdict), F-064 lighting perf + vision-aware filtering (QA P1, O11). F-058 table mode and F-063 Sheets v3 (with F-033 rests) are done.
 
 **Thesis.** On breadth we now beat Roll20 and cover more than Owlbear. To be the best D&D site on the internet, the next round is about **depth and quality**:
 1. **Reachable and stays up:** a copy-paste public deployment, then proof under load (F-065, F-066).
@@ -69,12 +69,12 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | # | ID | Title | Size | Module(s) | Deps | Status |
 |---|---|---|---|---|---|---|
 | 1 | F-062 | UX navigation overhaul (grouped tabs, visibility switch, links hub) | M | `shell` (+tab registrations) | F-041, F-015 | in-progress |
-| 2 | F-063 | Sheets v3: SRD spells, character builder, level-up | L | `sheets` + `spells` | F-008, F-031 | in-progress |
+| 2 | F-063 | Sheets v3: SRD spells, character builder, level-up | L | `sheets` + `spells` | F-008, F-031 | done |
 | 3 | F-064 | Lighting perf & vision-aware filtering (QA P1, O11) | M | `lighting` + `visibility` | F-045, F-060 | in-progress |
-| 4 | F-033 | Rests & resource tracking | S | `resources` | F-008 | in-progress |
+| 4 | F-033 | Rests & resource tracking | S | `resources` | F-008 | done |
 | 5 | F-058 | Physical table mode | M | `tablemode` | F-015, F-046 | done |
 | 6 | F-065 | Self-hosting & public deployment kit | M | `deploy` | F-042, F-036 | done |
-| 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | todo |
+| 7 | F-067 | Condition effects automation | M | `combat` | F-031, F-044 | done |
 | 8 | F-023 | Accessibility: WCAG 2.2 AA & screen-reader play | M | `a11y` | F-062 (+F-001, F-002) | todo |
 | 9 | F-066 | Load & soak testing: 100 concurrent rooms | M | `loadtest` | F-064, F-065 | todo |
 | 10 | F-070 | "My turn" helper for players | M | `turnhelper` | F-002, F-031, F-063 | todo |
@@ -324,12 +324,12 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **AC:** Up to 2 aura rings per token (radius in ft, colour, visible to all/owner/GM); moves with token.
 **Deps:** foundation tokens.
 
-### F-033 Rests & resource tracking — S — `resources` — in-progress
+### F-033 Rests & resource tracking — S — `resources` — done
 **Why:** Spell slots, hit dice and limited uses are forgotten constantly.
 **AC:** Custom counters on sheet (uses/max, recharge on short/long rest); Short/Long Rest buttons reset appropriately and post summary to chat.
 **Deps:** F-008.
 
-**Refresh 3:** in progress as part of F-063 Sheets v3. SRD class resources defined here are the data F-068 builds on.
+**Refresh 3:** shipped with F-063 Sheets v3 (in the `sheets` module, not a separate `resources` one): sheet `resources` trackers with SRD recharge, Short / Long rest dialogs, GM party rests, chat summaries. `resourcesFor()` in `sheets-build.js` is the SRD class-resource table F-068 builds on.
 ### F-034 Session log export & recap — S — `logexport` — todo
 **Why:** Players love recaps; GMs need records.
 **AC:** Export chat/roll log for a session as Markdown/HTML; filter by date; GM can pin "key moments" which appear in a recap.
@@ -484,10 +484,12 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **AC:** Tabs grouped (*Play* / *Scene* / *Prep* / *Table*) with a visible overflow cue, and the same groups in the phone bottom sheet. A scene-level "Visibility: none / fog / vision" switch. An empty player board shows a hint (place a token, or ask the GM). One **Links** hub (invite, seat, spectator, table display) that says who gets which link. A neutral "Round N" banner for hidden turns (O12). Join cards no longer cover the composer (O14).
 **Deps:** F-041, F-015.
 
-### F-063 Sheets v3: SRD spells, character builder, level-up — L — `sheets` + `spells` — in-progress
+### F-063 Sheets v3: SRD spells, character builder, level-up — L — `sheets` + `spells` — done
 **Why:** The sheet is the player's home, and making a character fills the first 20 minutes of every new player's night. Promotes ideas-pipeline #6.
 **AC:** SRD spell list (with attribution), searchable. Prepared and known spells, slots by class level. Casting creates an F-031 combat card (attack or save, upcast). A guided level-1 builder (species, class, background, ability scores by standard array, point buy or roll, equipment, spells) that always produces a valid sheet. A level-up wizard (HP roll or average, new SRD features, ASI or SRD feat, new spells). F-033 rests and resources are included.
 **Deps:** F-008, F-031.
+
+**Done (2026-12-30):** 319 SRD 5.1 spells (audited against the PDF, 0 unresolved) with a browser (B / Ctrl+K), click-to-cast (slot or pact slot, upcast, ritual, combat attack/save cards, concentration on sheet + linked tokens), builder wizard for every SRD class × species at levels 1-20, level-up incl. multiclass, F-033 rests. Not automated yet (F-068): feature effects such as Disciple of Life bonus healing, Sneak Attack, Divine Smite, Wild Shape; per-class spellcasting ability on multiclass sheets (one sheet-wide ability).
 
 ### F-064 Lighting perf & vision-aware filtering — M — `lighting` + `visibility` — in-progress
 **Why:** QA P1: with vision on (200 tokens, 400 walls, 6 players) one token move costs about 65 ms of server CPU and one wall about 140 ms, so a few players dragging can saturate a server. QA O11: templates, drawings, pings and pins are filtered by fog only, and their labels leak through devtools.
@@ -504,7 +506,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 **AC:** A headless socket client simulator. Each room has a scripted GM, 5 players and 1 spectator who move, roll, chat, use fog and take combat turns at realistic rates, with vision on in half the rooms. Run 100 rooms × 7 clients for 30 minutes on one 4 vCPU / 8 GB box. Report p50/p95/p99 event round-trip, server CPU, RSS growth (<5% after warm-up, so no leak) and event-loop lag. **SLO:** p95 move round-trip ≤100 ms, no dropped events. The top 3 bottlenecks are filed as backlog items. `npm run load`, plus a CI smoke run (10 rooms, 2 minutes) with a perf budget that fails on a regression above 20%. Results go in docs/PERF.md.
 **Deps:** F-064 (measure the fixed lighting), F-065 (run on the deployed image).
 
-### F-067 Condition effects automation — M — `combat` (`combat-rules`) — todo
+### F-067 Condition effects automation — M — `combat` (`combat-rules`) — done
 **Why:** Conditions are tracked (F-001, F-044) but have no effect. "Does prone give advantage?" is the most common rules stall. Foundry users install modules for this; ours should just work.
 **AC:** SRD condition effects apply to every roll made through combat and sheets:
 - **Advantage and disadvantage:** blinded, invisible, poisoned, frightened (GM can toggle "source in sight"), prone (melee within 5 ft has advantage, ranged has disadvantage), restrained.

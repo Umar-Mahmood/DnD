@@ -272,6 +272,7 @@ export function skyAt(cal, t) {
   return { phase: 'night', layers: [{ tint: 'night', strength: NIGHT }], sun };
 }
 const round3 = (v) => Math.round(v * 1000) / 1000;
+const round6 = (v) => Math.round(v * 1e6) / 1e6; // moon cycles: a rounded cycle drifts over millennia of days
 
 /** Minutes from t to the next sunrise (strictly later). */
 export function minutesToDawn(cal, t) {
@@ -468,7 +469,7 @@ export function cleanCalendar(input, { fail = (m) => { throw new Error(m); } } =
   }
   (Array.isArray(input.moons) ? input.moons.slice(0, LIMITS.moons) : []).forEach((m, i) => {
     const cycle = num(m?.cycle, 1, 10000, 28);
-    cal.moons.push({ name: str(m?.name, LIMITS.name, `Moon ${i + 1}`), cycle: round3(cycle), offset: round3(num(m?.offset, -1e7, 1e7, 0)), color: color(m?.color, MOON_COLORS[i]) });
+    cal.moons.push({ name: str(m?.name, LIMITS.name, `Moon ${i + 1}`), cycle: round6(cycle), offset: round6(num(m?.offset, -1e7, 1e7, 0)), color: color(m?.color, MOON_COLORS[i]) });
   });
   return cal;
 }
@@ -587,7 +588,7 @@ const tidewright = {
 };
 
 // The real Moon: new moon on 6 January 2000 around 18:14 UTC.
-gregorian.moons[0].offset = round3(mod(dayIndex(gregorian, 2000, 0, 6) + 0.76, gregorian.moons[0].cycle));
+gregorian.moons[0].offset = round6(mod(dayIndex(gregorian, 2000, 0, 6) + 0.76, gregorian.moons[0].cycle));
 
 export const PRESETS = Object.freeze({
   gregorian: { label: 'Common Reckoning (Gregorian-style)', year: 1492, calendar: gregorian },

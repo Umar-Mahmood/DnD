@@ -543,3 +543,14 @@ test('socket: builder validation and GM-built NPC sheets', async () => {
   const keys = new Set(SKILLS.map((s) => s.key));
   for (const c of SRD.classes) assert.ok(c.skillChoices.from.every((k) => keys.has(k)), c.key);
 });
+
+test('socket: an incapacitated caster cannot cast (F-067 canAct)', async () => {
+  const t = await table();
+  const { sheet } = await ok(t.a, 'sheets:build', { choices: suggestChoices(SRD, SPELLS, { classKey: 'wizard', species: 'human', name: 'Pip' }) });
+  const row = srv.services.sheets.get(t.code, sheet.id).data.spells.find((s) => s.level === 1);
+  await ok(t.a, 'sheets:update', { id: sheet.id, ops: [{ op: 'set', path: ['conditions', 'paralyzed'], value: true }] });
+  assert.match((await request(t.a, 'spells:cast', { sheetId: sheet.id, rowId: row.id, slot: '1' })).error ?? '', /can't cast spells right now \(Paralyzed\)/);
+  assert.equal(srv.services.sheets.get(t.code, sheet.id).data.slots[1].used, 0);
+  await ok(t.a, 'sheets:update', { id: sheet.id, ops: [{ op: 'set', path: ['conditions', 'paralyzed'], value: false }] });
+  await ok(t.a, 'spells:cast', { sheetId: sheet.id, rowId: row.id, slot: '1' });
+});
