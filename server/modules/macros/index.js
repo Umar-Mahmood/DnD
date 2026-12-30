@@ -543,7 +543,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
   });
 
   rooms.on('macros:slot', { rate: 10 }, ({ room, player, data }) => {
-    const index = validate.clampInt(data.index, 0, SLOTS - 1, { field: 'slot' });
+    const index = slotIndex(data.index);
     const slot = cleanSlot(room.code, player, data.slot);
     rooms.mutate(room.code, NS, {}, (s) => {
       s.hotbars ??= {};
@@ -565,7 +565,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
       origin: 'player',
     };
     if (data.slot !== undefined && data.slot !== null) {
-      const slot = hotbarFor(code, player)[validate.clampInt(data.slot, 0, SLOTS - 1, { field: 'slot' })];
+      const slot = hotbarFor(code, player)[slotIndex(data.slot)];
       if (!slot) throw new UserError('That hotbar slot is empty');
       if (slot.type === 'macro') source = { id: slot.id };
       else {
@@ -584,6 +584,11 @@ export function register({ db, rooms, services, events, validate, UserError, log
     } else throw new UserError('Nothing to run');
     return run(code, player, source, ctx);
   });
+
+  function slotIndex(v) {
+    if (!Number.isInteger(v) || v < 0 || v >= SLOTS) throw new UserError(`Hotbar slots are 0–${SLOTS - 1}`);
+    return v;
+  }
 
   function cleanAnswers(raw) {
     const out = {};

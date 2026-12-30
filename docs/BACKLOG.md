@@ -82,7 +82,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 | 12 | F-052 | Internationalisation (i18n) | M | `i18n` | F-062 | todo |
 | 13 | F-028 | SRD rules quick-reference | M | `rulesref` | foundation | done |
 | 14 | F-071 | GM screen (SRD reference + party glance) | M | `gmscreen` (+`rulesref`) | F-028, F-008, F-002 | done |
-| 15 | F-068 | SRD class features automation | L | `features` | F-063, F-033, F-031 | todo |
+| 15 | F-068 | SRD class features automation | L | `features` | F-063, F-033, F-031 | done |
 | 16 | F-035 | Hex & gridless modes | M | `gridmodes` | foundation | done |
 | 17 | F-029 | Undo/redo for GM actions | M | `history` | foundation | todo |
 | 18 | F-030 | Hotkeys & command palette | M | `hotkeys` | foundation | todo |
@@ -519,7 +519,7 @@ In-progress items first, then todo by rank, then shipped. Re-ranked in refresh 3
 Advantage and disadvantage cancel. Attack and save cards show "why" chips (e.g. "Advantage: target prone, within 5 ft"). The GM can override any roll. The feature is a per-campaign toggle. Unit tests cover every condition.
 **Deps:** F-031, F-044.
 
-### F-068 SRD class features automation — L (split: a = levels 1–5, b = 6–20) — `features` — todo
+### F-068 SRD class features automation — L (split: a = levels 1–5, b = 6–20) — `features` — done
 **Why:** Players forget Sneak Attack, Rage and Divine Smite. Features that take one click and track their own uses are the deepest "it just works" moment.
 **AC:** Data-driven definitions of SRD class features only. Each has a resource (uses, short or long rest recharge, level scaling) and an effect type:
 - extra damage dice on a hit (Sneak Attack once per turn, Divine Smite spending a slot)
@@ -531,6 +531,7 @@ Advantage and disadvantage cancel. Attack and save cards show "why" chips (e.g. 
 
 Buttons on the sheet and in F-070. Effects resolve through `services.combat` (no second copy of the rules), and once-per-turn guards reset on initiative. Phase (a) covers levels 1–5 for all 12 SRD classes. Tests for every feature.
 **Deps:** F-063, F-033, F-031; better with F-067.
+**Done (2026-12-31):** phases (a) and most of (b): 45 SRD features for all 12 classes and their SRD subclasses (levels 1–20 where they change numbers: Brutal Critical, Improved Divine Smite, Divine Strike, Empowered Evocation, Indomitable, Destroy Undead CR, Wild Shape CR, persistent rage...), per-class spellcasting ability on multiclass sheets, Metamagic in the cast dialog, Eldritch Invocations (full SRD list; Agonizing Blast automated). Not in SRD 5.1, so not built: Hex. Notes only: Uncanny Dodge, Evasion, Deflect Missiles' catch. See ARCHITECTURE "Class features (F-068)".
 
 ### F-069 Triggers, traps & regions — M — `triggers` — todo
 **Why:** Foundry users install modules for traps and scene regions. Ours would be built in, safe and leak-free.

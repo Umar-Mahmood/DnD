@@ -195,7 +195,12 @@ export const BANDS = Object.freeze([
   { id: 'far', max: 120, label: 'Far (65 to 120 ft)' },
   { id: 'distant', max: Infinity, label: 'Distant (over 120 ft)' },
 ]);
-export const bandOf = (ft) => BANDS.find((b) => ft <= b.max) ?? BANDS[BANDS.length - 1];
+/**
+ * Distance band. `cell` = feet per grid cell of the scene: on a 10 ft scale an
+ * adjacent creature is 10 ft away and still within reach (QA sweep #3).
+ */
+export const bandOf = (ft, cell = 5) =>
+  (ft <= Math.max(5, Number(cell) || 5) ? BANDS[0] : BANDS.find((b) => ft <= b.max)) ?? BANDS[BANDS.length - 1];
 
 // ------------------------------------------------------------------ HP & conditions in words
 /**
@@ -242,7 +247,7 @@ export function boardList(tokens, { origin = null, grid, measure, statusOf = () 
       dir: origin && origin.id !== t.id ? direction(origin, t) : null,
       hp: hpWords(status),
       conditions: conditionWords(status, conditions),
-      band: ft === null ? null : bandOf(ft).id,
+      band: ft === null ? null : bandOf(ft, measure?.feetPerSquare).id,
     };
   });
   rows.sort((a, b) => (a.isOrigin ? -1 : b.isOrigin ? 1 : 0) || (a.feet ?? 1e9) - (b.feet ?? 1e9) || a.name.localeCompare(b.name));

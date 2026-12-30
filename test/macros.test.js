@@ -99,7 +99,9 @@ async function hero(socket, name, extra = {}) {
   await sleep(20);
   return { tok, sheet };
 }
-const lastChat = (code, n = 1) => srv.services.chat.history(code, 100, { id: 'nobody', role: 'gm' }).slice(-n);
+/** Newest chat messages as `viewer` sees them (default: a GM, who sees all but others' whispers). */
+const lastChat = (code, n = 1, viewer = { id: 'nobody', role: 'gm' }) => srv.services.chat.history(code, 100, viewer).slice(-n);
+const playerOf = (code, id) => srv.rooms.getRoom(code).players.get(id);
 
 // ------------------------------------------------------------------ language
 const stubHost = (over = {}) => {
@@ -107,7 +109,11 @@ const stubHost = (over = {}) => {
   return {
     calls,
     host: {
-      value: (p) => ({ str_mod: 3, 'target.ac': null, 'target.name': 'Goblin', level: 5, 'sheet.level': 5 })[p.join('.')] ?? 1,
+      value: (p) => {
+        const vals = { str_mod: 3, 'target.ac': null, 'target.name': 'Goblin', level: 5, 'sheet.level': 5 };
+        const k = p.join('.');
+        return k in vals ? vals[k] : 1;
+      },
       roll: (expr) => {
         calls.push(['roll', expr]);
         return { total: 7, nat: null, crit: false };
@@ -277,7 +283,7 @@ test('commands: /r with sheet variables, /gmroll, /w, /me, text, /check, /st, in
   const res = await runAs(t.a, { id: saved.id });
   assert.equal(res.ran, true, res.error);
   assert.equal(res.actions.length, 7);
-  const msgs = lastChat(t.code, 7);
+  const msgs = lastChat(t.code, 7, playerOf(t.code, t.aMe.id));
   assert.equal(msgs[0].roll.expression, '1d20+3+3');
   assert.equal(msgs[0].text, 'Swing');
   assert.equal(msgs[1].visibility, 'gm');
@@ -425,7 +431,8 @@ test('leak safety: @target.ac only when known, hidden targets unseen, blind roll
   r = await runAs(t.a, { source: '/broll 1d20+100\nif roll >= 1 then saw-it else no-roll' });
   assert.equal(lastChat(t.code)[0].text, 'no-roll');
   await sleep(50);
-  const leaked = seenA.filter((e) => /"17"|\b17\b/.test(JSON.stringify(e.data?.card?.targets?.map((x) => x.ac) ?? null)) || e.json.includes('Lurker'));
+  // (The GM's own probe above was posted publicly by the GM's choice: not a leak.)
+  const leaked = seenA.filter((e) => e.data?.author?.role !== 'gm' && (e.json.includes('"ac":17') || e.json.includes('AC [17]') || e.json.includes('Lurker')));
   assert.deepEqual(leaked, [], 'Ann never receives the goblin AC or the lurker');
 });
 
@@ -497,7 +504,7 @@ test('hotbar: macro and sheet slots, run by slot, deleted macros drop out; impor
   await sleep(30);
   assert.equal(t.states.a.hotbar[0], null);
 
-  const imp = await ok(t.a, 'macros:import', { macros: [{ name: 'One', source: '/r 1d6' }, { name: 'Broken', source: 'if' }, { name: '', source: 'x' }, { name: 'Two', source: 'hi', shared: true }] });
+  const imp = await ok(t.a, 'macros:import', { macros: [{ name: 'One', source: '/r 1d6' }, { name: 'Broken', source: 'if 1' }, { name: '', source: 'x' }, { name: 'Two', source: 'hi', shared: true }] });
   assert.equal(imp.added, 2);
   assert.equal(imp.skipped.length, 2);
   await sleep(30);

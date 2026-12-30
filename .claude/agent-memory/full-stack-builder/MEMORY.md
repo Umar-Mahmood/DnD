@@ -21,3 +21,5 @@
 - [In-world calendar](project_calendar.md) — F-072: minutes-since-day-0 model, services.calendar.advance for travel, sky layer redraw, moon precision
 - [Accessibility](project_a11y.md) — F-023: ui.announce, ctx.state.a11y palette hooks, boot prefs/matchMedia wrap, axe audit script, Shift+B
 - [Turn helper](project_turnhelper.md) — F-070: combatEffectSources hook, economy from chat:posted/spell:cast, ui.announce rule, e2e node-shim gotcha
+- [Class features](project_features.md) — F-068: combatHooks vs combatEffectSources, rollAdjusters combined, turnhelper delegation, SRD JSON table bugs
+- [Travel/hexcrawl](project_travel.md) — F-073: playerView leak rule, fog sync via fog:op (800-op cap), ack 'ok' key gotcha, SRD DC gaps

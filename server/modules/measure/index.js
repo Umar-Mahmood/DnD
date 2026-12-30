@@ -201,6 +201,7 @@ export function register({ rooms, events, services, validate, UserError }) {
   // A player who leaves mid-measure must not leave a frozen ruler behind.
   rooms.onLeave(({ room, player }) => {
     rooms.emit(room.code, 'measure:ruler', { by: player.id, name: player.name, color: DEFAULT_COLOR, points: [], end: true });
+    rulerSent.delete(`${room.code}:${player.id}`);
   });
 
   events.on('map:removed', ({ roomCode, mapId }) => {
@@ -250,6 +251,39 @@ export function register({ rooms, events, services, validate, UserError }) {
   });
 
   // ------------------------------------------------------------------ ruler
+  // A GM's live ruler reaches a player only while every point of it is visible
+  // to them (fog AND vision, services.visibility: QA sweep #3; it used to go to
+  // everyone, so measuring from a creature in the dark showed where it was).
+  // A player who was shown it and loses sight of a point gets one `end`.
+  const rulerSent = new Map(); // `${code}:${gmId}` -> Set(playerId)
+  function sendGMRuler(room, socket, gm, mapId, ruler) {
+    const key = `${room.code}:${gm.id}`;
+    let sent = rulerSent.get(key);
+    if (!sent) rulerSent.set(key, (sent = new Set()));
+    const full = [];
+    const cut = [];
+    for (const id of new Set(room.members.values())) {
+      const p = room.players.get(id);
+      if (!p || p.id === gm.id || activeMapId(room.code, p) !== mapId) continue;
+      const target = `${room.code}:p:${id}`;
+      if (rooms.isGM(p)) full.push(target);
+      else if (!ruler.end && ruler.points.every(([x, y]) => services.visibility.pointVisibleTo(room.code, mapId, p, { x, y }))) {
+        full.push(target);
+        sent.add(id);
+      } else if (sent.delete(id)) cut.push(target);
+    }
+    if (ruler.end) {
+      // Only GMs and the players who were shown it have something to clear.
+      for (const id of sent) full.push(`${room.code}:p:${id}`);
+      rulerSent.delete(key);
+    }
+    if (full.length) socket.to(full).emit('measure:ruler', ruler);
+    if (cut.length) socket.to(cut).emit('measure:ruler', { ...ruler, points: [], end: true });
+  }
+  events.on('room:deleted', ({ roomCode }) => {
+    for (const k of rulerSent.keys()) if (k.startsWith(`${roomCode}:`)) rulerSent.delete(k);
+  });
+
   // Interactive stream: clients send at most ~16 updates/sec while dragging.
   rooms.on('measure:ruler', { rate: 25 }, ({ socket, room, player, data }) => {
     const raw = data.points ?? [];
@@ -262,7 +296,10 @@ export function register({ rooms, events, services, validate, UserError }) {
     const end = validate.bool(data.end);
     if (!end && points.length < 2) throw new UserError('A ruler needs two points');
     const color = validate.cleanColor(data.color, DEFAULT_COLOR);
-    emitToMap(room.code, activeMapId(room.code, player), 'measure:ruler', { by: player.id, name: player.name, color, points, end }, { sender: socket, gms: 'viewing' });
+    const mapId = activeMapId(room.code, player);
+    const ruler = { by: player.id, name: player.name, color, points, end };
+    if (rooms.isGM(player) && mapId && services.visibility) sendGMRuler(room, socket, player, mapId, ruler);
+    else emitToMap(room.code, mapId, 'measure:ruler', ruler, { sender: socket, gms: 'viewing' });
     return {};
   });
 

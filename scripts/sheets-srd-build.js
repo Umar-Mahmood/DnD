@@ -50,6 +50,56 @@ export const TEXT_FIXES = [
   ['You know one cantrip of your choice form the wizard spell list.', 'You know one cantrip of your choice from the wizard spell list. Intelligence is your spellcasting ability for it.'],
 ];
 
+/**
+ * Class table columns where 5e-bits disagrees with the SRD 5.1 PDF (QA sweep #3):
+ * warlock Invocations Known came a level early (3 at 4th, 4 at 6th... instead of
+ * 5th, 7th, 9th, 12th, 15th, 18th), druid Beast Shapes reached CR 1 at 7th (SRD:
+ * 8th), sorcerer Metamagic reached 4 options at 16th (SRD: 17th). Each column is
+ * re-derived from the PDF by `tableColumnsFromPdf` and a mismatch is unresolved.
+ */
+export const TABLE_FIXES = {
+  warlock: { invocations_known: (lv) => (lv < 2 ? 0 : lv < 5 ? 2 : lv < 7 ? 3 : lv < 9 ? 4 : lv < 12 ? 5 : lv < 15 ? 6 : lv < 18 ? 7 : 8) },
+  druid: {
+    wild_shape_max_cr: (lv) => (lv < 2 ? 0 : lv < 4 ? 0.25 : lv < 8 ? 0.5 : 1),
+    wild_shape_swim: (lv) => lv >= 4,
+    wild_shape_fly: (lv) => lv >= 8,
+  },
+  sorcerer: { metamagic_known: (lv) => (lv < 3 ? 0 : lv < 10 ? 2 : lv < 17 ? 3 : 4) },
+};
+
+/**
+ * Read the same columns out of the PDF text (`pdftotext -raw`), as
+ * { class: { column: [value at level 1..20] } }; null for a column not found.
+ */
+export function tableColumnsFromPdf(raw) {
+  const flat = String(raw).replace(/[ \t\r\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n');
+  const n = norm(raw);
+  const levels = [...Array(20).keys()].map((i) => i + 1);
+  const out = { warlock: {}, druid: {}, sorcerer: {} };
+  // Warlock table: the last number of each level row is Invocations Known ("—" = 0).
+  const start = flat.search(/Invocations ?\n?Known ?\n1st/);
+  if (start >= 0) {
+    const end = flat.indexOf('\nOtherworldly Patron\n', start);
+    const rows = flat.slice(start, end > start ? end : start + 4000).split(/\n(?=\d+(?:st|nd|rd|th) \+\d)/).slice(1);
+    const vals = rows.map((r) => {
+      const tail = r.trim().split(/\s+/).pop();
+      return /^\d+$/.test(tail) ? Number(tail) : 0;
+    });
+    out.warlock.invocations_known = vals.length === 20 ? vals : null;
+  } else out.warlock.invocations_known = null;
+  // Druid Beast Shapes table.
+  if (n.includes('beastshapeslevelmaxcrlimitationsexample2nd14noflyingorswimmingspeedwolf4th12noflyingspeedcrocodile8th1giant')) {
+    out.druid.wild_shape_max_cr = levels.map((lv) => (lv < 2 ? 0 : lv < 4 ? 0.25 : lv < 8 ? 0.5 : 1));
+    out.druid.wild_shape_swim = levels.map((lv) => lv >= 4);
+    out.druid.wild_shape_fly = levels.map((lv) => lv >= 8);
+  }
+  // Sorcerer Metamagic: two at 3rd, another at 10th and 17th.
+  if (n.includes('at3rdlevelyougaintheabilitytotwistyourspellstosuityourneedsyougaintwoofthefollowingmetamagicoptionsofyourchoiceyougainanotheroneat10thand17thlevel')) {
+    out.sorcerer.metamagic_known = levels.map((lv) => (lv < 3 ? 0 : lv < 10 ? 2 : lv < 17 ? 3 : 4));
+  }
+  return out;
+}
+
 /** Wording variants tried in order when a paragraph is not found (5e-bits expands contractions, renames tables). */
 const VARIANTS = [
   (p) => p,
@@ -147,6 +197,24 @@ function main() {
 
   const report = { generated: new Date().toISOString(), counts: {}, unresolved: [], decisions: [] };
   let checked = 0;
+
+  // Class table columns: TABLE_FIXES must match what the PDF says.
+  const fromPdf = tableColumnsFromPdf(fs.readFileSync(args.pdf, 'utf8'));
+  for (const [cls, cols] of Object.entries(TABLE_FIXES)) {
+    for (const [col, fn] of Object.entries(cols)) {
+      const want = [...Array(20).keys()].map((i) => fn(i + 1));
+      const got = fromPdf[cls]?.[col];
+      if (!got || got.join() !== want.join()) report.unresolved.push({ where: `${cls} table ${col}`, miss: [String(got?.join() ?? 'not found'), want.join()], text: '' });
+      else report.decisions.push({ where: `${cls} table`, msg: `${col} from the SRD 5.1 PDF (5e-bits differs)` });
+    }
+  }
+  function fixSpecific(cls, level, specific) {
+    const cols = TABLE_FIXES[cls];
+    if (!cols) return specific;
+    const out = { ...specific };
+    for (const [col, fn] of Object.entries(cols)) if (col in out) out[col] = fn(level);
+    return out;
+  }
 
   /** Clean + verify paragraphs; returns the paragraphs. */
   function verify(where, paras, fixKey) {
@@ -262,7 +330,7 @@ function main() {
             slots: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => l.spellcasting[`spell_slots_level_${s}`] ?? 0),
           }
         : null,
-      specific: l.class_specific ?? {},
+      specific: fixSpecific(c.index, l.level, l.class_specific ?? {}),
     }));
     const sub = subclasses.find((s) => s.class.index === c.index);
     const subLv = levels.filter((l) => l.subclass?.index === sub?.index).sort((a, b) => a.level - b.level);

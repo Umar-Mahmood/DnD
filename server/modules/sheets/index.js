@@ -417,6 +417,15 @@ export function register({ db, rooms, services, events, validate, UserError, log
     }
   };
   const say = (code, text) => services.chat?.system?.(code, text.slice(0, 1000));
+  /**
+   * A chat line about one sheet. A private sheet (e.g. a GM's NPC) is only
+   * announced to its viewers' side: the GM(s) and the acting player (QA sweep
+   * #3: "Mira created Vex the assassin…" used to reach every player).
+   */
+  const sayAbout = (code, sheet, player, text) => {
+    if (!sheet.private) return say(code, text);
+    services.chat?.post?.(code, { kind: 'system', author: { id: player.id, name: player.name, role: player.role }, text: text.slice(0, 1000), visibility: 'gm' });
+  };
 
   rooms.on('sheets:srd', { rate: 3 }, () => ({ srd }));
 
@@ -444,7 +453,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
     if (choices.abilityMethod === 'roll') rolledScores.delete(key); // one character per set of rolls
     const sheet = createSheet(room.code, { ownerId, isPrivate: ownerId === null, data: sheetData });
     const d = sheet.data;
-    say(room.code, `${player.name} created ${d.name}, a level ${d.level} ${d.species} ${d.cls}${hpRolls.length ? ` (HP rolls: ${hpRolls.join(', ')})` : ''}.`);
+    sayAbout(room.code, sheet, player, `${player.name} created ${d.name}, a level ${d.level} ${d.species} ${d.cls}${hpRolls.length ? ` (HP rolls: ${hpRolls.join(', ')})` : ''}.`);
     return { sheet: fullOf(room.code, sheet) };
   });
 
@@ -455,7 +464,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
     const { ops, summary } = ruled(() => levelUpOps(srd, spellList(), sheet.data, choice, { roll: diceRoll }));
     // Level-ups can exceed one update's op budget (features + spells): apply in one atomic draft.
     applyOps(room.code, sheet, ops, { maxOps: 400 });
-    say(room.code, `${sheet.data.name} reaches level ${sheet.data.level}! ${summary.lines.join(' · ')}`);
+    sayAbout(room.code, sheet, player, `${sheet.data.name} reaches level ${sheet.data.level}! ${summary.lines.join(' · ')}`);
     return { summary };
   });
 
@@ -475,7 +484,7 @@ export function register({ db, rooms, services, events, validate, UserError, log
       for (const [die, n] of Object.entries(validate.asObject(data.spend))) spend[die] = validate.clampInt(n, 0, 20, { field: 'hit dice' });
     }
     const summary = rest(room.code, sheet, data.kind, spend);
-    say(room.code, summary.text);
+    sayAbout(room.code, sheet, player, summary.text);
     return { summary };
   });
 

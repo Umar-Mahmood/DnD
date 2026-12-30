@@ -354,7 +354,18 @@ export function init(ctx) {
     return pick;
   }
   const myTargets = () => combat.targets?.find((t) => t.by === ctx.me?.id)?.ids ?? [];
-  const measure = () => ({ feetPerSquare: 5, diagonal: '5' });
+  // The scene's ruler scale (measure:state), the way the ruler measures: a grid
+  // turned off means straight-line distance (QA sweep #3: was always 5 ft / 5-5-5).
+  let measureByMap = {};
+  socket.on('measure:state', ({ settings } = {}) => {
+    measureByMap = settings && typeof settings === 'object' ? settings : {};
+    renderLater();
+  });
+  const measure = () => {
+    const s = { feetPerSquare: 5, diagonal: '5', ...measureByMap[ctx.state.map?.active?.id ?? '_'] };
+    if (ctx.state.map?.grid && ctx.state.map.grid.enabled === false) s.diagonal = 'euclid';
+    return s;
+  };
 
   function step(key) {
     const t = actor();

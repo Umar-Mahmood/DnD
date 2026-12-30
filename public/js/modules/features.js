@@ -63,7 +63,14 @@ export function init(ctx) {
     return docs.get(sheetId)?.data ?? null;
   }
   bus.on('sheet:changed', ({ id }) => {
-    if (docs.has(id)) refreshAll();
+    if (!docs.has(id)) return;
+    sheets()
+      ?.get(id)
+      .then((doc) => {
+        docs.set(id, doc); // the sheets module may replace its copy
+        refreshAll();
+      })
+      .catch(() => {});
   });
 
   async function use(sheetId, feature, payload = {}, button = null) {

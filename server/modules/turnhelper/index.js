@@ -654,6 +654,8 @@ export function register({ rooms, services, events, validate, UserError }) {
   events.on('chat:posted', ({ roomCode, message }) => {
     const c = message?.kind === 'card' ? message.card : null;
     if (!c || c.type !== 'combat' || c.kind !== 'attack') return;
+    // Bonus-action strikes (Flurry of Blows, Martial Arts) are charged by the features module.
+    if (c.economy === 'bonus') return;
     const st = state(roomCode);
     const tokenId = c.source?.tokenId;
     if (!st.turn || st.turn.tokenId !== tokenId) return;
