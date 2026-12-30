@@ -16,6 +16,7 @@ const PANEL = new Map(GM_PANELS.map((p) => [p.id, p]));
 const CONDITIONS = ['blinded', 'charmed', 'deafened', 'exhaustion', 'frightened', 'grappled', 'incapacitated', 'invisible', 'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious'];
 const ACTIONS = ['attack-action', 'cast-a-spell', 'dash', 'disengage', 'dodge', 'help', 'hide', 'ready', 'search', 'use-an-object', 'opportunity-attacks', 'grappling', 'shoving', 'two-weapon-fighting'];
 const WIN_KEY = 'rollhaven:gmscreen:win';
+const GROUP_SKILLS = [['perception', 'Perception'], ['insight', 'Insight'], ['investigation', 'Investigation'], ['stealth', 'Stealth'], ['survival', 'Survival'], ['arcana', 'Arcana'], ['history', 'History'], ['religion', 'Religion'], ['nature', 'Nature'], ['athletics', 'Athletics'], ['acrobatics', 'Acrobatics']];
 
 export function init(ctx) {
   if (!ctx.isGM()) return;
@@ -246,6 +247,8 @@ export function init(ctx) {
       case 'objects': return body.append(table('objects', 'object-ac'), table('objects', 'object-hp'), ...renderBlocks(el, sec('objects').blocks.filter((b) => b.lead === 'Objects and Damage Types.')));
       case 'exhaustion': return body.append(table('exhaustion', 'exhaustion'), ...renderBlocks(el, sec('exhaustion').blocks.filter((b) => b.t === 'p').slice(1)));
       case 'actions': return fillList(body, ACTIONS);
+      case 'vision': return body.append(el('div', { class: 'gms-rule' }, renderBlocks(el, [...sec('vision-and-light').blocks, ...sec('darkvision').blocks])));
+      case 'concentration': return body.append(el('div', { class: 'gms-rule' }, renderBlocks(el, sec('concentration').blocks)));
       default:
         if (id.startsWith('rule:')) {
           const s = sec(id.slice(5));
@@ -336,12 +339,26 @@ export function init(ctx) {
           : null),
       el('td', { class: `gms-hp ${hpClass(p.hp, p.hpMax)}` }, p.hp === null ? '—' : `${p.hp}/${p.hpMax}${p.hpTemp ? ` +${p.hpTemp}` : ''}`),
       el('td', { text: p.ac ?? '—' }),
-      ...['perception', 'insight', 'investigation'].map((k) => el('td', { class: p[k] !== null && p[k] === best(k) ? 'is-best' : '', text: p[k] ?? '—' }))));
+      ...['perception', 'insight', 'investigation'].map((k) => el('td', { class: p[k] !== null && p[k] === best(k) ? 'is-best' : '', text: p[k] ?? '—' })),
+      el('td', { text: p.spellDC ?? '—' })));
     body.append(el('div', { class: 'rr-table-wrap' },
       el('table', { class: 'rr-table gms-table gms-party' },
         el('caption', { class: 'sr-only', text: 'Party overview' }),
-        el('thead', {}, el('tr', {}, ['Character', 'HP', 'AC', 'P. Perc', 'P. Ins', 'P. Inv'].map((c, i) => el('th', { scope: 'col', title: ['', 'Hit points', 'Armor Class', 'Passive Wisdom (Perception)', 'Passive Wisdom (Insight)', 'Passive Intelligence (Investigation)'][i] || null, text: c })))),
+        el('thead', {}, el('tr', {}, ['Character', 'HP', 'AC', 'P. Perc', 'P. Ins', 'P. Inv', 'Save DC'].map((c, i) => el('th', { scope: 'col', title: ['', 'Hit points', 'Armor Class', 'Passive Wisdom (Perception)', 'Passive Wisdom (Insight)', 'Passive Intelligence (Investigation)', 'Spell save DC'][i] || null, text: c })))),
         el('tbody', {}, rows))));
+    // One-click secret group check (only the GM sees the rolls).
+    const skill = el('select', { class: 'input input-sm gms-add', 'aria-label': 'Skill for a secret group check' },
+      GROUP_SKILLS.map(([k, label]) => el('option', { value: k, text: label })));
+    body.append(el('div', { class: 'gms-row-actions' }, skill,
+      el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Secret group check', title: 'Every PC rolls 1d20 + the skill; the result is whispered to you', onclick: async () => {
+        try {
+          const label = skill.selectedOptions[0]?.textContent ?? skill.value;
+          const res = await socket.request('gmscreen:groupcheck', { skill: skill.value, label });
+          ui.toast(`${label}: ${res.results.map((r) => `${r.name} ${r.total}`).join(', ')}`, { type: 'success' });
+        } catch (err) {
+          ui.toast(err.message, { type: 'error' });
+        }
+      } })));
   }
   function fillInitiative(body) {
     const it = party?.initiative;

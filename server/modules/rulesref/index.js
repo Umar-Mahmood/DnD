@@ -14,6 +14,8 @@
 //   gmscreen:party  {}                    -> { party, initiative }   GM: PCs + tracker snapshot
 //   gmscreen:watch  { on }                -> {}          GM: push 'gmscreen:party' while the screen is open
 //   gmscreen:npc    { ancestry? }         -> { npc }     GM: quick NPC through services.generators
+//   gmscreen:groupcheck { skill }         -> { message, results }  GM: secret group check: 1d20 + skill
+//                                            for every PC, posted to chat for the GM only
 // Server -> client: 'gmscreen:layout' { layout } (GMs, on sync), 'gmscreen:party' (watching GMs).
 //
 // Chat commands: /rule (/rules, /srd), /condition (/cond), /spell (unless
@@ -295,6 +297,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
         insight: skill('insight') === null ? null : passive(skill('insight')),
         investigation: skill('investigation') === null ? null : passive(skill('investigation')),
         spellDC: x?.spellDC ?? null,
+        skills: x?.skills ?? null,
         conditions: Object.entries(d.conditions ?? {}).filter(([, on]) => on === true).map(([k]) => k),
         exhaustion: Number(d.exhaustion) || 0,
         online: owner ? rooms.presence(code).some((p) => p.id === owner.id && p.online) : false,
@@ -321,7 +324,33 @@ export function register({ rooms, services, events, validate, UserError, log }) 
     return { party, initiative, sheets: !!services.sheets, tracker: !!services.initiative };
   }
 
-  rooms.on('gmscreen:party', { gm: true, rate: 6 }, ({ room }) => partyOf(room.code));
+  const publicParty = (p) => {
+    const { skills: _s, ...rest } = p;
+    return rest;
+  };
+  const partyView = (code) => {
+    const v = partyOf(code);
+    return { ...v, party: v.party.map(publicParty) };
+  };
+  rooms.on('gmscreen:party', { gm: true, rate: 6 }, ({ room }) => partyView(room.code));
+
+  // One-click secret group check: every PC rolls 1d20 + their skill modifier; only the GM sees it.
+  rooms.on('gmscreen:groupcheck', { gm: true, rate: 2 }, ({ room, player, data }) => {
+    const skill = validate.cleanString(data.skill, { max: 20, field: 'skill' });
+    if (!services.dice?.roll) throw new UserError('Dice are not available', 503);
+    if (!services.chat?.post) throw new UserError('Chat is not available', 503);
+    const pcs = partyOf(room.code).party.filter((p) => p.skills && Number.isFinite(p.skills[skill]));
+    if (!pcs.length) throw new UserError('No player character has that skill on their sheet');
+    const label = validate.cleanString(data.label ?? skill, { max: 30, allowEmpty: true }) || skill;
+    const results = pcs.map((p) => {
+      const bonus = p.skills[skill];
+      const roll = services.dice.roll(`1d20${bonus >= 0 ? '+' : ''}${bonus}`);
+      return { name: p.name, total: roll.total, bonus };
+    }).sort((a, b) => b.total - a.total);
+    const text = `Secret group check — ${label}: ${results.map((r) => `${r.name} ${r.total}`).join(', ')}`;
+    const message = services.chat.post(room.code, { kind: 'text', author: player, text: text.slice(0, 1000), visibility: 'gm' });
+    return { message, results };
+  });
 
   // Watching GMs get pushes, batched, while their screen is open.
   const watchers = new Map(); // code -> Set(playerId)
@@ -341,7 +370,7 @@ export function register({ rooms, services, events, validate, UserError, log }) 
       timers.delete(code);
       const set = watchers.get(code);
       if (!set?.size) return;
-      const payload = partyOf(code);
+      const payload = partyView(code);
       for (const id of set) rooms.emitToPlayer(code, id, 'gmscreen:party', payload);
     }, PUSH_DELAY).unref?.() ?? null);
   }

@@ -30,6 +30,12 @@ import {
 } from './sheets-build.js';
 import { floatWindow, paragraphs } from './sheets-ui.js';
 
+/** Element.append, but flattening arrays and skipping null / false (native append prints them). */
+const put = (node, ...kids) => {
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) node.append(k);
+  return node;
+};
+
 const ABL_NAME = Object.fromEntries(ABILITIES.map((a) => [a.key, a.label ?? a.name ?? a.key]));
 const SKILL_NAME = Object.fromEntries(SKILLS.map((s) => [s.key, s.label]));
 const ORD = ['Cantrips', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
@@ -96,7 +102,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
     let rolled = null;
     let touchedScores = false;
     let ch = { name: '', level: 1, species: '', classKey: '', speciesChoices: {}, skills: [], background: data.backgrounds[0]?.key ?? 'custom', backgroundSkills: [], abilityMethod: 'standard', baseScores: {}, asi: [], hp: 'average', equipment: { mode: 'gear', picks: [], bgPicks: [] }, spells: { cantrips: [], known: [] }, color: '#8b1e1e', alignment: '' };
-    let placeToken = !!ctx.state.sheetLinks?.place;
+    let placeToken = !!ctx.state.sheetLinks?.place && !!ctx.state.map?.active;
 
     const species = () => speciesByKey(data, ch.species);
     const cls = () => classByKey(data, ch.classKey);
@@ -124,6 +130,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
     const pickKeep = (old, fresh) => {
       const out = {};
       for (const k of ['ancestry', 'tool', 'cantrip']) if (old?.[k] && fresh[k] !== undefined) out[k] = old[k];
+      if (old?.languages?.length === fresh.languages?.length && old.languages.length) out.languages = old.languages;
       return out;
     };
 
@@ -132,9 +139,9 @@ export function createWizards(ctx, { sheets, onCreated }) {
     const err = el('p', { class: 'wz-error', role: 'alert', hidden: true });
     const back = el('button', { type: 'button', class: 'btn btn-ghost', text: 'Back' });
     const next = el('button', { type: 'button', class: 'btn btn-primary', text: 'Next' });
-    w.body.append(rail, el('div', { class: 'wz-main' }, pane, err), el('p', { class: 'sh-srd', text: SRD_ATTRIBUTION }));
+    put(w.body, rail, el('div', { class: 'wz-main' }, pane, err), el('p', { class: 'sh-srd', text: SRD_ATTRIBUTION }));
     w.foot.hidden = false;
-    w.foot.append(back, next);
+    put(w.foot, back, next);
     const visible = () => steps.filter((s) => !s.when || s.when());
 
     function stepError(id) {
@@ -150,6 +157,10 @@ export function createWizards(ctx, { sheets, onCreated }) {
       }
       if (id === 'class' && !cls()) return 'Pick a class';
       if (id === 'background' && ch.background === 'custom' && ch.backgroundSkills.length !== 2) return 'Choose two skills for your background';
+      if (id === 'background') {
+        const want = (species()?.languageChoice ?? 0) + (ch.background === 'custom' ? 0 : backgroundByKey(data, ch.background)?.languageChoice ?? 0);
+        if ((ch.speciesChoices.languages?.length ?? 0) !== want) return `Choose ${want} extra language${want === 1 ? '' : 's'}`;
+      }
       if (id === 'abilities') {
         if (!ABILITY_KEYS.every((k) => Number.isInteger(ch.baseScores[k]))) return 'Assign all six scores';
         if (ch.abilityMethod === 'pointbuy' && pointBuyCost(ch.baseScores) > POINT_BUY.budget) return 'Over the point-buy budget';
@@ -174,7 +185,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
     function paint() {
       const vis = visible();
       step = Math.min(step, vis.length - 1);
-      ui.clear(rail).append(
+      put(ui.clear(rail), 
         vis.map((s, i) => {
           const b = el('button', { type: 'button', class: `wz-step${i === step ? ' active' : ''}${i < step ? ' done' : ''}`, text: `${i + 1}. ${s.label}`, 'aria-current': i === step ? 'step' : null });
           b.addEventListener('click', () => {
@@ -190,7 +201,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
         })
       );
       err.hidden = true;
-      ui.clear(pane).append(render[vis[step].id]());
+      put(ui.clear(pane), render[vis[step].id]());
       back.disabled = step === 0;
       next.textContent = vis[step].id === 'review' ? 'Create character' : 'Next';
       pane.scrollTop = 0;
@@ -251,7 +262,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
         if (sp) {
           if (sp.abilityChoice) {
             const picks = ch.speciesChoices.abilities ?? [];
-            opts.append(
+            put(opts, 
               el('h4', { class: 'sh-box-title', text: `Raise ${sp.abilityChoice.count} abilities by ${sp.abilityChoice.bonus}` }),
               el(
                 'div',
@@ -268,7 +279,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
           }
           if (ex.skillChoice) {
             const picks = ch.speciesChoices.skills ?? [];
-            opts.append(
+            put(opts, 
               el('h4', { class: 'sh-box-title', text: `Skill Versatility: ${ex.skillChoice} skills` }),
               el('div', { class: 'wz-chips' }, SKILLS.map((s) => chipToggle(s.label, picks.includes(s.key), (on) => {
                 ch.speciesChoices = { ...ch.speciesChoices, skills: on ? [...picks, s.key].slice(-ex.skillChoice) : picks.filter((x) => x !== s.key) };
@@ -278,7 +289,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
             );
           }
           if (ex.ancestry) {
-            opts.append(
+            put(opts, 
               el('h4', { class: 'sh-box-title', text: 'Draconic ancestry' }),
               el('div', { class: 'wz-chips' }, DRACONIC_ANCESTRY.map((a) => chipToggle(`${a.label} (${a.type})`, ch.speciesChoices.ancestry === a.key, () => {
                 ch.speciesChoices = { ...ch.speciesChoices, ancestry: a.key };
@@ -287,14 +298,14 @@ export function createWizards(ctx, { sheets, onCreated }) {
             );
           }
           if (ex.toolChoice) {
-            opts.append(el('h4', { class: 'sh-box-title', text: 'Tool proficiency' }), el('div', { class: 'wz-chips' }, ex.toolChoice.map((t) => chipToggle(t, ch.speciesChoices.tool === t, () => {
+            put(opts, el('h4', { class: 'sh-box-title', text: 'Tool proficiency' }), el('div', { class: 'wz-chips' }, ex.toolChoice.map((t) => chipToggle(t, ch.speciesChoices.tool === t, () => {
               ch.speciesChoices = { ...ch.speciesChoices, tool: t };
               paint();
             }))));
           }
           if (ex.cantripFrom) {
             const list = classSpells(spells, ex.cantripFrom, 0);
-            opts.append(el('h4', { class: 'sh-box-title', text: 'Cantrip (wizard list)' }), select([{ value: '', label: 'Choose a cantrip…' }, ...list.map((s) => ({ value: s.id, label: s.name }))], ch.speciesChoices.cantrip, (v) => {
+            put(opts, el('h4', { class: 'sh-box-title', text: 'Cantrip (wizard list)' }), select([{ value: '', label: 'Choose a cantrip…' }, ...list.map((s) => ({ value: s.id, label: s.name }))], ch.speciesChoices.cantrip, (v) => {
               ch.speciesChoices = { ...ch.speciesChoices, cantrip: v };
               ch.spells.cantrips = ch.spells.cantrips.filter((x) => x !== v);
             }, 'Species cantrip'));
@@ -302,7 +313,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
           const langCount = sp.languageChoice + ((ch.background === 'custom' ? 0 : backgroundByKey(data, ch.background)?.languageChoice) ?? 0);
           if (langCount) {
             const picks = ch.speciesChoices.languages ?? [];
-            opts.append(
+            put(opts, 
               el('h4', { class: 'sh-box-title', text: `Languages: ${sp.languages.join(', ')} + ${langCount} of your choice` }),
               el('div', { class: 'wz-chips' }, LANGUAGES.filter((l) => !sp.languages.includes(l)).map((l) => chipToggle(l, picks.includes(l), (on) => {
                 ch.speciesChoices = { ...ch.speciesChoices, languages: on ? [...picks, l].slice(-langCount) : picks.filter((x) => x !== l) };
@@ -310,7 +321,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
               })))
             );
           }
-          opts.append(el('details', { class: 'wz-traits' }, el('summary', { text: `${sp.name} traits` }), sp.traits.map((t) => el('div', {}, el('strong', { text: t.name }), paragraphs(el, t.text)))));
+          put(opts, el('details', { class: 'wz-traits' }, el('summary', { text: `${sp.name} traits` }), sp.traits.map((t) => el('div', {}, el('strong', { text: t.name }), paragraphs(el, t.text)))));
         }
         return el('div', {}, h('Choose a species', 'SRD 5.1 species and subraces. Traits are added to your sheet.'), grid, opts);
       },
@@ -360,7 +371,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
         );
         const extra = el('div', { class: 'wz-options' });
         if (ch.background === 'custom') {
-          extra.append(
+          put(extra, 
             el('label', { class: 'wz-field' }, el('span', { text: 'Background name' }), (() => {
               const i = el('input', { class: 'sh-in', maxlength: 40, value: ch.backgroundName ?? '', placeholder: 'e.g. Sailor' });
               i.addEventListener('input', () => (ch.backgroundName = i.value));
@@ -379,7 +390,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
             const sp = species();
             const langCount = (sp?.languageChoice ?? 0) + b.languageChoice;
             const picks = ch.speciesChoices.languages ?? [];
-            extra.append(
+            put(extra, 
               el('h4', { class: 'sh-box-title', text: `Languages: choose ${langCount}` }),
               el('div', { class: 'wz-chips' }, LANGUAGES.filter((l) => !(sp?.languages ?? []).includes(l)).map((l) => chipToggle(l, picks.includes(l), (on) => {
                 ch.speciesChoices = { ...ch.speciesChoices, languages: on ? [...picks, l].slice(-langCount) : picks.filter((x) => x !== l) };
@@ -387,7 +398,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
               })))
             );
           }
-          if (b?.feature) extra.append(el('details', { class: 'wz-traits' }, el('summary', { text: `Feature: ${b.feature.name}` }), paragraphs(el, b.feature.text)));
+          if (b?.feature) put(extra, el('details', { class: 'wz-traits' }, el('summary', { text: `Feature: ${b.feature.name}` }), paragraphs(el, b.feature.text)));
         }
         return el('div', {}, h('Choose a background', 'Acolyte is the SRD 5.1 background; a custom one gives two skills.'), grid, extra);
       },
@@ -446,7 +457,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
           );
         });
         const extra = el('div', { class: 'wz-options' });
-        if (ch.abilityMethod === 'pointbuy') extra.append(el('p', { class: 'wz-budget', text: `Points spent: ${pointBuyCost({ ...Object.fromEntries(ABILITY_KEYS.map((k) => [k, 8])), ...ch.baseScores })} / ${POINT_BUY.budget}` }));
+        if (ch.abilityMethod === 'pointbuy') put(extra, el('p', { class: 'wz-budget', text: `Points spent: ${pointBuyCost({ ...Object.fromEntries(ABILITY_KEYS.map((k) => [k, 8])), ...ch.baseScores })} / ${POINT_BUY.budget}` }));
         if (ch.abilityMethod === 'roll') {
           const b = el('button', { type: 'button', class: 'btn btn-secondary', text: rolled ? 'Roll again' : 'Roll ability scores' });
           b.addEventListener('click', async () => {
@@ -459,12 +470,12 @@ export function createWizards(ctx, { sheets, onCreated }) {
               fail(e);
             }
           });
-          extra.append(b, el('p', { class: 'hint', text: rolled ? `Rolled: ${rolled.join(', ')} (posted to chat). Assign each once.` : 'The server rolls 4d6 six times, drops the lowest die of each, and posts the result to chat.' }));
+          put(extra, b, el('p', { class: 'hint', text: rolled ? `Rolled: ${rolled.join(', ')} (posted to chat). Assign each once.` : 'The server rolls 4d6 six times, drops the lowest die of each, and posts the result to chat.' }));
         }
         // ASIs for higher starting levels.
         const asiAt = c ? asiLevels(data, c.key).filter((l) => l <= ch.level) : [];
         if (asiAt.length) {
-          extra.append(el('h4', { class: 'sh-box-title', text: 'Ability score improvements' }));
+          put(extra, el('h4', { class: 'sh-box-title', text: 'Ability score improvements' }));
           for (const L of asiAt) {
             const cur = ch.asi.find((a) => a.level === L) ?? { level: L, kind: 'asi', abilities: {} };
             const setCur = (v) => {
@@ -472,7 +483,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
               paint();
             };
             const spent = Object.values(cur.abilities ?? {}).reduce((n, v) => n + v, 0);
-            extra.append(
+            put(extra, 
               el(
                 'div',
                 { class: 'wz-asi' },
@@ -543,10 +554,10 @@ export function createWizards(ctx, { sheets, onCreated }) {
             return el('div', { class: 'wz-equip' }, el('p', { class: 'wz-equip-label', text: choice.label }), opts, subs);
           });
         if (ch.equipment.mode === 'gear') {
-          box.append(el('p', {}, 'You also get: ', (c.equipment.fixed ?? []).map((e) => e.name).join(', ') || 'nothing else'), ...pickers(c.equipment.choices, 'picks'));
-        } else box.append(el('p', { class: 'hint', text: `You start with ${c.gold52} gp to buy gear (SRD 5.2 alternative; SRD 5.1 has no starting-gold table).` }));
+          put(box, el('p', {}, 'You also get: ', (c.equipment.fixed ?? []).map((e) => e.name).join(', ') || 'nothing else'), ...pickers(c.equipment.choices, 'picks'));
+        } else put(box, el('p', { class: 'hint', text: `You start with ${c.gold52} gp to buy gear (SRD 5.2 alternative; SRD 5.1 has no starting-gold table).` }));
         const bg = backgroundByKey(data, ch.background);
-        if (bg) box.append(el('h4', { class: 'sh-box-title', text: `${bg.name} equipment` }), el('p', {}, (bg.equipment.fixed ?? []).map((e) => e.name).join(', '), bg.equipment.gold ? `, ${bg.equipment.gold} gp` : ''), ...pickers(bg.equipment.choices, 'bgPicks'));
+        if (bg) put(box, el('h4', { class: 'sh-box-title', text: `${bg.name} equipment` }), el('p', {}, (bg.equipment.fixed ?? []).map((e) => e.name).join(', '), bg.equipment.gold ? `, ${bg.equipment.gold} gp` : ''), ...pickers(bg.equipment.choices, 'bgPicks'));
         return el('div', {}, h('Equipment'), mode, box);
       },
       spells() {
@@ -575,7 +586,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
                 }, { title: `${s.school} · ${s.castingTime} · ${s.range}${s.concentration ? ' · concentration' : ''}${s.ritual ? ' · ritual' : ''}` });
               }))
             );
-          ui.clear(box).append(
+          put(ui.clear(box), 
             sp.cantrips ? group('Cantrips', cantrips, 'cantrips', sp.cantrips) : null,
             group(sp.style === 'known' ? 'Spells known' : sp.style === 'spellbook' ? 'Spellbook' : 'Prepared spells', leveled, 'known', want)
           );
@@ -630,7 +641,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
           el('div', { class: 'wz-namebar' }, color, name, align),
           el('h4', { class: 'sh-box-title', text: 'Hit points' }),
           hpMode,
-          ctx.state.sheetLinks?.place ? el('label', { class: 'sh-checkline' }, token, el('span', { text: 'Place a linked token on the map' })) : null,
+          ctx.state.sheetLinks?.place && ctx.state.map?.active ? el('label', { class: 'sh-checkline' }, token, el('span', { text: 'Place a linked token on the map' })) : null,
           problem ? el('p', { class: 'wz-error', text: problem }) : facts
         );
       },
@@ -658,9 +669,9 @@ export function createWizards(ctx, { sheets, onCreated }) {
     const pane = el('div', { class: 'wz-pane' });
     const err = el('p', { class: 'wz-error', role: 'alert', hidden: true });
     const go = el('button', { type: 'button', class: 'btn btn-primary', text: `Reach level ${d.level + 1}` });
-    w.body.append(pane, err);
+    put(w.body, pane, err);
     w.foot.hidden = false;
-    w.foot.append(el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel', onclick: () => w.close() }), go);
+    put(w.foot, el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel', onclick: () => w.close() }), go);
 
     function paint() {
       let plan;
@@ -682,21 +693,21 @@ export function createWizards(ctx, { sheets, onCreated }) {
         paint();
       }, 'Class to level');
       ui.clear(pane);
-      pane.append(el('label', { class: 'wz-field' }, el('span', { text: 'Class' }), classSel));
+      put(pane, el('label', { class: 'wz-field' }, el('span', { text: 'Class' }), classSel));
       if (!plan) return;
       const con = abilityMod(d.abilities.con);
-      pane.append(
+      put(pane, 
         el('h4', { class: 'sh-box-title', text: `${plan.className} ${plan.newClassLevel} · proficiency bonus ${fmtMod(plan.pb)}` }),
         el('div', { class: 'wz-chips' },
           chipToggle(`Average: ${plan.hpAverage} HP`, choice.hp === 'average', () => ((choice.hp = 'average'), paint())),
           chipToggle(`Roll 1${plan.hitDie} ${fmtMod(con)}`, choice.hp === 'roll', () => ((choice.hp = 'roll'), paint()))
         )
       );
-      if (plan.subclass) pane.append(el('p', { class: 'wz-note' }, 'Subclass: ', el('strong', { text: plan.subclass })));
-      if (plan.features.length) pane.append(el('div', { class: 'wz-feats' }, plan.features.map((f) => el('details', { class: 'wz-traits' }, el('summary', { text: f.name }), paragraphs(el, f.text.split('\n\n'))))));
+      if (plan.subclass) put(pane, el('p', { class: 'wz-note' }, 'Subclass: ', el('strong', { text: plan.subclass })));
+      if (plan.features.length) put(pane, el('div', { class: 'wz-feats' }, plan.features.map((f) => el('details', { class: 'wz-traits' }, el('summary', { text: f.name }), paragraphs(el, f.text.split('\n\n'))))));
       if (plan.asi) {
         const spent = Object.values(choice.asi.abilities ?? {}).reduce((n, v) => n + v, 0);
-        pane.append(
+        put(pane, 
           el('h4', { class: 'sh-box-title', text: 'Ability score improvement or feat' }),
           el('div', { class: 'wz-chips' },
             ABILITY_KEYS.map((k) => {
@@ -715,10 +726,10 @@ export function createWizards(ctx, { sheets, onCreated }) {
         );
       }
       if (plan.multiclassSkills) {
-        pane.append(el('h4', { class: 'sh-box-title', text: `Multiclass skill${plan.multiclassSkills.count > 1 ? 's' : ''}: ${choice.skills.length} / ${plan.multiclassSkills.count}` }),
+        put(pane, el('h4', { class: 'sh-box-title', text: `Multiclass skill${plan.multiclassSkills.count > 1 ? 's' : ''}: ${choice.skills.length} / ${plan.multiclassSkills.count}` }),
           el('div', { class: 'wz-chips' }, plan.multiclassSkills.from.map((k) => chipToggle(SKILL_NAME[k], choice.skills.includes(k), (on) => ((choice.skills = on ? [...choice.skills, k].slice(-plan.multiclassSkills.count) : choice.skills.filter((x) => x !== k)), paint()), { disabled: !!d.skills[k] }))));
       }
-      if (plan.multiclassProficiencies.length) pane.append(el('p', { class: 'hint', text: `Gains: ${plan.multiclassProficiencies.join(', ')}` }));
+      if (plan.multiclassProficiencies.length) put(pane, el('p', { class: 'hint', text: `Gains: ${plan.multiclassProficiencies.join(', ')}` }));
       const sp = plan.spellcasting.after;
       const have = new Set(d.spells.map((s) => s.srd).filter(Boolean));
       const pickGroup = (title, list, key, max) =>
@@ -728,11 +739,11 @@ export function createWizards(ctx, { sheets, onCreated }) {
             choice.spells = { ...choice.spells, [key]: on ? [...choice.spells[key], s.id] : choice.spells[key].filter((x) => x !== s.id) };
             paint();
           }))));
-      if (plan.newCantrips) pane.append(pickGroup('New cantrips', classSpells(spells, plan.className, 0), 'cantrips', plan.newCantrips));
-      if (plan.newKnown) pane.append(pickGroup(sp.style === 'spellbook' ? 'Add to your spellbook' : 'New spells', classSpells(spells, plan.className, sp.maxLevel).filter((s) => s.level > 0), 'known', plan.newKnown));
-      if (sp?.style === 'prepared') pane.append(el('p', { class: 'hint', text: `You can prepare ${sp.prepared} ${plan.className.toLowerCase()} spells; add them from the spell browser.` }));
+      if (plan.newCantrips) put(pane, pickGroup('New cantrips', classSpells(spells, plan.className, 0), 'cantrips', plan.newCantrips));
+      if (plan.newKnown) put(pane, pickGroup(sp.style === 'spellbook' ? 'Add to your spellbook' : 'New spells', classSpells(spells, plan.className, sp.maxLevel).filter((s) => s.level > 0), 'known', plan.newKnown));
+      if (sp?.style === 'prepared') put(pane, el('p', { class: 'hint', text: `You can prepare ${sp.prepared} ${plan.className.toLowerCase()} spells; add them from the spell browser.` }));
       const slotLine = Object.entries(plan.slots).filter(([, n]) => n > 0).map(([l, n]) => `${ORD[l]}: ${n}`).join(' · ');
-      if (slotLine || plan.pact.max) pane.append(el('p', { class: 'wz-note', text: `Spell slots: ${slotLine || '—'}${plan.pact.max ? ` · Pact Magic ${plan.pact.max} × ${ORD[plan.pact.level]}` : ''}` }));
+      if (slotLine || plan.pact.max) put(pane, el('p', { class: 'wz-note', text: `Spell slots: ${slotLine || '—'}${plan.pact.max ? ` · Pact Magic ${plan.pact.max} × ${ORD[plan.pact.level]}` : ''}` }));
       // Dry run (HP rolls are the server's): show the rules' complaint, if any.
       try {
         levelUpOps(data, spells, d, choice, { roll: () => ({ total: 1, text: '' }) });
@@ -775,18 +786,18 @@ export function createWizards(ctx, { sheets, onCreated }) {
     const con = abilityMod(d.abilities.con);
     if (kind === 'short') {
       const pools = hitDicePools(d);
-      w.body.append(el('p', { class: 'hint', text: `HP ${d.hp} / ${d.hpMax}. Each hit die heals its roll ${fmtMod(con)} (CON).` }));
+      put(w.body, el('p', { class: 'hint', text: `HP ${d.hp} / ${d.hpMax}. Each hit die heals its roll ${fmtMod(con)} (CON).` }));
       for (const p of pools) {
         const left = p.total - p.used;
         const n = el('input', { type: 'number', class: 'sh-in sh-tiny', min: 0, max: left, value: '0', 'aria-label': `${p.die} to spend` });
         n.addEventListener('input', () => (spend[p.die] = Math.max(0, Math.min(left, Number(n.value) || 0))));
-        w.body.append(el('label', { class: 'wz-field' }, el('span', { text: `Spend ${p.die} (${left} of ${p.total} left)` }), n));
+        put(w.body, el('label', { class: 'wz-field' }, el('span', { text: `Spend ${p.die} (${left} of ${p.total} left)` }), n));
       }
       const back = [...d.resources.filter((r) => r.recharge === 'short' && r.used).map((r) => r.name), d.pact.used ? 'Pact Magic slots' : ''].filter(Boolean);
-      w.body.append(el('p', { text: back.length ? `Recovers: ${back.join(', ')}` : 'No short-rest features to recover.' }));
+      put(w.body, el('p', { text: back.length ? `Recovers: ${back.join(', ')}` : 'No short-rest features to recover.' }));
     } else {
       const { summary } = longRestOps(d);
-      w.body.append(
+      put(w.body, 
         el('ul', { class: 'spc-bits' },
           el('li', { text: `HP back to ${d.hpMax}${summary.healed ? ` (+${summary.healed})` : ''}` }),
           el('li', { text: `Hit dice regained: ${summary.hitDice}` }),
@@ -799,7 +810,7 @@ export function createWizards(ctx, { sheets, onCreated }) {
       void shortRestOps;
     }
     w.foot.hidden = false;
-    w.foot.append(el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel', onclick: () => w.close() }), go);
+    put(w.foot, el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel', onclick: () => w.close() }), go);
     go.addEventListener('click', async () => {
       go.disabled = true;
       try {

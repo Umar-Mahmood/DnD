@@ -14,6 +14,12 @@ import { abilityMod } from './sheets-rules.js';
 import { spellRow } from './sheets-build.js';
 import { floatWindow, paragraphs } from './sheets-ui.js';
 
+/** Element.append, but flattening arrays and skipping null / false (native append prints them). */
+const put = (node, ...kids) => {
+  for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) node.append(k);
+  return node;
+};
+
 const ABL = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 const LEVELS = ['Cantrip', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
@@ -70,7 +76,7 @@ export function init(ctx) {
     const sheetSel = el('select', { class: 'sh-in spw-sheet', 'aria-label': 'Add spells to' });
     const fillSheets = () => {
       const cur = sheetSel.value;
-      ui.clear(sheetSel).append(el('option', { value: '', text: 'Add to: (pick a sheet)' }), editableSheets().map((s) => el('option', { value: s.id, text: `Add to: ${s.name}` })));
+      put(ui.clear(sheetSel), el('option', { value: '', text: 'Add to: (pick a sheet)' }), editableSheets().map((s) => el('option', { value: s.id, text: `Add to: ${s.name}` })));
       sheetSel.value = editableSheets().some((s) => s.id === cur) ? cur : '';
     };
     fillSheets();
@@ -88,7 +94,7 @@ export function init(ctx) {
       el('label', { class: 'sh-checkline' }, conc, el('span', { text: 'Concentration' })),
       sheetSel
     );
-    w.body.append(filters, el('div', { class: 'spw-split' }, el('div', { class: 'spw-left' }, count, results), detail), el('p', { class: 'sh-srd', text: attribution }));
+    put(w.body, filters, el('div', { class: 'spw-split' }, el('div', { class: 'spw-left' }, count, results), detail), el('p', { class: 'sh-srd', text: attribution }));
 
     let current = null;
     const textIndex = new Map(); // id -> lowercased description, filled as records load
@@ -118,7 +124,7 @@ export function init(ctx) {
           (!conc.checked || s.concentration)
       );
       count.textContent = `${shown.length} of ${all.length} spells`;
-      ui.clear(results).append(
+      put(ui.clear(results), 
         shown.slice(0, 400).map((s) => {
           const add = el('button', { type: 'button', class: 'btn btn-sm btn-secondary spw-add', text: have.has(s.id) ? '✓' : '+', title: have.has(s.id) ? 'On the sheet' : 'Add to the sheet', disabled: !sheetSel.value || have.has(s.id), 'aria-label': `Add ${s.name}` });
           add.addEventListener('click', (ev) => {
@@ -178,7 +184,7 @@ export function init(ctx) {
       const sheetId = sheetSel.value;
       const have = onSheet(sheetId).has(id);
       const addBtn = el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: have ? 'On the sheet' : 'Add to sheet', disabled: !sheetId || have, onclick: () => addToSheet(sheetId, s).then(() => show(id)) });
-      ui.clear(detail).append(
+      put(ui.clear(detail), 
         el('h3', { class: 'spw-title', text: s.name }),
         el('p', { class: 'spw-kind', text: `${s.level ? `${ordinal(s.level)}-level ${s.school.toLowerCase()}` : `${s.school} cantrip`}${s.ritual ? ' (ritual)' : ''}` }),
         el('dl', { class: 'spw-meta' }, meta.map(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
@@ -262,19 +268,19 @@ export function init(ctx) {
     }
     function paint() {
       ui.clear(slotList);
-      if (level === 0) slotList.append(el('p', { class: 'hint', text: 'Cantrip: no slot needed.' }));
-      else if (!choices.length) slotList.append(el('p', { class: 'spc-warn', text: `No ${ordinal(level)}-level or higher slots on this sheet.` }));
+      if (level === 0) put(slotList, el('p', { class: 'hint', text: 'Cantrip: no slot needed.' }));
+      else if (!choices.length) put(slotList, el('p', { class: 'spc-warn', text: `No ${ordinal(level)}-level or higher slots on this sheet.` }));
       for (const c of choices) {
         const r = el('input', { type: 'radio', name: `spc-${rowId}`, value: c.key, checked: slot === c.key, disabled: c.left <= 0 || ritualBox.checked });
         r.addEventListener('change', () => {
           slot = c.key;
           paint();
         });
-        slotList.append(el('label', { class: `spc-slot${c.left <= 0 ? ' empty' : ''}` }, r, el('span', { text: c.label }), el('small', { text: `${c.left} left${c.level > level ? ' · upcast' : ''}` })));
+        put(slotList, el('label', { class: `spc-slot${c.left <= 0 ? ' empty' : ''}` }, r, el('span', { text: c.label }), el('small', { text: `${c.left} left${c.level > level ? ' · upcast' : ''}` })));
       }
       const plan = planNow();
       ui.clear(preview);
-      if (plan.error) preview.append(el('p', { class: 'spc-warn', text: plan.error }));
+      if (plan.error) put(preview, el('p', { class: 'spc-warn', text: plan.error }));
       else {
         const bits = [
           plan.slotLabel,
@@ -284,7 +290,7 @@ export function init(ctx) {
           plan.heal ? `Healing ${plan.heal}` : '',
           plan.concentration ? 'Concentration' : '',
         ].filter(Boolean);
-        preview.append(el('ul', { class: 'spc-bits' }, bits.map((b) => el('li', { text: b }))));
+        put(preview, el('ul', { class: 'spc-bits' }, bits.map((b) => el('li', { text: b }))));
       }
       warn.hidden = !(spell?.concentration ?? row.concentration) || !d.concentration;
       warn.textContent = `Casting this ends your concentration on ${d.concentration}.`;
@@ -324,7 +330,7 @@ export function init(ctx) {
         castBtn.disabled = false;
       }
     });
-    w.body.append(
+    put(w.body, 
       el('p', { class: 'spc-kind', text: spell ? `${levelLabel(spell.level)} ${spell.school.toLowerCase()} · ${spell.castingTime} · ${spell.range} · ${spell.duration}` : row.notes || levelLabel(row.level) }),
       level > 0 ? el('h4', { class: 'sh-box-title', text: 'Slot' }) : null,
       slotList,
@@ -337,7 +343,7 @@ export function init(ctx) {
       spell && spell.level > 0 && spell.higher.length ? el('details', { class: 'spc-higher' }, el('summary', { text: 'At higher levels' }), paragraphs(el, spell.higher)) : null
     );
     w.foot.hidden = false;
-    w.foot.append(el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel', onclick: () => w.close() }), castBtn);
+    put(w.foot, el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel', onclick: () => w.close() }), castBtn);
     paint();
     castBtn.focus();
   }

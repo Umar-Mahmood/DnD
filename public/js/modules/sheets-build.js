@@ -1001,6 +1001,11 @@ export function longRestOps(data, { exhaustion = true } = {}) {
     set(['deathSaves', 'success'], 0);
     set(['deathSaves', 'failure'], 0);
   }
+  // Eight hours outlast every SRD concentration spell a character could keep up through a rest.
+  if (data.concentration) {
+    set(['concentration'], '');
+    restored.push(`ended concentration on ${data.concentration}`);
+  }
   const exh = exhaustion && data.exhaustion > 0 ? data.exhaustion - 1 : data.exhaustion;
   if (exh !== data.exhaustion) set(['exhaustion'], exh);
   return { ops, summary: { healed, hitDice: back, restored, exhaustion: exh !== data.exhaustion ? exh : null } };

@@ -245,6 +245,8 @@ export const GM_PANELS = Object.freeze([
   { id: 'npc', label: 'Quick NPC', icon: '☺' },
   { id: 'actions', label: 'Actions in combat', icon: '➶' },
   { id: 'exhaustion', label: 'Exhaustion', icon: '☾' },
+  { id: 'vision', label: 'Vision & light', icon: '◐' },
+  { id: 'concentration', label: 'Concentration', icon: '◉' },
 ]);
 export const DEFAULT_LAYOUT = Object.freeze({
   panels: ['party', 'initiative', 'dc', 'conditions', 'cover', 'damage', 'travel', 'npc'],

@@ -542,12 +542,13 @@ test('backup: settings and concentration survive export / import', async () => {
   const t = await table();
   const ann = await token(t.a, 'Ann token');
   await ok(t.gm, 'combat:settings', { playersApply: false, concentration: false, autoApply: true });
+  await ok(t.gm, 'combat:settings', { conditions: 'suggest', exhaustionRules: '5.2' });
   await ok(t.a, 'combat:concentrate', { tokenId: ann.id, spell: 'Shield of Faith' });
   const exp = await srv.services.backup.exportRoom(t.code);
   const imp = await srv.services.backup.importArchive(exp.buffer, { gmName: 'Gemma' });
   const code = imp.room.code;
   const settings = srv.services.combat.settings(code);
-  assert.deepEqual(settings, { enabled: true, playersApply: false, concentration: false, autoApply: true, conditions: 'auto', exhaustionRules: '5.1' });
+  assert.deepEqual(settings, { enabled: true, playersApply: false, concentration: false, autoApply: true, conditions: 'suggest', exhaustionRules: '5.2' });
 
   // A backup made before autoApply existed (no such field) imports with the default (off).
   const zip = readZip(exp.buffer);
@@ -557,6 +558,10 @@ test('backup: settings and concentration survive export / import', async () => {
     if (name === manifest.modules.combat.file) {
       const old = JSON.parse(data);
       delete old.settings.autoApply;
+      // ...and before F-067 (no condition settings, no fear / charm sources): defaults.
+      delete old.settings.conditions;
+      delete old.settings.exhaustionRules;
+      delete old.sources;
       data = Buffer.from(JSON.stringify(old));
     }
     return { name, data };

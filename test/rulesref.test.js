@@ -334,6 +334,19 @@ test('GM screen: GM-only handlers, layouts per GM, party overview, quick NPC', a
     assert.ok(push, 'pushed');
     assert.equal(push.data.party.find((p) => p.name === 'Thalia').hp, 12);
     assert.ok(!ana.seen.some((e) => e.event === 'gmscreen:party'), 'never to players');
+    assert.equal(push.data.party[0].skills, undefined, 'skill tables stay on the server');
+
+    // Secret group check: one roll per PC, GM eyes only.
+    ana.seen.length = 0;
+    const gc = await ok(request(gm, 'gmscreen:groupcheck', { skill: 'perception', label: 'Perception' }));
+    assert.equal(gc.results.length, 1);
+    assert.equal(gc.results[0].bonus, 6);
+    assert.ok(gc.results[0].total >= 7 && gc.results[0].total <= 26);
+    assert.equal(gc.message.visibility, 'gm');
+    await wait(100);
+    assert.ok(!JSON.stringify(ana.seen).includes('Secret group check'), 'players never see the group check');
+    assert.equal((await request(gm, 'gmscreen:groupcheck', { skill: 'flying' })).ok, false);
+    assert.equal((await request(ana, 'gmscreen:groupcheck', { skill: 'perception' })).ok, false);
   }
 
   if (srv.services.generators) {

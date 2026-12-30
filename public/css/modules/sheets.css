@@ -470,3 +470,6 @@ select.sh-in:disabled { appearance: none; }
 .sh-feature-src { color: var(--text-faint); font-size: 0.78rem; }
 .sh-feature-text { white-space: pre-wrap; font-size: 0.85rem; color: var(--text-dim); margin: 6px 0; }
 .sheets-gm-row { margin-top: 6px; }
+.wz-namebar .sh-in { width: auto; min-width: 0; }
+.wz-namebar .wz-name { flex: 2; }
+.wz-namebar .sh-in:not(.wz-name) { flex: 1; }
